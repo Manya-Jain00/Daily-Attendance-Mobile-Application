@@ -90,7 +90,6 @@ void main() {
     guest: guest,
   );
   final absent = AttendanceEntry.mark(AttendanceStatus.absent, settings: rules);
-  final leave = AttendanceEntry.mark(AttendanceStatus.leave, settings: rules);
 
   late FakeEmployeeRepository repo;
 
@@ -124,7 +123,7 @@ void main() {
         entries: {
           // 9 h, late: 1
           'E10': worked(AttendanceStatus.present, '10:00', '19:00'),
-          'E2': leave,
+          'E2': absent,
           // Lent from Accounts: 8 h 20 m rounds to 8 h 30 m: 1.0625
           'E3': worked(AttendanceStatus.present, '09:00', '17:20', guest: true),
         },
@@ -140,8 +139,8 @@ void main() {
         entries: {
           // No out time: counts 0, flagged.
           'E10': worked(AttendanceStatus.present, '09:00', null),
-          // 3 h 30 m half-day: 0.5625
-          'E2': worked(AttendanceStatus.halfDay, '09:00', '12:30'),
+          // A short day (3 h 30 m) is still present: 0.5625
+          'E2': worked(AttendanceStatus.present, '09:00', '12:30'),
         },
       ),
       // Next month: not in this report.
@@ -178,9 +177,9 @@ void main() {
       expect(suraj.days.map((d) => d.date), [day(1), day(2), day(16)]);
 
       final bala = rowOf(r, 'E2');
-      expect(bala.summary.absent, 1);
-      expect(bala.summary.leave, 1);
-      expect(bala.dihadi, 0.5625); // absent and leave earn nothing
+      expect(bala.summary.present, 1);
+      expect(bala.summary.absent, 2);
+      expect(bala.dihadi, 0.5625); // absent earns nothing
 
       expect(r.dihadi, 2.5 + 0.5625 + 1.0625);
       expect(r.fileName, 'attendance-${month.key}.xlsx');
@@ -247,16 +246,16 @@ void main() {
     test('the summary has Dihadi, an empty rate to fill in, and totals', () {
       final sheet = files['xl/worksheets/sheet1.xml']!;
       // Suraj is the third employee: row 5.
-      expect(sheet, contains('<c r="K5" s="5"><v>2.5</v></c>'));
-      expect(sheet, contains('<c r="L5" s="6"/>'));
+      expect(sheet, contains('<c r="I5" s="5"><v>2.5</v></c>'));
+      expect(sheet, contains('<c r="J5" s="6"/>'));
       expect(
         sheet,
         contains(
-          '<c r="M5" s="6"><f>IF(L5=&quot;&quot;,&quot;&quot;,K5*L5)</f></c>',
+          '<c r="K5" s="6"><f>IF(J5=&quot;&quot;,&quot;&quot;,I5*J5)</f></c>',
         ),
       );
-      expect(sheet, contains('<f>SUM(K3:K5)</f><v>4.125</v>'));
-      expect(sheet, contains('<f>SUM(M3:M5)</f>'));
+      expect(sheet, contains('<f>SUM(I3:I5)</f><v>4.125</v>'));
+      expect(sheet, contains('<f>SUM(K3:K5)</f>'));
     });
 
     test("each block looks like the firm's sheet and takes the rate from the summary", () {
@@ -268,9 +267,9 @@ void main() {
       expect(sheet, contains(text('Suraj')));
       expect(sheet, contains(text(sheetDate(day(1)))));
       expect(sheet, contains(text('12:00')));
-      // Day 1 is row 3: 1.5, Amount from Summary!L5, D*A = F3*G3.
+      // Day 1 is row 3: 1.5, Amount from Summary!J5, D*A = F3*G3.
       expect(sheet, contains('<c r="F3" s="5"><v>1.5</v></c>'));
-      expect(sheet, contains("'Summary'!\$L\$5"));
+      expect(sheet, contains("'Summary'!\$J\$5"));
       expect(sheet, contains('F3*G3'));
       expect(sheet, contains(text('Late')));
       expect(sheet, contains(text('Time missing')));

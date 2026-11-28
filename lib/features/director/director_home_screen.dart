@@ -62,7 +62,10 @@ class _DirectorHomeScreenState extends State<DirectorHomeScreen> {
           label: 'Teams',
           icon: Icons.groups_outlined,
           selectedIcon: Icons.groups,
-          page: TeamsPage(repository: repository),
+          page: TeamsPage(
+            repository: repository,
+            location: attendance.location,
+          ),
         ),
         ShellTab(
           label: namesOf(context).employee.titles,

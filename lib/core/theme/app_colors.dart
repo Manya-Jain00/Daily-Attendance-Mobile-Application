@@ -16,7 +16,8 @@ abstract final class AppColors {
   // brand colours so a status is never mistaken for a button or highlight.
   static const present = Color(0xFF2E7D32);
   static const absent = Color(0xFFC62828);
-  static const halfDay = Color(0xFFEF6C00);
-  static const leave = Color(0xFF00838F);
+
+  /// Still to do (a team not marked yet) or worth a look (missing times).
+  static const pending = Color(0xFFEF6C00);
   static const late = Color(0xFFF9A825);
 }

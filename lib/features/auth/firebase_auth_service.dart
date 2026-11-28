@@ -71,6 +71,15 @@ class FirebaseAuthService extends AuthService {
               _setSession(NeedsCompany(phone));
               return;
             }
+            // A profile that exists only on this phone (the company set-up
+            // batch not yet confirmed by the server) isn't usable yet: the
+            // home screens would read the company before the server has it,
+            // get refused, and stay on "Could not load". The server's copy
+            // follows as soon as the save lands (its createdAt changes from
+            // pending to the server time), so wait for that one.
+            if (snapshot.metadata.hasPendingWrites && _session is! SignedIn) {
+              return;
+            }
             final profile = AppUser.fromMap(snapshot.id, plainData(data));
             if (profile == null) {
               _setSession(

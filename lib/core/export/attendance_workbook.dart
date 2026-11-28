@@ -1,6 +1,5 @@
 import 'dart:typed_data';
 
-import '../models/attendance.dart';
 import '../models/attendance_report.dart';
 import '../models/role_names.dart';
 import 'xlsx.dart';
@@ -62,7 +61,7 @@ Uint8List attendanceWorkbook(
 
 const _summaryName = 'Summary';
 const _firstSummaryRow = 3;
-const _dihadiCol = 10, _rateCol = 11, _payCol = 12;
+const _dihadiCol = 8, _rateCol = 9, _payCol = 10;
 
 /// One employee's own tab, named after them.
 XlsxSheet _employeeSheet(
@@ -92,9 +91,7 @@ XlsxSheet _summary(AttendanceReport report, String Function(ReportRow) teams) {
     'Designation',
     'Teams',
     'Present',
-    'Half-days',
     'Absent',
-    'Leave',
     'Late marks',
     'Hours worked',
     'Dihadi',
@@ -128,9 +125,7 @@ XlsxSheet _summary(AttendanceReport report, String Function(ReportRow) teams) {
       _text(row.employee.designation),
       _text(teams(row)),
       XlsxCell(s.present, style: XlsxStyle.count),
-      XlsxCell(s.halfDay, style: XlsxStyle.count),
       XlsxCell(s.absent, style: XlsxStyle.count),
-      XlsxCell(s.leave, style: XlsxStyle.count),
       XlsxCell(s.late, style: XlsxStyle.count),
       _text(hoursAndMinutes(s.minutes), XlsxStyle.textRight),
       XlsxCell(row.dihadi, style: XlsxStyle.decimal),
@@ -222,7 +217,6 @@ int _addBlock(
     final amount = cellRef(6, r);
     final notes = [
       if (!worked) day.status.label,
-      if (day.status == AttendanceStatus.halfDay) 'Marked half-day',
       if (day.late) 'Late',
       if (day.timeMissing) 'Time missing',
       if (day.day.entries.length > 1) 'Worked in two teams',

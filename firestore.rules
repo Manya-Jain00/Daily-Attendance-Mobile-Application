@@ -257,8 +257,10 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // Teams: only a name. Everyone in the company can read them (supervisors
-      // see which teams a colleague works in).
+      // Teams: a name, and optionally where the team works (its own office or
+      // site; without one its entries are measured from the main office).
+      // Everyone in the company can read them (supervisors see which teams a
+      // colleague works in).
       match /teams/{teamId} {
         allow read: if isActiveMemberOf(companyId);
         allow delete: if isDirectorOf(companyId);
@@ -268,8 +270,10 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
         allow update: if isDirectorOf(companyId)
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['name'])
-          && validName(request.resource.data.name);
+               .hasOnly(['name', 'location'])
+          && validName(request.resource.data.name)
+          && (!('location' in request.resource.data)
+              || validPoint(request.resource.data.location));
       }
 
       // Employees. The document id is the Emp ID, so Emp IDs are unique in

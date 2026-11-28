@@ -1,29 +1,130 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/company_repository.dart';
+import '../../core/location/location_service.dart';
 import '../../core/models/app_user.dart';
 import '../../core/models/company.dart';
+import '../../core/models/geo.dart';
+import '../../shared/widgets/enter_location_dialog.dart';
 import '../../shared/widgets/load_state.dart';
+import '../../shared/widgets/location_prompt.dart';
 import '../auth/form_validators.dart';
 import '../../shared/widgets/role_names_scope.dart';
 
-/// Director: create, rename and delete teams, and see who supervises each one.
-/// With [readOnly] (the accountant's) the teams are only listed.
+/// Director: create, rename and delete teams, set where each one works, and
+/// see who supervises each one. With [readOnly] (the accountant's) the teams
+/// are only listed.
 class TeamsPage extends StatefulWidget {
-  const TeamsPage({super.key, required this.repository, this.readOnly = false});
+  const TeamsPage({
+    super.key,
+    required this.repository,
+    this.location,
+    this.readOnly = false,
+  });
 
   final CompanyRepository repository;
+
+  /// To set a team's site to where the director is. Not needed read-only.
+  final LocationService? location;
   final bool readOnly;
 
   @override
   State<TeamsPage> createState() => _TeamsPageState();
 }
 
-enum _TeamAction { rename, delete }
+enum _TeamAction { rename, location, delete }
+
+enum _SiteChoice { here, enter, office }
 
 class _TeamsPageState extends State<TeamsPage> {
   late final _teams = widget.repository.watchTeams();
   late final _supervisors = widget.repository.watchSupervisors();
+  late final _company = widget.repository.watchCompany();
+
+  /// Where a team works: where the director stands now, a point entered from
+  /// Google Maps, or back to the main office.
+  Future<void> _setLocation(Team team) async {
+    final choice = await showDialog<_SiteChoice>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text('Where ${team.name} works'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              team.location == null
+                  ? 'Now: the main office (from Settings). Set a location if '
+                        'this team works at another office or site.'
+                  : 'Now: its own site. Attendance saved far from it is '
+                        'flagged.',
+            ),
+          ),
+          if (widget.location != null)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, _SiteChoice.here),
+              child: const ListTile(
+                leading: Icon(Icons.my_location),
+                title: Text('Use where I am now'),
+                subtitle: Text('Stand at the site'),
+              ),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, _SiteChoice.enter),
+            child: const ListTile(
+              leading: Icon(Icons.edit_location_alt_outlined),
+              title: Text('Enter location'),
+              subtitle: Text('Paste from Google Maps'),
+            ),
+          ),
+          if (team.location != null)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, _SiteChoice.office),
+              child: const ListTile(
+                leading: Icon(Icons.business_outlined),
+                title: Text('Use the main office'),
+                subtitle: Text("Remove this team's own location"),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    switch (choice) {
+      case _SiteChoice.here:
+        final here = await askLocation(
+          context,
+          widget.location!,
+          why:
+              "${team.name}'s location is set to where your phone is now, so "
+              'stand at the site.',
+        );
+        if (here == null || !mounted) return;
+        await _run(
+          () => widget.repository.setTeamLocation(team.id, here.point),
+          "${team.name}'s location set to where you are (accurate to about "
+          '${displayDistance(here.accuracy)})',
+        );
+      case _SiteChoice.enter:
+        final point = await showDialog<GeoPoint>(
+          context: context,
+          builder: (context) => EnterLocationDialog(
+            initial: team.location,
+            title: 'Location of ${team.name}',
+            place: 'the site',
+          ),
+        );
+        if (point == null || !mounted) return;
+        await _run(
+          () => widget.repository.setTeamLocation(team.id, point),
+          "${team.name}'s location saved. Check it with Map.",
+        );
+      case _SiteChoice.office:
+        await _run(
+          () => widget.repository.setTeamLocation(team.id, null),
+          '${team.name} now uses the main office',
+        );
+    }
+  }
 
   Future<void> _add(List<Team> teams) async {
     final name = await showDialog<String>(
@@ -98,28 +199,39 @@ class _TeamsPageState extends State<TeamsPage> {
       stream: _teams,
       builder: (context, teamsSnap) => StreamBuilder<List<AppUser>>(
         stream: _supervisors,
-        builder: (context, supervisorsSnap) {
-          final teams = teamsSnap.data;
-          return Scaffold(
-            backgroundColor: Colors.transparent,
-            floatingActionButton: teams == null || widget.readOnly
-                ? null
-                : FloatingActionButton.extended(
-                    heroTag: null,
-                    onPressed: () => _add(teams),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add team'),
+        builder: (context, supervisorsSnap) => StreamBuilder<Company>(
+          stream: _company,
+          builder: (context, companySnap) {
+            final teams = teamsSnap.data;
+            return Scaffold(
+              backgroundColor: Colors.transparent,
+              floatingActionButton: teams == null || widget.readOnly
+                  ? null
+                  : FloatingActionButton.extended(
+                      heroTag: null,
+                      onPressed: () => _add(teams),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add team'),
+                    ),
+              body:
+                  loadStateFor([teamsSnap, supervisorsSnap, companySnap]) ??
+                  _buildList(
+                    teams!,
+                    supervisorsSnap.data!,
+                    companySnap.data!.settings,
                   ),
-            body:
-                loadStateFor([teamsSnap, supervisorsSnap]) ??
-                _buildList(teams!, supervisorsSnap.data!),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
 
-  Widget _buildList(List<Team> teams, List<AppUser> supervisors) {
+  Widget _buildList(
+    List<Team> teams,
+    List<AppUser> supervisors,
+    CompanySettings settings,
+  ) {
     if (teams.isEmpty) {
       return EmptyState(
         icon: Icons.groups_outlined,
@@ -151,13 +263,19 @@ class _TeamsPageState extends State<TeamsPage> {
               ),
             ),
             title: Text(team.name),
-            subtitle: Text(
-              names.isEmpty
-                  ? 'No ${namesOf(context).supervisor.word} yet'
-                  : names.join(', '),
-              style: names.isEmpty
-                  ? TextStyle(color: theme.colorScheme.error)
-                  : null,
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  names.isEmpty
+                      ? 'No ${namesOf(context).supervisor.word} yet'
+                      : names.join(', '),
+                  style: names.isEmpty
+                      ? TextStyle(color: theme.colorScheme.error)
+                      : null,
+                ),
+                _SiteLine(team: team, settings: settings),
+              ],
             ),
             trailing: widget.readOnly
                 ? null
@@ -165,6 +283,7 @@ class _TeamsPageState extends State<TeamsPage> {
                     tooltip: 'Options for ${team.name}',
                     onSelected: (action) => switch (action) {
                       _TeamAction.rename => _rename(team, teams),
+                      _TeamAction.location => _setLocation(team),
                       _TeamAction.delete => _delete(team, supervisors),
                     },
                     itemBuilder: (_) => const [
@@ -173,6 +292,13 @@ class _TeamsPageState extends State<TeamsPage> {
                         child: ListTile(
                           leading: Icon(Icons.edit_outlined),
                           title: Text('Rename'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: _TeamAction.location,
+                        child: ListTile(
+                          leading: Icon(Icons.place_outlined),
+                          title: Text('Set location'),
                         ),
                       ),
                       PopupMenuItem(
@@ -187,6 +313,57 @@ class _TeamsPageState extends State<TeamsPage> {
           ),
         );
       },
+    );
+  }
+}
+
+/// "Own site · Map", "Main office" or "No location set" under a team.
+class _SiteLine extends StatelessWidget {
+  const _SiteLine({required this.team, required this.settings});
+
+  final Team team;
+  final CompanySettings settings;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final own = team.location;
+    final text = own != null
+        ? 'Own site'
+        : settings.office != null
+        ? 'Main office'
+        : 'No location set';
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Icon(
+            own != null ? Icons.place_outlined : Icons.business_outlined,
+            size: 14,
+            color: style?.color,
+          ),
+          const SizedBox(width: 4),
+          Text(text, style: style),
+          if (own != null)
+            InkWell(
+              onTap: () => openMap(context, own),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Text(
+                  '· Map',
+                  style: style?.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

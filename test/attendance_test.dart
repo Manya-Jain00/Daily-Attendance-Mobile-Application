@@ -38,9 +38,9 @@ void main() {
       expect(late.minutes, isNull);
     });
 
-    test('absent and leave have no times', () {
+    test('absent has no times', () {
       final entry = AttendanceEntry.mark(
-        AttendanceStatus.leave,
+        AttendanceStatus.absent,
         inTime: '10:00',
         outTime: '12:00',
         settings: rules,
@@ -48,25 +48,43 @@ void main() {
       expect(entry.inTime, isNull);
       expect(entry.minutes, isNull);
       expect(entry.late, isFalse);
-      expect(entry.toMap(), {'status': 'leave'});
+      expect(entry.toMap(), {'status': 'absent'});
     });
 
-    test('a short day becomes a half-day, and a full one present', () {
+    test('a short day stays present (pay goes by the hours)', () {
       final present = AttendanceEntry.mark(
         AttendanceStatus.present,
         inTime: '09:30',
         settings: rules,
       );
       final short = present.withTimes('09:30', '13:00', rules);
-      expect(short.status, AttendanceStatus.halfDay);
+      expect(short.status, AttendanceStatus.present);
       expect(short.minutes, 210);
-      final full = short.withTimes('09:30', '18:00', rules);
-      expect(full.status, AttendanceStatus.present);
+    });
+
+    test('old half-day and leave entries read as present and absent', () {
+      final halfDay = AttendanceEntry.fromMap({
+        'status': 'halfDay',
+        'inTime': '09:00',
+        'outTime': '12:30',
+        'minutes': 210,
+        'late': false,
+      })!;
+      expect(halfDay.status, AttendanceStatus.present);
+      expect(halfDay.minutes, 210);
+      expect(
+        AttendanceEntry.fromMap({'status': 'leave'})!.status,
+        AttendanceStatus.absent,
+      );
+      expect(AttendanceStatus.values, [
+        AttendanceStatus.present,
+        AttendanceStatus.absent,
+      ]);
     });
 
     test('reads back what it saves', () {
       final entry = AttendanceEntry.mark(
-        AttendanceStatus.halfDay,
+        AttendanceStatus.present,
         inTime: '10:00',
         outTime: '13:00',
         settings: rules,
@@ -188,7 +206,9 @@ void main() {
 
       await tap(tester, statusButton('Asha', 'Present'));
       expect(find.text('In 9:30 AM'), findsOneWidget);
-      await tap(tester, statusButton('Bala', 'Leave'));
+      expect(statusButton('Bala', 'Leave'), findsNothing);
+      expect(statusButton('Bala', 'Half-day'), findsNothing);
+      await tap(tester, statusButton('Bala', 'Absent'));
       expect(find.textContaining('2 of 2 marked'), findsOneWidget);
 
       await tap(tester, find.widgetWithText(FilledButton, 'Save'));
@@ -196,7 +216,7 @@ void main() {
       final saved = repo.savedSheet('team-1', today)!;
       expect(saved.entries['E1']!.status, AttendanceStatus.present);
       expect(saved.entries['E1']!.inTime, '09:30');
-      expect(saved.entries['E2']!.status, AttendanceStatus.leave);
+      expect(saved.entries['E2']!.status, AttendanceStatus.absent);
       expect(find.text('Done'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Save'), findsNothing);
     });
@@ -532,6 +552,46 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Map'), findsNWidgets(2));
+      });
+
+      testWidgets("a team with its own site is measured from it, not the "
+          'main office', (tester) async {
+        // The team works about 2.2 km north of the main office; the entry
+        // was saved there.
+        const site = GeoPoint(28.6339, 77.2090);
+        repo
+          ..isAccountant = true
+          ..settings = rules.withOffice(FakeLocationService.office.point);
+        repo.teams[0] = const Team(id: 'team-1', name: 'Sales', location: site);
+        repo.sheets.add(
+          AttendanceSheet(
+            teamId: 'team-1',
+            date: today,
+            entries: {
+              'E1':
+                  AttendanceEntry.mark(
+                    AttendanceStatus.present,
+                    inTime: '09:30',
+                    settings: rules,
+                  ).withStamp(
+                    const EntryStamp(
+                      byPhone: '+91',
+                      byName: 'Ravi',
+                      location: EntryLocation(
+                        point: GeoPoint(28.6340, 77.2090),
+                        accuracy: 10,
+                      ),
+                    ),
+                  ),
+            },
+          ),
+        );
+        await openAsDirector(tester);
+
+        final line = find.text('· 11 m from site');
+        expect(line, findsOneWidget);
+        final style = tester.widget<Text>(line).style;
+        expect(style?.fontWeight, isNot(FontWeight.w700)); // not flagged
       });
     });
   });

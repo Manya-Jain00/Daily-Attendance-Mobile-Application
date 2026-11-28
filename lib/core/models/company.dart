@@ -58,7 +58,9 @@ class CompanySettings {
   /// Arriving after this time is marked late.
   final String lateAfter;
 
-  /// Working fewer hours than this counts as a half day.
+  /// No longer used: Half-day was removed (2026-11-28) and pay goes by the
+  /// hours (Dihadi). Still stored because the security rules require it in
+  /// the settings; drop it here and in the rules together.
   final num halfDayBelowHours;
 
   /// How many past days a supervisor may still correct. Older records are
@@ -77,10 +79,12 @@ class CompanySettings {
 
   /// Whether [location] is too far from the office (false while no office
   /// is set).
-  bool isFarFromOffice(GeoPoint location) {
-    final office = this.office;
-    return office != null && office.distanceTo(location) > officeRadiusM;
-  }
+  bool isFarFromOffice(GeoPoint location) => isFarFrom(office, location);
+
+  /// Whether [location] is too far from [site] (a team's own site, or the
+  /// office). False while [site] is null.
+  bool isFarFrom(GeoPoint? site, GeoPoint location) =>
+      site != null && site.distanceTo(location) > officeRadiusM;
 
   /// Reads stored settings, falling back to the default for any field that's
   /// missing or malformed, so a bad record can't crash the app.
@@ -185,11 +189,22 @@ class CompanySettings {
 /// Which supervisors look after a team is stored on each supervisor (`teamIds` in
 /// their profile), not here, so the two can never disagree.
 class Team {
-  const Team({required this.id, required this.name});
+  const Team({required this.id, required this.name, this.location});
 
   final String id;
   final String name;
 
-  factory Team.fromMap(String id, Map<String, dynamic> data) =>
-      Team(id: id, name: data['name'] is String ? data['name'] as String : '');
+  /// Where this team works (its office or site), set by the director. Null
+  /// when it works at the company's main office ([CompanySettings.office]).
+  final GeoPoint? location;
+
+  /// Where this team's entries are measured from: its own site, or else the
+  /// main office. Null when neither is set.
+  GeoPoint? siteOr(CompanySettings settings) => location ?? settings.office;
+
+  factory Team.fromMap(String id, Map<String, dynamic> data) => Team(
+    id: id,
+    name: data['name'] is String ? data['name'] as String : '',
+    location: GeoPoint.fromMap(data['location']),
+  );
 }

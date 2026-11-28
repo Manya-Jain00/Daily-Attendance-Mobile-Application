@@ -90,7 +90,7 @@ class ReportDay {
     for (final e in day.entries) ?e.entry.outTime,
   ], (a, b) => a.compareTo(b) > 0);
 
-  /// Share of a day's pay the hours earn (absent and leave earn nothing).
+  /// Share of a day's pay the hours earn (absent earns nothing).
   double get dihadi => status.worked ? dayValue(minutes) : 0;
 
   static String? _pick(List<String> times, bool Function(String, String) wins) {

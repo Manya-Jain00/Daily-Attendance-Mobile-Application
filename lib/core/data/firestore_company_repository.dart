@@ -1,9 +1,10 @@
 import 'dart:typed_data';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' hide GeoPoint;
 
 import '../models/app_user.dart';
 import '../models/company.dart';
+import '../models/geo.dart';
 import '../models/month.dart';
 import '../models/roster.dart';
 import 'company_repository.dart';
@@ -77,6 +78,14 @@ class FirestoreCompanyRepository implements CompanyRepository {
   @override
   Future<void> renameTeam(String teamId, String name) =>
       guardFirestore(() => _teams.doc(teamId).update({'name': name.trim()}));
+
+  @override
+  Future<void> setTeamLocation(String teamId, GeoPoint? location) =>
+      guardFirestore(
+        () => _teams.doc(teamId).update({
+          'location': location?.toMap() ?? FieldValue.delete(),
+        }),
+      );
 
   @override
   Future<void> deleteTeam(String teamId) => guardFirestore(() async {

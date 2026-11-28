@@ -7,8 +7,6 @@ class StatusCounts {
   const StatusCounts({
     this.present = 0,
     this.absent = 0,
-    this.halfDay = 0,
-    this.leave = 0,
     this.lentOut = 0,
     this.pending = 0,
     this.late = 0,
@@ -18,8 +16,6 @@ class StatusCounts {
 
   /// Not counting people who were [lentOut].
   final int absent;
-  final int halfDay;
-  final int leave;
 
   /// Absent here because another team borrowed them for the day.
   final int lentOut;
@@ -27,10 +23,10 @@ class StatusCounts {
   /// Not marked yet.
   final int pending;
 
-  /// Came in late (present or half-day).
+  /// Came in late.
   final int late;
 
-  int get total => present + absent + halfDay + leave + lentOut + pending;
+  int get total => present + absent + lentOut + pending;
 
   /// Everyone has a status. (Nobody on the list counts as done.)
   bool get done => pending == 0;
@@ -48,7 +44,7 @@ class StatusCounts {
 
   /// The whole company for a day, counting each person once: someone on two
   /// teams' lists, or lent to another team, is counted by their best status
-  /// (present, then half-day, leave, absent). [byTeam] is each team's rows.
+  /// (present, then absent). [byTeam] is each team's rows.
   factory StatusCounts.ofCompany(Iterable<List<SheetRow>> byTeam) {
     final best = <String, AttendanceEntry?>{};
     for (final rows in byTeam) {
@@ -76,24 +72,18 @@ class StatusCounts {
   StatusCounts _with(AttendanceEntry? entry) => switch (entry?.status) {
     null => _plus(pending: 1),
     AttendanceStatus.present => _plus(present: 1, late: entry!.late ? 1 : 0),
-    AttendanceStatus.halfDay => _plus(halfDay: 1, late: entry!.late ? 1 : 0),
     AttendanceStatus.absent => _plus(absent: 1),
-    AttendanceStatus.leave => _plus(leave: 1),
   };
 
   StatusCounts _plus({
     int present = 0,
     int absent = 0,
-    int halfDay = 0,
-    int leave = 0,
     int lentOut = 0,
     int pending = 0,
     int late = 0,
   }) => StatusCounts(
     present: this.present + present,
     absent: this.absent + absent,
-    halfDay: this.halfDay + halfDay,
-    leave: this.leave + leave,
     lentOut: this.lentOut + lentOut,
     pending: this.pending + pending,
     late: this.late + late,
@@ -130,9 +120,7 @@ class EmployeeDay {
 /// Which status counts when someone has two entries in a day.
 int _statusRank(AttendanceStatus status) => switch (status) {
   AttendanceStatus.absent => 1,
-  AttendanceStatus.leave => 2,
-  AttendanceStatus.halfDay => 3,
-  AttendanceStatus.present => 4,
+  AttendanceStatus.present => 2,
 };
 
 /// [empId]'s recorded days in [sheets], newest first.
@@ -160,10 +148,6 @@ class HistorySummary {
           present++;
         case AttendanceStatus.absent:
           absent++;
-        case AttendanceStatus.halfDay:
-          halfDay++;
-        case AttendanceStatus.leave:
-          leave++;
       }
       if (day.late) late++;
       minutes += day.minutes;
@@ -172,8 +156,6 @@ class HistorySummary {
 
   int present = 0;
   int absent = 0;
-  int halfDay = 0;
-  int leave = 0;
   int late = 0;
   int minutes = 0;
 }

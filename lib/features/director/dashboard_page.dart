@@ -297,9 +297,7 @@ class _CompanyCard extends StatelessWidget {
             Row(
               children: [
                 _Count('Present', counts.present, AppColors.present),
-                _Count('Half-day', counts.halfDay, AppColors.halfDay),
                 _Count('Absent', counts.absent, AppColors.absent),
-                _Count('Leave', counts.leave, AppColors.leave),
                 _Count('Pending', counts.pending, muted),
               ],
             ),
@@ -375,9 +373,7 @@ class _TeamCard extends StatelessWidget {
     }
     final parts = [
       if (c.present > 0) '${c.present} present',
-      if (c.halfDay > 0) '${c.halfDay} half-day',
       if (c.absent > 0) '${c.absent} absent',
-      if (c.leave > 0) '${c.leave} leave',
       if (c.lentOut > 0) '${c.lentOut} in another team',
       if (c.late > 0) '${c.late} late',
     ];
@@ -388,7 +384,7 @@ class _TeamCard extends StatelessWidget {
         onTap: onTap,
         leading: Icon(
           ok ? Icons.check_circle : Icons.schedule,
-          color: ok ? AppColors.present : AppColors.halfDay,
+          color: ok ? AppColors.present : AppColors.pending,
         ),
         title: Text(team.name),
         subtitle: Text(

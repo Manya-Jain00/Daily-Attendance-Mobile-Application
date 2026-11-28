@@ -27,7 +27,6 @@ void main() {
         guest: guest,
       );
   final absent = AttendanceEntry.mark(AttendanceStatus.absent, settings: rules);
-  final leave = AttendanceEntry.mark(AttendanceStatus.leave, settings: rules);
 
   late FakeEmployeeRepository repo;
 
@@ -94,7 +93,7 @@ void main() {
         AttendanceSheet(
           teamId: 'team-2',
           date: today.previous,
-          entries: {'E3': leave},
+          entries: {'E3': absent},
         ),
       ]);
       expect(days.map((d) => d.date), [today, today.previous]);
@@ -102,7 +101,7 @@ void main() {
 
       final summary = HistorySummary(days);
       expect(summary.present, 1);
-      expect(summary.leave, 1);
+      expect(summary.absent, 1);
       expect(summary.late, 1);
       expect(summary.minutes, 480);
     });

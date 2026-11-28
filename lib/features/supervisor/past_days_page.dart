@@ -206,7 +206,7 @@ class _DayCard extends StatelessWidget {
       onTap: () => onOpen(team.id),
       leading: Icon(
         p.done ? Icons.check_circle : Icons.schedule,
-        color: p.done ? AppColors.present : AppColors.halfDay,
+        color: p.done ? AppColors.present : AppColors.pending,
       ),
       title: Text(team.name),
       subtitle: Text(status),

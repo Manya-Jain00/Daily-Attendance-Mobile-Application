@@ -566,6 +566,25 @@ describe('teams', () => {
     );
   });
 
+  test('the director sets and removes where a team works', async () => {
+    const ref = doc(as(P.ceo1), 'companies', 'c1', 'teams', 't1');
+    await assertSucceeds(updateDoc(ref, { location: { lat: 28.61, lng: 77.2 } }));
+    await assertSucceeds(updateDoc(ref, { location: deleteField() }));
+    await assertFails(updateDoc(ref, { location: { lat: 91, lng: 77 } }));
+    await assertFails(updateDoc(ref, { location: { lat: '28', lng: 77 } }));
+    await assertFails(
+      updateDoc(ref, { location: { lat: 28, lng: 77, accuracy: 5 } }),
+    );
+    // Only the director: not a supervisor of that team, not an accountant.
+    for (const who of [P.sup1, P.acc1]) {
+      await assertFails(
+        updateDoc(doc(as(who), 'companies', 'c1', 'teams', 't1'), {
+          location: { lat: 28.61, lng: 77.2 },
+        }),
+      );
+    }
+  });
+
   test('deleting a team and taking it off its supervisors in one batch', async () => {
     await seed((db) =>
       updateDoc(doc(db, 'users', P.sup1), { teamIds: ['t1', 't9'] }),

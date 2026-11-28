@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:daily_attendance/core/data/company_repository.dart';
 import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/models/company.dart';
+import 'package:daily_attendance/core/models/geo.dart';
 
 /// In-memory [CompanyRepository] for tests.
 class FakeCompanyRepository implements CompanyRepository {
@@ -54,7 +55,14 @@ class FakeCompanyRepository implements CompanyRepository {
   @override
   Future<void> renameTeam(String teamId, String name) async {
     final i = teams.indexWhere((t) => t.id == teamId);
-    teams[i] = Team(id: teamId, name: name.trim());
+    teams[i] = Team(id: teamId, name: name.trim(), location: teams[i].location);
+    _changed();
+  }
+
+  @override
+  Future<void> setTeamLocation(String teamId, GeoPoint? location) async {
+    final i = teams.indexWhere((t) => t.id == teamId);
+    teams[i] = Team(id: teamId, name: teams[i].name, location: location);
     _changed();
   }
 

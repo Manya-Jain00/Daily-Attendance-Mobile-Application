@@ -8,12 +8,13 @@ import '../../core/models/company.dart';
 import '../../core/models/geo.dart';
 import '../../core/models/role_names.dart';
 import '../../shared/widgets/load_state.dart';
+import '../../shared/widgets/enter_location_dialog.dart';
 import '../../shared/widgets/location_prompt.dart';
 import '../auth/form_validators.dart';
 import '../../shared/widgets/role_names_scope.dart';
 
-/// Director: the company name and office rules (office hours, late time, half-day
-/// rule, supervisor edit window).
+/// Director: the company name and office rules (office hours, late time,
+/// supervisor edit window), office location and the names used in the app.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
@@ -139,6 +140,21 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  /// Sets the office to a point pasted from Google Maps, for a director who
+  /// isn't at the office.
+  Future<void> _enterLocation() async {
+    final point = await showDialog<GeoPoint>(
+      context: context,
+      builder: (context) => EnterLocationDialog(initial: _draft!.office),
+    );
+    if (point == null || !mounted) return;
+    _edit((s) => s.withOffice(point));
+    showMessage(
+      context,
+      'Office location entered. Check it with Map, then tap Save changes.',
+    );
+  }
+
   /// Fills the name fields: renamed roles as typed, defaults left blank.
   void _showRoleNames(RoleNames names) {
     for (final key in RoleNames.keys) {
@@ -240,31 +256,6 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               children: [
                 _StepperTile(
-                  icon: Icons.timelapse,
-                  title: 'Half day',
-                  subtitle: 'Counted when someone works less than this',
-                  value: '${_hoursText(draft.halfDayBelowHours)} h',
-                  semanticsLabel: 'half-day hours',
-                  onMinus: _busy || draft.halfDayBelowHours <= 0.5
-                      ? null
-                      : () => _edit(
-                          (s) => s.copyWith(
-                            halfDayBelowHours: s.halfDayBelowHours - 0.5,
-                          ),
-                        ),
-                  onPlus:
-                      _busy ||
-                          draft.halfDayBelowHours >=
-                              CompanySettings.maxHalfDayHours
-                      ? null
-                      : () => _edit(
-                          (s) => s.copyWith(
-                            halfDayBelowHours: s.halfDayBelowHours + 0.5,
-                          ),
-                        ),
-                ),
-                const Divider(height: 1),
-                _StepperTile(
                   icon: Icons.edit_calendar_outlined,
                   title: '${namesOf(context).supervisor.title} edit window',
                   subtitle:
@@ -330,7 +321,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ),
-          const _SectionTitle('Office location'),
+          const _SectionTitle('Main office location'),
           Card(
             margin: EdgeInsets.zero,
             child: Column(
@@ -339,12 +330,13 @@ class _SettingsPageState extends State<SettingsPage> {
                   leading: const Icon(Icons.place_outlined),
                   title: Text(draft.office == null ? 'Not set' : 'Office set'),
                   subtitle: Text(
-                    draft.office == null
-                        ? 'Set it while you are in the office. Attendance '
-                              'saved far from it is then flagged.'
-                        : 'Attendance saved more than '
+                    '${draft.office == null ? 'Set it while you are in the '
+                              'office, or enter it from Google Maps. '
+                              'Attendance saved far from it is then flagged.' : 'Attendance saved more than '
                               '${displayDistance(draft.officeRadiusM.toDouble())} '
-                              'away is flagged in red.',
+                              'away is flagged in red.'} A team at another '
+                    'office or site can have its own location: Teams, then '
+                    "the team's menu.",
                   ),
                   trailing: draft.office == null
                       ? null
@@ -357,6 +349,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: Wrap(
                     spacing: 8,
+                    runSpacing: 4,
                     children: [
                       OutlinedButton.icon(
                         onPressed: _busy ? null : _useMyLocation,
@@ -366,6 +359,11 @@ class _SettingsPageState extends State<SettingsPage> {
                               ? 'Use where I am now'
                               : 'Move to where I am now',
                         ),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _enterLocation,
+                        icon: const Icon(Icons.edit_location_alt_outlined),
+                        label: const Text('Enter location'),
                       ),
                       if (draft.office != null)
                         TextButton(
@@ -434,9 +432,6 @@ TimeOfDay _parseTime(String text) {
 String _timeText(TimeOfDay time) =>
     '${time.hour.toString().padLeft(2, '0')}:'
     '${time.minute.toString().padLeft(2, '0')}';
-
-String _hoursText(num hours) =>
-    hours == hours.roundToDouble() ? '${hours.round()}' : '$hours';
 
 class _SectionTitle extends StatelessWidget {
   const _SectionTitle(this.text);

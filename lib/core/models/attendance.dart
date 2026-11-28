@@ -5,9 +5,7 @@ import 'geo.dart';
 /// How someone's day is recorded.
 enum AttendanceStatus {
   present('Present', 'P'),
-  absent('Absent', 'A'),
-  halfDay('Half-day', 'H'),
-  leave('Leave', 'L');
+  absent('Absent', 'A');
 
   const AttendanceStatus(this.label, this.letter);
 
@@ -16,15 +14,18 @@ enum AttendanceStatus {
   /// Short form, as on a paper register.
   final String letter;
 
-  /// Present and half-day have in/out times; absent and leave don't.
-  bool get worked => this == present || this == halfDay;
+  /// Present has in/out times; absent doesn't. (Pay goes by the hours, so a
+  /// short day is still present.)
+  bool get worked => this == present;
 
-  static AttendanceStatus? tryParse(Object? value) {
-    for (final status in values) {
-      if (status.name == value) return status;
-    }
-    return null;
-  }
+  static AttendanceStatus? tryParse(Object? value) => switch (value) {
+    'present' => present,
+    'absent' => absent,
+    // Entries saved before Half-day and Leave were removed (2026-11-28).
+    'halfDay' => present,
+    'leave' => absent,
+    _ => null,
+  };
 }
 
 /// `HH:MM` (24-hour) to minutes after midnight; null if it isn't a time.
@@ -109,8 +110,7 @@ class AttendanceEntry {
     this.stamp,
   });
 
-  /// Works out hours and the late flag from the times. Absent and leave have
-  /// no times.
+  /// Works out hours and the late flag from the times. Absent has no times.
   factory AttendanceEntry.mark(
     AttendanceStatus status, {
     String? inTime,
@@ -140,7 +140,7 @@ class AttendanceEntry {
 
   final AttendanceStatus status;
 
-  /// `HH:MM`, only when [status] is present or half-day.
+  /// `HH:MM`, only when [status] is present.
   final String? inTime;
   final String? outTime;
 
@@ -194,39 +194,18 @@ class AttendanceEntry {
     stamp: stamp,
   );
 
-  /// Changes the times. A day shorter than the company's half-day hours
-  /// becomes a half-day, and a longer one a full day.
+  /// Changes the times (hours and the late flag are worked out again).
   AttendanceEntry withTimes(
     String? inTime,
     String? outTime,
     CompanySettings settings,
-  ) {
-    var entry = AttendanceEntry.mark(
-      status,
-      inTime: inTime,
-      outTime: outTime,
-      settings: settings,
-      guest: guest,
-    );
-    final minutes = entry.minutes;
-    if (minutes != null) {
-      final short = minutes < settings.halfDayBelowHours * 60;
-      final wanted = short
-          ? AttendanceStatus.halfDay
-          : AttendanceStatus.present;
-      if (wanted != entry.status) {
-        entry = AttendanceEntry._(
-          status: wanted,
-          inTime: entry.inTime,
-          outTime: entry.outTime,
-          minutes: entry.minutes,
-          late: entry.late,
-          guest: guest,
-        );
-      }
-    }
-    return entry;
-  }
+  ) => AttendanceEntry.mark(
+    status,
+    inTime: inTime,
+    outTime: outTime,
+    settings: settings,
+    guest: guest,
+  );
 
   static AttendanceEntry? fromMap(Object? raw) {
     if (raw is! Map) return null;

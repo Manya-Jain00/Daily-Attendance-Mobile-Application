@@ -1,6 +1,8 @@
 import 'package:daily_attendance/app.dart';
 import 'package:daily_attendance/core/models/app_user.dart';
+import 'package:daily_attendance/core/location/maps_link.dart';
 import 'package:daily_attendance/core/models/company.dart';
+import 'package:daily_attendance/core/models/geo.dart';
 import 'package:daily_attendance/features/auth/auth_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +12,7 @@ import 'fake_company_repository.dart';
 import 'fake_employee_repository.dart';
 
 void main() {
+  final realFollowLink = followLink;
   late FakeCompanyRepository repo;
 
   Future<void> openTab(WidgetTester tester, String tab) async {
@@ -132,6 +135,40 @@ void main() {
 
       expect(find.textContaining('still has employees'), findsOneWidget);
       expect(repo.teams, hasLength(1));
+    });
+
+    testWidgets('the director sets where a team works, then removes it', (
+      tester,
+    ) async {
+      repo.teams.add(const Team(id: 't1', name: 'Site B'));
+      await openTab(tester, 'Teams');
+      expect(find.text('No location set'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Options for Site B'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Set location'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enter location'));
+      await tester.pumpAndSettle();
+      expect(find.text('Location of Site B'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Google Maps link or numbers'),
+        '19.0760, 72.8777',
+      );
+      await tapButton(tester, 'Set location');
+
+      expect(repo.teams.single.location, const GeoPoint(19.076, 72.8777));
+      expect(find.text('Own site'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Options for Site B'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Set location'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use the main office'));
+      await tester.pumpAndSettle();
+
+      expect(repo.teams.single.location, isNull);
+      expect(find.text('No location set'), findsOneWidget);
     });
   });
 
@@ -294,14 +331,88 @@ void main() {
       expect(find.text('7 d'), findsOneWidget);
 
       await tapTooltip(tester, 'More edit window days');
-      await tapTooltip(tester, 'Less half-day hours');
+      expect(find.text('Half day'), findsNothing);
       await fill(tester, 'Company name', 'Acme Pvt Ltd');
       await tapButton(tester, 'Save changes');
 
       expect(repo.company.name, 'Acme Pvt Ltd');
       expect(repo.company.settings.supervisorEditDays, 8);
-      expect(repo.company.settings.halfDayBelowHours, 3.5);
       expect(find.text('Settings saved'), findsOneWidget);
+    });
+
+    testWidgets('the director enters the office location from Google Maps', (
+      tester,
+    ) async {
+      await openTab(tester, 'Settings');
+      await tapButton(tester, 'Enter location');
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Google Maps link or numbers'),
+        'somewhere',
+      );
+      await tapButton(tester, 'Set location');
+      expect(
+        find.text(
+          'No location found. Paste a Google Maps link, or numbers like '
+          '28.6139, 77.2090',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Google Maps link or numbers'),
+        '28.613939, 77.209021',
+      );
+      await tapButton(tester, 'Set location');
+      expect(find.text('Office set'), findsOneWidget);
+
+      await tapButton(tester, 'Save changes');
+      expect(
+        repo.company.settings.office,
+        const GeoPoint(28.613939, 77.209021),
+      );
+    });
+
+    testWidgets('a shared short Google Maps link is followed', (tester) async {
+      final asked = <Uri>[];
+      followLink = (link) async {
+        asked.add(link);
+        return [
+          'https://maps.google.com/?q=India+Gate',
+          'https://www.google.com/maps/place/India+Gate/@28.6129,77.2295,17z',
+        ];
+      };
+      addTearDown(() => followLink = realFollowLink);
+
+      await openTab(tester, 'Settings');
+      await tapButton(tester, 'Enter location');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Google Maps link or numbers'),
+        'India Gate https://maps.app.goo.gl/AbC123xyz',
+      );
+      await tapButton(tester, 'Set location');
+
+      expect(asked, [Uri.parse('https://maps.app.goo.gl/AbC123xyz')]);
+      await tapButton(tester, 'Save changes');
+      expect(repo.company.settings.office, const GeoPoint(28.6129, 77.2295));
+    });
+
+    testWidgets('a shared link without the exact spot is explained', (
+      tester,
+    ) async {
+      followLink = (_) async => ['https://maps.google.com/?q=India+Gate'];
+      addTearDown(() => followLink = realFollowLink);
+
+      await openTab(tester, 'Settings');
+      await tapButton(tester, 'Enter location');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Google Maps link or numbers'),
+        'https://maps.app.goo.gl/AbC123xyz',
+      );
+      await tapButton(tester, 'Set location');
+
+      expect(find.textContaining('not the exact spot'), findsOneWidget);
+      expect(repo.company.settings.office, isNull);
     });
 
     testWidgets('undo puts back the saved settings', (tester) async {
@@ -311,6 +422,55 @@ void main() {
 
       await tapButton(tester, 'Undo changes');
       expect(find.text('7 d'), findsOneWidget);
+    });
+  });
+
+  group('GeoPoint.parse', () {
+    test('reads coordinates copied from Google Maps', () {
+      expect(
+        GeoPoint.parse(' 28.613939, 77.209021 '),
+        const GeoPoint(28.613939, 77.209021),
+      );
+      expect(
+        GeoPoint.parse('28.6139° N, 77.2090° E'),
+        const GeoPoint(28.6139, 77.2090),
+      );
+      expect(
+        GeoPoint.parse('33.8688° S, 151.2093° E'),
+        const GeoPoint(-33.8688, 151.2093),
+      );
+      expect(
+        GeoPoint.parse('-33.8688 151.2093'),
+        const GeoPoint(-33.8688, 151.2093),
+      );
+    });
+
+    test('reads full Google Maps links', () {
+      expect(
+        GeoPoint.parse('https://www.google.com/maps/@28.6139,77.209,17z'),
+        const GeoPoint(28.6139, 77.209),
+      );
+      expect(
+        GeoPoint.parse(
+          'https://www.google.com/maps/place/India+Gate/@28.61,77.22,15z/'
+          'data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d28.6129!4d77.2295',
+        ),
+        const GeoPoint(28.6129, 77.2295),
+      );
+      expect(
+        GeoPoint.parse(
+          'https://www.google.com/maps/search/?api=1&query=12.97,77.59',
+        ),
+        const GeoPoint(12.97, 77.59),
+      );
+    });
+
+    test('refuses anything else', () {
+      expect(GeoPoint.parse(''), isNull);
+      expect(GeoPoint.parse('Connaught Place'), isNull);
+      expect(GeoPoint.parse('12 34'), isNull);
+      expect(GeoPoint.parse('95.0, 77.2'), isNull);
+      expect(GeoPoint.parse('https://maps.app.goo.gl/AbC123'), isNull);
     });
   });
 

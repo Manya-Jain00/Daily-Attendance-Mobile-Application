@@ -48,7 +48,7 @@ Install app → Log in with mobile number + SMS code
      (company name + your name) and becomes its director
    → Create teams (Marketing, Finance, Legal…)
    → Add supervisors (name + mobile number) and assign each one or more teams
-   → Set office rules (office hours, late cutoff, half-day rule)
+   → Set office rules (office hours, late cutoff, edit window)
 ```
 
 ### 2. Supervisor setup
@@ -61,7 +61,7 @@ Install app → Log in with the mobile number the director added + the SMS code
 ```
 Open app → Today's Attendance → pick a team from the selector
    For each employee:
-      Status: Present / Absent / Half-day / Leave
+      Status: Present (with in / out time) or Absent
       In time / Out time
    → Hours worked and the "Late" flag are calculated automatically
    → Save → data goes online instantly → switch to the next team
@@ -84,7 +84,7 @@ Dashboard
 ```
 Reports → pick a month (or any dates) → review → share the Excel file → process salaries
 ```
-The report shows, per employee: days present, absent, half-days, leaves, late marks, hours and **Dihadi** (days' pay earned, see below). The app doesn't store pay rates: in the Excel file the director types each worker's daily rate once on the Summary tab, and the Amount, D\*A and pay totals fill in by themselves. The Excel file has a summary tab, an "All employees" sheet with each worker's block (one row per day, yellow total; a printed page each), and one tab per worker.
+The report shows, per employee: days present, absent, late marks, hours and **Dihadi** (days' pay earned, see below). The app doesn't store pay rates: in the Excel file the director types each worker's daily rate once on the Summary tab, and the Amount, D\*A and pay totals fill in by themselves. The Excel file has a summary tab, an "All employees" sheet with each worker's block (one row per day, yellow total; a printed page each), and one tab per worker.
 
 ## Pay rule: Dihadi
 
@@ -96,7 +96,7 @@ Each day's hours earn a share of a day's pay, the **Dihadi**. Pay = total Dihadi
 
 - Hours are rounded to the nearest half hour (8 h 15 m → 8 h 30 m; 8 h 14 m → 8 h). A half hour adds 0.0625 (8 h 30 m and 9 h 30 m → 1.0625).
 - Past 16 hours, each hour adds 0.125.
-- Absent and leave earn 0. Late marks are shown but don't reduce pay.
+- Absent earns 0. Late marks are shown but don't reduce pay.
 - A day with an in or out time missing earns 0 and is flagged, so it can be fixed.
 - The rule is in [day_value.dart](lib/core/models/day_value.dart).
 
@@ -108,7 +108,6 @@ Each day's hours earn a share of a day's pay, the **Dihadi**. Pay = total Dihadi
 |---|---|
 | Office hours | 9:30 AM – 6:30 PM |
 | Late after | 9:45 AM |
-| Half-day (status shown on the sheet) | Less than 4 hours worked. Pay goes by the Dihadi table, not the status |
 | Supervisor edit window | Last 7 days |
 
 ---
@@ -309,6 +308,21 @@ Requested by the director after seeing the app. Every change made after Phase 8 
   - Stored as `settings.roleNames` (only the renamed ones). 62 rules tests pass, 106 app tests pass
 - [ ] Check on the phone: rename Supervisor and Employee in Settings, then look at a supervisor's tabs and the Excel file
 - [x] Security rules published (2026-11-27): office location, photos and role names
+- [x] **Enter office location (2026-11-28):** Settings → Office location → **Enter location**, for a director who isn't at the office. Paste a Google Maps link (Share → Copy link; short maps.app.goo.gl links are opened to find the spot) or the numbers Google Maps shows when you press and hold on the office ("28.6139, 77.2090", also "28.6139° N, 77.2090° E"). A Paste button fills the box. A shared link to a named place may not carry the exact spot: the app then asks to drop a pin on the office and share that. Check it with **Map**, then Save changes. No rules change (same `office` {lat, lng}). 112 app tests pass
+- [ ] Check on the phone: paste a shared Google Maps link (a dropped pin and a named place) and open it with Map
+- [x] **Fix (2026-11-28): "Could not load · Access was refused" right after Create company.** The app opened the director's screens as soon as the new profile was saved on the phone, before the server had confirmed it, so their first read of the company was refused and stayed refused. It now waits for the server's copy of the profile. Restarting the app cleared it before the fix. 112 app tests pass
+- [ ] Check on the emulator: set up a new company and open Settings straight away
+- [x] **A location per team (2026-11-28, director's request):** a firm has several offices and sites, and each team works at one. Teams → a team's menu → **Set location**: "Use where I am now" (stand at the site), "Enter location" (Google Maps link or numbers, as in Settings) or "Use the main office" (removes it). Each team shows "Own site · Map", "Main office" or "No location set"
+  - Each entry is measured from its team's own site ("35 m from site"); a team without one uses the main office from Settings ("from office"), renamed **Main office location** there. One "Flag entries further than" distance for every site
+  - Stored as `location` {lat, lng} on the team (`companies/{id}/teams/{teamId}`). Rules: only the director sets or removes it, and it must be a valid point. 63 rules tests pass, 114 app tests pass
+- [x] Publish the updated security rules (team location), 2026-11-28
+- [ ] Check on the emulator: give Team B its own site, save Team B's attendance there, see "from site" as the director
+- [x] **Only Present and Absent (2026-11-28, director's request):** Half-day and Leave removed. Present takes the in and out time; Absent has none. A short day stays Present: pay already goes by the hours (Dihadi), so Half-day was only a label. Leave is marked Absent (both earned 0 anyway)
+  - Gone from the marking screen, the Dashboard counts, employee history, Reports and the Excel file (Summary tab: no Half-days or Leave columns, so Dihadi, Daily rate and Pay move two columns left). Settings no longer has the Half day rule
+  - Entries saved earlier as half-day read as Present, and as leave read as Absent
+  - `halfDayBelowHours` is still stored in the settings, unused, because the security rules require it (no rules change needed). 115 app tests pass
+- [ ] Check on the emulator: a supervisor sees only Present and Absent; the Excel Summary tab has no Half-days or Leave columns
+- [x] Version **1.0.1** (build 2), 2026-11-28: release APK with everything above, installed over the 27 Nov build
 
 #### Later: daily pay in the app (planned, not started)
 The app now works out Dihadi; the daily rate is typed by the director in the Excel file. The plan to keep rates in the app:

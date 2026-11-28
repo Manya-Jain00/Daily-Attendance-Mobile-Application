@@ -71,7 +71,7 @@ abstract class EmployeeRepository {
   /// Saves [teamId]'s list for [month].
   Future<void> saveRoster(String teamId, Month month, List<String> empIds);
 
-  /// The company's office rules (late cutoff, half-day hours, edit window).
+  /// The company's office rules (late cutoff, edit window).
   Stream<CompanySettings> watchSettings();
 
   /// Every team's attendance sheets from [from] to [to], both included.

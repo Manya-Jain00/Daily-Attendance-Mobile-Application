@@ -534,6 +534,8 @@ class _AttendancePageState extends State<AttendancePage> {
             editable: editable && !_saving,
             showWhere: seesAllTeams,
             settings: settings,
+            site: team.siteOr(settings),
+            siteIsOwn: team.location != null,
             lentToName: row.lentTo == null
                 ? null
                 : teamNames[row.lentTo] ?? 'another team',
@@ -597,7 +599,7 @@ class _TeamStatusSelector extends StatelessWidget {
     Widget icon(SheetProgress p, {double size = 18}) => Icon(
       p.done ? Icons.check_circle : Icons.schedule,
       size: size,
-      color: p.done ? AppColors.present : AppColors.halfDay,
+      color: p.done ? AppColors.present : AppColors.pending,
     );
 
     if (teams.length == 1) {
@@ -734,6 +736,8 @@ class _RowCard extends StatelessWidget {
     required this.editable,
     required this.showWhere,
     required this.settings,
+    required this.site,
+    required this.siteIsOwn,
     required this.lentToName,
     required this.onStatus,
     required this.onInTime,
@@ -747,6 +751,13 @@ class _RowCard extends StatelessWidget {
   /// Show where each entry was saved (director and accountant).
   final bool showWhere;
   final CompanySettings settings;
+
+  /// Where this team's entries are measured from: its own site, or the main
+  /// office. Null when neither is set.
+  final GeoPoint? site;
+
+  /// [site] is the team's own site, not the main office.
+  final bool siteIsOwn;
   final String? lentToName;
   final ValueChanged<AttendanceStatus> onStatus;
   final VoidCallback onInTime;
@@ -897,6 +908,8 @@ class _RowCard extends StatelessWidget {
                 stamp: stamp,
                 showWhere: showWhere,
                 settings: settings,
+                site: site,
+                siteIsOwn: siteIsOwn,
               ),
           ],
         ),
@@ -906,17 +919,22 @@ class _RowCard extends StatelessWidget {
 }
 
 /// "Marked 9:42 AM by Sunita", and for the director where the phone was:
-/// "35 m from office · Map", flagged red when far away or faked.
+/// "35 m from office · Map" (or "from site" for a team with its own),
+/// flagged red when far away or faked.
 class _StampLine extends StatelessWidget {
   const _StampLine({
     required this.stamp,
     required this.showWhere,
     required this.settings,
+    required this.site,
+    required this.siteIsOwn,
   });
 
   final EntryStamp stamp;
   final bool showWhere;
   final CompanySettings settings;
+  final GeoPoint? site;
+  final bool siteIsOwn;
 
   @override
   Widget build(BuildContext context) {
@@ -931,11 +949,12 @@ class _StampLine extends StatelessWidget {
     String? where;
     var warn = false;
     if (showWhere && location != null) {
-      final office = settings.office;
-      if (office != null) {
+      final site = this.site;
+      if (site != null) {
         where =
-            '${displayDistance(office.distanceTo(location.point))} from office';
-        warn = settings.isFarFromOffice(location.point);
+            '${displayDistance(site.distanceTo(location.point))} from '
+            '${siteIsOwn ? 'site' : 'office'}';
+        warn = settings.isFarFrom(site, location.point);
       }
       if (location.mocked) {
         where = [?where, 'location may be faked'].join(' · ');
@@ -1019,8 +1038,6 @@ String markedTimeText(DateTime at, [DateTime? now]) {
 Color statusColor(AttendanceStatus status) => switch (status) {
   AttendanceStatus.present => AppColors.present,
   AttendanceStatus.absent => AppColors.absent,
-  AttendanceStatus.halfDay => AppColors.halfDay,
-  AttendanceStatus.leave => AppColors.leave,
 };
 
 class _StatusButton extends StatelessWidget {

@@ -332,9 +332,7 @@ class _SummaryCard extends StatelessWidget {
             Row(
               children: [
                 count('Present', s.present, AppColors.present),
-                count('Half-day', s.halfDay, AppColors.halfDay),
                 count('Absent', s.absent, AppColors.absent),
-                count('Leave', s.leave, AppColors.leave),
               ],
             ),
           ],

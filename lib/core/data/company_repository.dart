@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/app_user.dart';
 import '../models/company.dart';
+import '../models/geo.dart';
 
 /// Everything the director's setup screens read and change in their own company:
 /// the company itself, its teams and its supervisors.
@@ -25,6 +26,10 @@ abstract class CompanyRepository {
   Future<void> addTeam(String name);
 
   Future<void> renameTeam(String teamId, String name);
+
+  /// Sets where a team works, or (with null) puts it back on the company's
+  /// main office.
+  Future<void> setTeamLocation(String teamId, GeoPoint? location);
 
   /// Also takes the team off every supervisor who had it. Refused while the team
   /// still has employees.

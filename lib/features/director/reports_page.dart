@@ -363,7 +363,7 @@ class _TotalsCard extends StatelessWidget {
                   const Icon(
                     Icons.warning_amber_rounded,
                     size: 18,
-                    color: AppColors.halfDay,
+                    color: AppColors.pending,
                   ),
                   const SizedBox(width: 6),
                   Expanded(child: Text(w, style: theme.textTheme.bodySmall)),
@@ -455,9 +455,7 @@ class _EmployeeCard extends StatelessWidget {
             Row(
               children: [
                 count('Present', s.present, AppColors.present),
-                count('Half-day', s.halfDay, AppColors.halfDay),
                 count('Absent', s.absent, AppColors.absent),
-                count('Leave', s.leave, AppColors.leave),
               ],
             ),
             const SizedBox(height: 12),
