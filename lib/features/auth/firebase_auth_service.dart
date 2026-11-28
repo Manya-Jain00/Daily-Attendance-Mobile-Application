@@ -125,13 +125,13 @@ class FirebaseAuthService extends AuthService {
               if (!result.isCompleted) result.complete(null);
             } on FirebaseAuthException catch (e) {
               if (!result.isCompleted) {
-                result.completeError(AuthFailure(_authMessage(e.code)));
+                result.completeError(AuthFailure(_authMessage(e)));
               }
             }
           },
           verificationFailed: (e) {
             if (!result.isCompleted) {
-              result.completeError(AuthFailure(_authMessage(e.code)));
+              result.completeError(AuthFailure(_authMessage(e)));
             }
           },
           codeSent: (verificationId, resendToken) {
@@ -151,7 +151,7 @@ class FirebaseAuthService extends AuthService {
           if (!result.isCompleted) {
             result.completeError(
               e is FirebaseAuthException
-                  ? AuthFailure(_authMessage(e.code))
+                  ? AuthFailure(_authMessage(e))
                   : const AuthFailure('Could not send the code. Try again.'),
             );
           }
@@ -171,7 +171,7 @@ class FirebaseAuthService extends AuthService {
         ),
       );
     } on FirebaseAuthException catch (e) {
-      throw AuthFailure(_authMessage(e.code));
+      throw AuthFailure(_authMessage(e));
     }
   }
 
@@ -244,7 +244,10 @@ class FirebaseAuthService extends AuthService {
   }
 }
 
-String _authMessage(String code) => switch (code) {
+/// A message for a failed login. Codes the app doesn't know (Firebase sends
+/// "unknown" for e.g. billing or app-check problems) show Firebase's own
+/// explanation, so the cause can be read off the phone.
+String _authMessage(FirebaseAuthException e) => switch (e.code) {
   'invalid-phone-number' => 'That phone number does not look right.',
   'invalid-verification-code' => 'Wrong code. Check the SMS and try again.',
   'session-expired' || 'code-expired' || 'invalid-verification-id' =>
@@ -257,7 +260,11 @@ String _authMessage(String code) => switch (code) {
   'app-not-authorized' || 'missing-client-identifier' =>
     'This copy of the app is not allowed to send login codes. '
         'Contact the app admin.',
-  _ => 'Something went wrong ($code). Please try again.',
+  _ => [
+    'Something went wrong (${e.code}). Please try again.',
+    if (e.message case final m? when m.trim().isNotEmpty)
+      'Details: ${m.trim()}',
+  ].join('\n'),
 };
 
 String _firestoreMessage(Object error) {

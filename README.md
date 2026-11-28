@@ -126,7 +126,7 @@ Each day's hours earn a share of a day's pay, the **Dihadi**. Pay = total Dihadi
 **Phone login setup** (Firebase console, once per project):
 1. Authentication → Sign-in method → turn on **Phone**.
 2. Project settings → your Android app → add the **SHA-1 and SHA-256** fingerprints of both the debug key and the release key (`keytool -list -v -keystore <keystore>`, or `./gradlew signingReport` in `android/`). Without them Android can't send codes.
-3. For testing without real SMS: Authentication → Sign-in method → Phone → **Phone numbers for testing** (e.g. `+91 90000 00001`, code `123456`). Real SMS beyond the free daily allowance needs the Blaze (pay-as-you-go) plan; the console says so when it's needed.
+3. For testing without real SMS: Authentication → Sign-in method → Phone → **Phone numbers for testing** (e.g. `+91 90000 00001`, code `123456`). Real SMS need the Blaze (pay-as-you-go) plan: without a billing account Firebase refuses with `BILLING_NOT_ENABLED`.
 
 **Security rules:** supervisors can change only the teams on their list (they can read the whole company's staff lists and sheets, to see who works where). The director can read and write everything. An accountant can read everything in their company and write nothing. Nobody can access anything without logging in.
 The rules live in [firestore.rules](firestore.rules). To test and publish them (Java is needed; Android Studio's copy works: `D:\Android studio\Android studio\jbr`):
@@ -266,7 +266,7 @@ Requested by the director after seeing the app. Every change made after Phase 8 
 - [x] SHA-1/SHA-256 fingerprints added to the Firebase Android app, debug and release (2026-11-27, with the Firebase CLI; `google-services.json` unchanged)
 - [x] Firebase console: Phone sign-in turned on (2026-11-27), with test numbers for trying out the app (kept in the console only, not in this public repo). Test numbers send no SMS
 - [ ] Before the firm uses the app for real: delete the test numbers (Authentication → Sign-in method → Phone) and the test company, and turn off Email/Password
-- Note: on the free (Spark) plan Firebase sends at most **10 real SMS codes a day**. People stay logged in, so a code is only needed on a new phone, after a reinstall or after logging out. For more, add a billing account (Blaze plan); extra SMS are charged per message
+- Note: **real SMS codes need the Blaze plan** (a billing account on the Firebase project). On the free Spark plan Firebase refuses to send them (`BILLING_NOT_ENABLED`, found 2026-11-28); only test numbers work. SMS are charged per message. People stay logged in, so a code is only needed on a new phone, after a reinstall or after logging out
 - [x] Delete the old test data (`users`/`companies`/`companyCodes`, all of Firestore, 2026-11-27) and publish the new rules
 - [ ] Delete the old email logins (Firebase console → Authentication → Users). Optional: they can't get into the phone-only app
 - [ ] Check on the emulator / phone: set up a company with a test number, add a supervisor by number, log in as them
@@ -323,6 +323,9 @@ Requested by the director after seeing the app. Every change made after Phase 8 
   - `halfDayBelowHours` is still stored in the settings, unused, because the security rules require it (no rules change needed). 115 app tests pass
 - [ ] Check on the emulator: a supervisor sees only Present and Absent; the Excel Summary tab has no Half-days or Leave columns
 - [x] Version **1.0.1** (build 2), 2026-11-28: release APK with everything above, installed over the 27 Nov build
+- [x] Login errors Firebase reports as "unknown" now show Firebase's own explanation under "Details:", so the cause can be read on the phone (a real number failed on a real phone with "Something went wrong (unknown)"; test numbers work). Version **1.0.2** (build 3)
+- [x] Found why a real number can't get an SMS code: the emulator's log shows `BILLING_NOT_ENABLED`. The project is on the free Spark plan, which sends no real SMS
+- [ ] Upgrade the Firebase project to **Blaze** (add a billing account) and set a budget alert, then log in with a real number
 
 #### Later: daily pay in the app (planned, not started)
 The app now works out Dihadi; the daily rate is typed by the director in the Excel file. The plan to keep rates in the app:
