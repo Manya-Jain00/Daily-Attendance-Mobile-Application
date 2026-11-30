@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart' hide GeoPoint;
 
 import '../models/app_user.dart';
 import '../models/company.dart';
+import '../models/designation.dart';
 import '../models/geo.dart';
 import '../models/month.dart';
 import '../models/roster.dart';
@@ -51,7 +52,148 @@ class FirestoreCompanyRepository implements CompanyRepository {
   Stream<List<AppUser>> watchSupervisors() => _watchRole(UserRole.supervisor);
 
   @override
-  Stream<List<AppUser>> watchAccountants() => _watchRole(UserRole.accountant);
+  Stream<List<AppUser>> watchPeople() => friendlyErrors(
+    _companyUsers.snapshots().map(
+      (q) =>
+          q.docs
+              .map((d) => AppUser.fromMap(d.id, plainData(d.data())))
+              .nonNulls
+              .toList()
+            ..sort((a, b) => compareByName(a.name, b.name)),
+    ),
+  );
+
+  CollectionReference<Map<String, dynamic>> get _designations =>
+      _company.collection('designations');
+
+  @override
+  Stream<List<Designation>> watchDesignations() => friendlyErrors(
+    _designations.snapshots().map(
+      (q) =>
+          q.docs
+              .map((d) => Designation.fromMap(d.id, d.data()))
+              .nonNulls
+              .toList()
+            ..sort(Designation.compareByName),
+    ),
+  );
+
+  @override
+  Future<void> addDesignation({
+    required String name,
+    required UserRole access,
+    required bool canSeePay,
+  }) => guardFirestore(
+    () => _designations.add(
+      Designation(
+        id: '',
+        name: name,
+        access: access,
+        canSeePay: canSeePay,
+      ).toMap(),
+    ),
+  );
+
+  /// The profile fields a designation sets.
+  static Map<String, Object> _accessFields(
+    Designation d, {
+    List<String>? teamIds,
+  }) => {
+    'designationId': d.id,
+    'role': d.access.name,
+    'canSeePay': d.canSeePay,
+    if (d.access != UserRole.supervisor) 'teamIds': const <String>[],
+    if (d.access == UserRole.supervisor && teamIds != null) 'teamIds': teamIds,
+  };
+
+  @override
+  Future<void> updateDesignation(Designation designation) =>
+      guardFirestore(() async {
+        final people = await _companyUsers
+            .where('designationId', isEqualTo: designation.id)
+            .get();
+        final batch = _db.batch()
+          ..set(_designations.doc(designation.id), designation.toMap());
+        for (final person in people.docs) {
+          if (person.id == await _ownerPhone()) continue;
+          batch.update(person.reference, _accessFields(designation));
+        }
+        await batch.commit();
+      });
+
+  @override
+  Future<void> deleteDesignation(String designationId) =>
+      guardFirestore(() async {
+        final people = await _companyUsers
+            .where('designationId', isEqualTo: designationId)
+            .limit(1)
+            .get();
+        if (people.docs.isNotEmpty) {
+          throw const DataFailure(
+            'Someone still has this designation. Give them another one on '
+            'the People tab first.',
+          );
+        }
+        await _designations.doc(designationId).delete();
+      });
+
+  String? _owner;
+
+  Future<String> _ownerPhone() async {
+    if (_owner case final owner?) return owner;
+    final company = await _company.get();
+    return _owner = (company.data()?['createdBy'] as String?) ?? '';
+  }
+
+  @override
+  Future<void> setUpDesignations() => guardFirestore(() async {
+    final owner = await _ownerPhone();
+    final people = await _companyUsers.get();
+    final waiting = [
+      for (final p in people.docs)
+        if (p.id != owner && p.data()['designationId'] == null) p,
+    ];
+    if (waiting.isEmpty) return;
+    final company = await _company.get();
+    final names = CompanySettings.fromMap(company.data()?['settings'])
+        .roleNames;
+    final made = {
+      UserRole.supervisor: Designation(
+        id: Designation.supervisorId,
+        name: names.supervisor.title,
+        access: UserRole.supervisor,
+      ),
+      UserRole.accountant: Designation(
+        id: Designation.accountantId,
+        name: names.accountant.title,
+        access: UserRole.accountant,
+        canSeePay: true,
+      ),
+    };
+    final existing = await _designations.get();
+    final batch = _db.batch();
+    final needed = <UserRole>{};
+    for (final p in waiting) {
+      final role = UserRole.tryParse(p.data()['role']);
+      // Anyone else with director access was added with a designation.
+      final designation = made[role];
+      if (designation == null) continue;
+      needed.add(role!);
+      batch.update(p.reference, {
+        'designationId': designation.id,
+        'canSeePay': p.data()['canSeePay'] is bool
+            ? p.data()['canSeePay'] as bool
+            : designation.canSeePay,
+      });
+    }
+    for (final role in needed) {
+      final d = made[role]!;
+      if (!existing.docs.any((doc) => doc.id == d.id)) {
+        batch.set(_designations.doc(d.id), d.toMap());
+      }
+    }
+    await batch.commit();
+  });
 
   Stream<List<AppUser>> _watchRole(UserRole role) => friendlyErrors(
     _companyUsers
@@ -124,33 +266,23 @@ class FirestoreCompanyRepository implements CompanyRepository {
     await batch.commit();
   });
 
-  /// The profile is keyed by the number, so it's ready before the supervisor
+  /// The profile is keyed by the number, so it's ready before the person
   /// ever logs in. The rules refuse a number that's already in the app (that
   /// would be an update of someone else's profile).
   @override
-  Future<void> addSupervisor({
+  Future<void> addPerson({
     required String name,
     required String phone,
-    required List<String> teamIds,
-  }) => _addPerson(UserRole.supervisor, name, phone, teamIds);
-
-  @override
-  Future<void> addAccountant({required String name, required String phone}) =>
-      _addPerson(UserRole.accountant, name, phone, const []);
-
-  Future<void> _addPerson(
-    UserRole role,
-    String name,
-    String phone,
-    List<String> teamIds,
-  ) async {
+    required Designation designation,
+    List<String> teamIds = const [],
+  }) async {
     try {
       await _users.doc(phone).set({
         'companyId': director.companyId,
-        'role': role.name,
         'name': name.trim(),
         'phone': phone,
-        'teamIds': teamIds,
+        'teamIds': const <String>[],
+        ..._accessFields(designation, teamIds: teamIds),
         'active': true,
         'createdAt': FieldValue.serverTimestamp(),
       });
@@ -166,26 +298,18 @@ class FirestoreCompanyRepository implements CompanyRepository {
   }
 
   @override
-  Future<void> updateSupervisor(
+  Future<void> updatePerson(
     String phone, {
     required String name,
-    required List<String> teamIds,
+    required Designation designation,
+    List<String> teamIds = const [],
     required bool active,
   }) => guardFirestore(
     () => _users.doc(phone).update({
       'name': name.trim(),
-      'teamIds': teamIds,
+      ..._accessFields(designation, teamIds: teamIds),
       'active': active,
     }),
-  );
-
-  @override
-  Future<void> updateAccountant(
-    String phone, {
-    required String name,
-    required bool active,
-  }) => guardFirestore(
-    () => _users.doc(phone).update({'name': name.trim(), 'active': active}),
   );
 
   @override

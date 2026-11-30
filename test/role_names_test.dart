@@ -103,9 +103,12 @@ void main() {
       await tester.tap(tab('Settings'));
       await tester.pumpAndSettle();
 
+      // Everyone else is named by their designation (Personnel).
+      expect(find.widgetWithText(TextFormField, 'Supervisor'), findsNothing);
+      expect(find.widgetWithText(TextFormField, 'Accountant'), findsNothing);
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Supervisor'),
-        'Foreman',
+        find.widgetWithText(TextFormField, 'Director'),
+        'Owner',
       );
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Employee'),
@@ -116,7 +119,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(company.company.settings.roleNames.toMap(), {
-        'supervisor': 'Foreman',
+        'director': 'Owner',
         'employee': 'Worker',
       });
     });

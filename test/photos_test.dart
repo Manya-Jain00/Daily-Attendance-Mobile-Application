@@ -171,7 +171,7 @@ void main() {
   });
 
   testWidgets('the director adds a photo for a supervisor', (tester) async {
-    company.supervisors.add(
+    company.people.add(
       const AppUser(
         phone: '+919800000001',
         companyId: 'company-1',
@@ -185,7 +185,7 @@ void main() {
     await tap(tester, find.text('Gallery'));
     await tap(tester, find.text('Save changes'));
 
-    expect(company.supervisors.single.photo, png);
-    expect(company.supervisors.single.name, 'Ravi');
+    expect(company.people.single.photo, png);
+    expect(company.people.single.name, 'Ravi');
   });
 }

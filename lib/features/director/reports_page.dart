@@ -50,8 +50,30 @@ Future<void> shareWithPhone({
 String dihadiText(double value) =>
     value.toStringAsFixed(4).replaceFirst(RegExp(r'\.?0+$'), '');
 
-/// Director: every employee's attendance and Dihadi for a month (or any dates),
-/// shared as an Excel file for payroll (the director adds rates there).
+/// "₹13,475" or "₹1,23,456.50": rupees with Indian digit grouping, and
+/// paise only when there are any.
+String moneyText(double value) {
+  final paise = (value * 100).round();
+  final negative = paise < 0;
+  final whole = (paise.abs() ~/ 100).toString();
+  final fraction = paise.abs() % 100;
+  var grouped = whole;
+  if (whole.length > 3) {
+    final head = whole.substring(0, whole.length - 3);
+    final tail = whole.substring(whole.length - 3);
+    final parts = <String>[];
+    for (var end = head.length; end > 0; end -= 2) {
+      parts.insert(0, head.substring(end - 2 < 0 ? 0 : end - 2, end));
+    }
+    grouped = '${parts.join(',')},$tail';
+  }
+  return '${negative ? '-' : ''}₹$grouped'
+      '${fraction == 0 ? '' : '.${fraction.toString().padLeft(2, '0')}'}';
+}
+
+/// Director: every employee's attendance, Dihadi and pay for a month (or any
+/// dates), shared as an Excel file for payroll. Pay is Dihadi × the daily
+/// rate the director set on each employee.
 class ReportsPage extends StatefulWidget {
   const ReportsPage({
     super.key,
@@ -80,6 +102,17 @@ class _ReportsPageState extends State<ReportsPage> {
 
   late final _teams = _repo.watchTeams();
   late final _employees = _repo.watchEmployees();
+
+  /// Pay only for those allowed to see it; the server refuses the rest.
+  late final _rates = _repo.canSeePay
+      ? _repo.watchRates()
+      : Stream.value(const <String, double>{});
+
+  bool get _showPay => _repo.canSeePay;
+
+  /// A supervisor (whose designation shows them pay) sees only their own
+  /// teams; director and view-only access see every team.
+  bool get _ownTeamsOnly => !_repo.isDirector && !_repo.isAccountant;
 
   /// Last month: by the time salaries are done, it's over.
   late ReportPeriod _period = ReportPeriod.month(Month.now().previous);
@@ -132,7 +165,12 @@ class _ReportsPageState extends State<ReportsPage> {
     try {
       await widget.share(
         fileName: report.fileName,
-        bytes: attendanceWorkbook(report, teamNames, names: namesOf(context)),
+        bytes: attendanceWorkbook(
+          report,
+          teamNames,
+          names: namesOf(context),
+          withPay: _showPay,
+        ),
         mimeType: xlsxMimeType,
         subject: 'Attendance, ${report.period.label}',
         origin: origin,
@@ -152,43 +190,55 @@ class _ReportsPageState extends State<ReportsPage> {
         stream: _employees,
         builder: (context, employeesSnap) => StreamBuilder<List<Roster>>(
           stream: _rosters,
-          builder: (context, rostersSnap) =>
-              StreamBuilder<List<AttendanceSheet>>(
-                stream: _sheets,
-                builder: (context, sheetsSnap) {
-                  final loading = loadStateFor([
-                    teamsSnap,
-                    employeesSnap,
-                    rostersSnap,
-                    sheetsSnap,
-                  ]);
-                  final header = _PeriodBar(
-                    period: _period,
-                    onMonth: (m) => _show(ReportPeriod.month(m)),
-                    onPickDates: _pickDates,
-                  );
-                  if (loading != null) {
-                    return Column(
-                      children: [
-                        const SizedBox(height: 8),
-                        header,
-                        Expanded(child: loading),
-                      ],
+          builder: (context, rostersSnap) => StreamBuilder<Map<String, double>>(
+            stream: _rates,
+            builder: (context, ratesSnap) =>
+                StreamBuilder<List<AttendanceSheet>>(
+                  stream: _sheets,
+                  builder: (context, sheetsSnap) {
+                    final loading = loadStateFor([
+                      teamsSnap,
+                      employeesSnap,
+                      rostersSnap,
+                      ratesSnap,
+                      sheetsSnap,
+                    ]);
+                    final header = _PeriodBar(
+                      period: _period,
+                      onMonth: (m) => _show(ReportPeriod.month(m)),
+                      onPickDates: _pickDates,
                     );
-                  }
-                  final teams = teamsSnap.data!;
-                  final report = AttendanceReport(
-                    period: _period,
-                    employees: employeesSnap.data!,
-                    rosters: rostersSnap.data!,
-                    teamIds: teams.map((t) => t.id),
-                    sheets: sheetsSnap.data!,
-                  );
-                  return _buildReport(header, report, {
-                    for (final t in teams) t.id: t.name,
-                  });
-                },
-              ),
+                    if (loading != null) {
+                      return Column(
+                        children: [
+                          const SizedBox(height: 8),
+                          header,
+                          Expanded(child: loading),
+                        ],
+                      );
+                    }
+                    final mine = _repo.myTeamIds.toSet();
+                    final teams = [
+                      for (final t in teamsSnap.data!)
+                        if (!_ownTeamsOnly || mine.contains(t.id)) t,
+                    ];
+                    final report = AttendanceReport(
+                      period: _period,
+                      employees: employeesSnap.data!,
+                      rosters: rostersSnap.data!,
+                      teamIds: teams.map((t) => t.id),
+                      sheets: [
+                        for (final s in sheetsSnap.data!)
+                          if (!_ownTeamsOnly || mine.contains(s.teamId)) s,
+                      ],
+                      rates: ratesSnap.data!,
+                    );
+                    return _buildReport(header, report, {
+                      for (final t in teams) t.id: t.name,
+                    });
+                  },
+                ),
+          ),
         ),
       ),
     );
@@ -217,7 +267,7 @@ class _ReportsPageState extends State<ReportsPage> {
             ),
           )
         else ...[
-          _TotalsCard(report: report),
+          _TotalsCard(report: report, showPay: _showPay),
           const SizedBox(height: 12),
           Builder(
             builder: (context) => FilledButton.icon(
@@ -236,15 +286,22 @@ class _ReportsPageState extends State<ReportsPage> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Dihadi: 8 hours is 1 day, rounded to the nearest half hour. '
-            'Days nobody marked are not counted. In the Excel file, type '
-            "each person's daily rate once on the Summary tab and the pay "
-            'fills in.',
+            [
+              'Dihadi: 8 hours is 1 day, rounded to the nearest half hour.',
+              if (_showPay)
+                'Pay is Dihadi × the daily rate set on each '
+                    "${namesOf(context).employee.word}'s details.",
+              'Days nobody marked are not counted.',
+              if (_ownTeamsOnly) 'Only your teams are shown.',
+              if (_showPay && !_ownTeamsOnly)
+                'In the Excel file a rate can still be changed on the '
+                    'Summary tab for a one-off.',
+            ].join(' '),
             style: theme.textTheme.bodySmall?.copyWith(color: muted),
           ),
           const SizedBox(height: 4),
           for (final row in report.rows)
-            _EmployeeCard(row: row, teamNames: teamNames),
+            _EmployeeCard(row: row, teamNames: teamNames, showPay: _showPay),
         ],
       ],
     );
@@ -309,9 +366,10 @@ class _PeriodBar extends StatelessWidget {
 
 /// Everyone together: total Dihadi, and anything that needs a look.
 class _TotalsCard extends StatelessWidget {
-  const _TotalsCard({required this.report});
+  const _TotalsCard({required this.report, required this.showPay});
 
   final AttendanceReport report;
+  final bool showPay;
 
   @override
   Widget build(BuildContext context) {
@@ -319,10 +377,17 @@ class _TotalsCard extends StatelessWidget {
     final muted = theme.colorScheme.onSurfaceVariant;
     final people = report.rows.length;
     final missing = report.rows.fold(0, (n, r) => n + r.timesMissing);
+    final noRate = report.withoutRate.length;
+    final names = namesOf(context);
     final warnings = [
       if (missing > 0)
         '$missing ${missing == 1 ? 'day has' : 'days have'} an in or out '
             'time missing, counted as 0.',
+      if (showPay && noRate > 0)
+        '$noRate ${noRate == 1 ? '${names.employee.word} has' : '${names.employee.words} have'} '
+            'no daily rate, so their pay is not worked out. The '
+            "${names.director.word} sets it on the ${names.employee.word}'s "
+            'details.',
     ];
     Widget figure(String label, String value) => Expanded(
       child: Column(
@@ -354,7 +419,12 @@ class _TotalsCard extends StatelessWidget {
               style: theme.textTheme.titleSmall,
             ),
             const SizedBox(height: 12),
-            Row(children: [figure('Total Dihadi', dihadiText(report.dihadi))]),
+            Row(
+              children: [
+                figure('Total Dihadi', dihadiText(report.dihadi)),
+                if (showPay) figure('Total pay', moneyText(report.pay)),
+              ],
+            ),
             for (final w in warnings) ...[
               const SizedBox(height: 8),
               Row(
@@ -379,10 +449,15 @@ class _TotalsCard extends StatelessWidget {
 
 /// One employee over the period.
 class _EmployeeCard extends StatelessWidget {
-  const _EmployeeCard({required this.row, required this.teamNames});
+  const _EmployeeCard({
+    required this.row,
+    required this.teamNames,
+    required this.showPay,
+  });
 
   final ReportRow row;
   final Map<String, String> teamNames;
+  final bool showPay;
 
   @override
   Widget build(BuildContext context) {
@@ -460,9 +535,23 @@ class _EmployeeCard extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              'Dihadi ${dihadiText(row.dihadi)}',
-              style: theme.textTheme.titleSmall,
+              [
+                'Dihadi ${dihadiText(row.dihadi)}',
+                if (showPay)
+                  if (row.pay case final pay?)
+                    'Pay ${moneyText(pay)}'
+                  else
+                    'No daily rate',
+              ].join(' · '),
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: showPay && row.rate == null ? AppColors.pending : null,
+              ),
             ),
+            if (row.rate case final rate? when showPay)
+              Text(
+                '${moneyText(rate)} a day',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
             const SizedBox(height: 4),
             Text(
               extras.join(' · '),

@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/app_user.dart';
 import '../models/company.dart';
+import '../models/designation.dart';
 import '../models/geo.dart';
 
-/// Everything the director's setup screens read and change in their own company:
-/// the company itself, its teams and its supervisors.
+/// Everything the director's setup screens read and change in their own
+/// company: the company itself, its teams, its designations (Settings →
+/// Personnel) and the people who log in.
 ///
 /// Streams update live. Methods throw [DataFailure] with a message that can
 /// be shown as is.
@@ -20,8 +22,12 @@ abstract class CompanyRepository {
   /// Active and inactive supervisors, sorted by name.
   Stream<List<AppUser>> watchSupervisors();
 
-  /// Active and inactive accountants, sorted by name.
-  Stream<List<AppUser>> watchAccountants();
+  /// Everyone who logs in to this company (the director who set it up
+  /// too), active and inactive, sorted by name.
+  Stream<List<AppUser>> watchPeople();
+
+  /// Settings → Personnel, sorted by name.
+  Stream<List<Designation>> watchDesignations();
 
   Future<void> addTeam(String name);
 
@@ -35,37 +41,48 @@ abstract class CompanyRepository {
   /// still has employees.
   Future<void> deleteTeam(String teamId);
 
-  /// Adds a supervisor by their mobile number ([phone], E.164). They can log in
-  /// with it straight away, using a code sent by SMS. Refused if the number
-  /// is already in the app, in this company or another.
-  Future<void> addSupervisor({
+  /// Adds a designation (Settings → Personnel).
+  Future<void> addDesignation({
+    required String name,
+    required UserRole access,
+    required bool canSeePay,
+  });
+
+  /// Renames a designation or changes its access, for everyone who has it.
+  /// Someone moved off Supervisor access loses their teams.
+  Future<void> updateDesignation(Designation designation);
+
+  /// Refused while anyone has it.
+  Future<void> deleteDesignation(String designationId);
+
+  /// Adds someone under [designation] by their mobile number ([phone],
+  /// E.164). They can log in with it straight away, using a code sent by SMS.
+  /// [teamIds] only count for Supervisor access. Refused if the number is
+  /// already in the app, in this company or another.
+  Future<void> addPerson({
     required String name,
     required String phone,
-    required List<String> teamIds,
+    required Designation designation,
+    List<String> teamIds = const [],
   });
 
-  /// Changes a supervisor's name, teams or active state. The number can't
-  /// change, because it's their login; add them again with the new number.
-  Future<void> updateSupervisor(
+  /// Changes someone's name, designation, teams or active state. The number
+  /// can't change, because it's their login; add them again with the new
+  /// number. The director who set up the company can't be changed.
+  Future<void> updatePerson(
     String phone, {
     required String name,
-    required List<String> teamIds,
+    required Designation designation,
+    List<String> teamIds = const [],
     required bool active,
   });
 
-  /// Adds an accountant by their mobile number ([phone], E.164), the same way
-  /// as [addSupervisor]. Accountants have no teams: they see every team, and
-  /// can't change anything.
-  Future<void> addAccountant({required String name, required String phone});
+  /// Once per company: people added before designations get "Supervisor" or
+  /// "Accountant" (named as in Settings), with the access and pay they
+  /// already had. Does nothing when everyone has a designation.
+  Future<void> setUpDesignations();
 
-  /// Changes an accountant's name or active state.
-  Future<void> updateAccountant(
-    String phone, {
-    required String name,
-    required bool active,
-  });
-
-  /// Sets or (with null) removes a supervisor's or accountant's photo.
+  /// Sets or (with null) removes someone's photo.
   Future<void> setPersonPhoto(String phone, Uint8List? photo);
 
   Future<void> updateCompany({

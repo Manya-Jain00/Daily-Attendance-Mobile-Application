@@ -37,6 +37,9 @@ class _DirectorHomeScreenState extends State<DirectorHomeScreen> {
       _openedFor = session.user.phone;
       _repository = CompanyDataScope.of(context)(session.user);
       _attendance = EmployeeDataScope.of(context)(session.user);
+      // People added before designations get one. It runs again next time
+      // if it fails (e.g. offline), so its errors are left out.
+      _repository!.setUpDesignations().ignore();
     }
   }
 

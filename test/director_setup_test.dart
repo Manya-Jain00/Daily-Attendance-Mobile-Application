@@ -2,6 +2,7 @@ import 'package:daily_attendance/app.dart';
 import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/location/maps_link.dart';
 import 'package:daily_attendance/core/models/company.dart';
+import 'package:daily_attendance/core/models/designation.dart';
 import 'package:daily_attendance/core/models/geo.dart';
 import 'package:daily_attendance/features/auth/auth_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,10 +63,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// The People tab's "Add" asks which kind of person to add.
+  /// The People tab's "Add" asks for the designation of the new person.
   Future<void> startAdding(WidgetTester tester, String kind) async {
     await tapButton(tester, 'Add');
-    await tester.tap(find.text(kind));
+    await tester.tap(find.text(kind).last);
     await tester.pumpAndSettle();
   }
 
@@ -102,7 +103,7 @@ void main() {
 
     testWidgets('rename and delete a team', (tester) async {
       repo.teams.add(const Team(id: 't1', name: 'Legl'));
-      repo.supervisors.add(_supervisor('m1', 'Ravi', teamIds: ['t1']));
+      repo.people.add(_supervisor('m1', 'Ravi', teamIds: ['t1']));
       await openTab(tester, 'Teams');
       expect(find.text('Ravi'), findsOneWidget);
 
@@ -120,7 +121,7 @@ void main() {
       await tapButton(tester, 'Delete');
 
       expect(repo.teams, isEmpty);
-      expect(repo.supervisors.single.teamIds, isEmpty);
+      expect(repo.people.single.teamIds, isEmpty);
     });
 
     testWidgets('a team with employees cannot be deleted', (tester) async {
@@ -172,8 +173,8 @@ void main() {
     });
   });
 
-  group('supervisors', () {
-    testWidgets('the director adds a supervisor by their mobile number', (
+  group('people', () {
+    testWidgets('the director adds a supervisor under a designation', (
       tester,
     ) async {
       repo.teams
@@ -182,13 +183,15 @@ void main() {
       await openTab(tester, 'People');
       expect(find.text('No one added yet'), findsOneWidget);
 
+      // Add asks for the designation first.
       await startAdding(tester, 'Supervisor');
+      expect(find.text('Add Supervisor'), findsWidgets);
       await fill(tester, 'Name', 'Ravi Kumar');
       await fill(tester, 'Mobile number', '98765 43210');
       await tester.tap(find.widgetWithText(FilterChip, 'Sales'));
       await tester.tap(find.widgetWithText(FilterChip, 'Legal'));
       await tester.pump();
-      await tapButton(tester, 'Add supervisor');
+      await tapButton(tester, 'Add Supervisor');
 
       expect(find.text('Supervisor added'), findsOneWidget);
       expect(
@@ -197,32 +200,32 @@ void main() {
       );
       await tapButton(tester, 'Done');
 
-      final added = repo.supervisors.single;
+      final added = repo.people.single;
       expect(added.name, 'Ravi Kumar');
       expect(added.phone, '+919876543210');
+      expect(added.role, UserRole.supervisor);
+      expect(added.designationId, Designation.supervisorId);
+      expect(added.canSeePay, isFalse);
       expect(added.teamIds, ['t2', 't1']);
-      // Back on the list, with their teams.
+      // Back on the list, under their designation, with their teams.
       expect(find.text('+91 98765 43210 · Legal, Sales'), findsOneWidget);
     });
 
     testWidgets('checks the number', (tester) async {
-      repo.supervisors.add(_supervisor('m1', 'Ravi'));
+      repo.people.add(_supervisor('m1', 'Ravi'));
       await openTab(tester, 'People');
 
       await startAdding(tester, 'Supervisor');
       await fill(tester, 'Name', 'Another Ravi');
       await fill(tester, 'Mobile number', '12345');
-      await tapButton(tester, 'Add supervisor');
+      await tapButton(tester, 'Add Supervisor');
       expect(find.text('Enter a valid 10-digit mobile number'), findsOneWidget);
 
       // Already in the company, typed another way.
       await fill(tester, 'Mobile number', '+91 98000 00001');
-      await tapButton(tester, 'Add supervisor');
-      expect(
-        find.text('A supervisor with this number is already added'),
-        findsOneWidget,
-      );
-      expect(repo.supervisors, hasLength(1));
+      await tapButton(tester, 'Add Supervisor');
+      expect(find.text('Ravi already has this number'), findsOneWidget);
+      expect(repo.people, hasLength(1));
     });
 
     testWidgets('the director edits teams and deactivates a supervisor', (
@@ -231,7 +234,7 @@ void main() {
       repo.teams
         ..add(const Team(id: 't1', name: 'Sales'))
         ..add(const Team(id: 't2', name: 'Legal'));
-      repo.supervisors.add(_supervisor('m1', 'Ravi', teamIds: ['t1']));
+      repo.people.add(_supervisor('m1', 'Ravi', teamIds: ['t1']));
       await openTab(tester, 'People');
 
       await tester.tap(find.text('Ravi'));
@@ -247,78 +250,188 @@ void main() {
       expect(find.text('Deactivate Ravi?'), findsOneWidget);
       await tapButton(tester, 'Deactivate');
 
-      final edited = repo.supervisors.single;
+      final edited = repo.people.single;
       expect(edited.active, isFalse);
       // In the order the teams are listed (by name).
       expect(edited.teamIds, ['t2', 't1']);
       expect(find.text('Inactive'), findsOneWidget);
     });
-  });
 
-  group('accountants', () {
-    testWidgets('the director adds an accountant by their mobile number', (
+    testWidgets('an accountant is added under the Accountant designation', (
       tester,
     ) async {
       repo.teams.add(const Team(id: 't1', name: 'Sales'));
-      repo.supervisors.add(_supervisor('m1', 'Ravi', teamIds: ['t1']));
       await openTab(tester, 'People');
 
       await startAdding(tester, 'Accountant');
-      expect(find.text('Add accountant'), findsWidgets);
-      // An accountant sees every team, so there are none to pick.
+      // View only access sees every team, so there are none to pick.
       expect(find.byType(FilterChip), findsNothing);
-
-      // A supervisor's number can't be used again.
+      expect(find.textContaining('View only · Sees pay'), findsWidgets);
       await fill(tester, 'Name', 'Meena');
-      await fill(tester, 'Mobile number', '98000 00001');
-      await tapButton(tester, 'Add accountant');
-      expect(
-        find.text('A supervisor with this number is already added'),
-        findsOneWidget,
-      );
-
       await fill(tester, 'Mobile number', '98111 22233');
-      await tapButton(tester, 'Add accountant');
+      await tapButton(tester, 'Add Accountant');
       expect(find.text('Accountant added'), findsOneWidget);
       await tapButton(tester, 'Done');
 
-      final added = repo.accountants.single;
-      expect(added.name, 'Meena');
-      expect(added.phone, '+919811122233');
+      final added = repo.people.single;
       expect(added.role, UserRole.accountant);
+      expect(added.canSeePay, isTrue);
       expect(added.teamIds, isEmpty);
-      expect(repo.supervisors, hasLength(1));
-      // Listed in its own section.
-      expect(find.text('Accountants'), findsOneWidget);
       expect(find.text('+91 98111 22233 · View only'), findsOneWidget);
     });
 
-    testWidgets('the director renames and deactivates an accountant', (
+    testWidgets('moving someone to another designation changes their access', (
       tester,
     ) async {
-      repo.accountants.add(
-        const AppUser(
-          phone: '+919811122233',
-          companyId: 'company-1',
-          role: UserRole.accountant,
-          name: 'Meena',
-        ),
-      );
+      repo.teams.add(const Team(id: 't1', name: 'Sales'));
+      repo.people.add(_supervisor('m1', 'Ravi', teamIds: ['t1']));
       await openTab(tester, 'People');
 
-      await tester.tap(find.text('Meena'));
+      await tester.tap(find.text('Ravi'));
       await tester.pumpAndSettle();
-      expect(find.text('Edit accountant'), findsOneWidget);
-      await fill(tester, 'Name', 'Meena Shah');
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Accountant').last);
+      await tester.pumpAndSettle();
+      // No teams for View only access.
+      expect(find.byType(FilterChip), findsNothing);
+      await tapButton(tester, 'Save changes');
+
+      final moved = repo.people.single;
+      expect(moved.role, UserRole.accountant);
+      expect(moved.designationId, Designation.accountantId);
+      expect(moved.teamIds, isEmpty);
+      expect(moved.canSeePay, isTrue);
+    });
+
+    testWidgets('without designations, Add points to Personnel', (
+      tester,
+    ) async {
+      repo.designations.clear();
+      await openTab(tester, 'People');
+      await tapButton(tester, 'Add');
+      expect(find.text('No designations yet'), findsOneWidget);
+      await tester.tap(find.text('Open Personnel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Personnel'), findsWidgets);
+      expect(find.text('Add designation'), findsOneWidget);
+    });
+
+    testWidgets('the director who set up the company is shown, not editable', (
+      tester,
+    ) async {
+      repo.people
+        ..add(
+          const AppUser(
+            phone: '+919000000001',
+            companyId: 'company-1',
+            role: UserRole.director,
+            name: 'Test director',
+          ),
+        )
+        ..add(_supervisor('m1', 'Ravi'));
+      await openTab(tester, 'People');
+      expect(find.text('+91 90000 00001 · Set up the company'), findsOneWidget);
+      await tester.tap(find.text('Test director'));
+      await tester.pumpAndSettle();
+      expect(find.text('Save changes'), findsNothing);
+    });
+
+    testWidgets('people from before designations are set up once', (
+      tester,
+    ) async {
+      await openTab(tester, 'Dashboard');
+      expect(repo.setUps, 1);
+    });
+  });
+
+  group('personnel', () {
+    Future<void> openPersonnel(WidgetTester tester) async {
+      await openTab(tester, 'Settings');
+      await tapButton(tester, 'Designations and access');
+    }
+
+    testWidgets('lists designations with their access and people', (
+      tester,
+    ) async {
+      repo.people.add(
+        _supervisor('m1', 'Ravi').withDesignation(supervisorDesignation),
+      );
+      await openPersonnel(tester);
+      expect(find.text('Supervisor · No pay · 1 person'), findsOneWidget);
+      expect(find.text('View only · Sees pay · 0 people'), findsOneWidget);
+    });
+
+    testWidgets('the director adds a designation with access and pay', (
+      tester,
+    ) async {
+      await openPersonnel(tester);
+      await tapButton(tester, 'Add designation');
+      await fill(tester, 'Designation', 'supervisor');
+      await tapButton(tester, 'Add designation');
+      expect(
+        find.text('There is already a designation with this name'),
+        findsOneWidget,
+      );
+
+      await fill(tester, 'Designation', ' HR ');
+      await tester.tap(find.text('View only'));
+      await tester.pump();
+      // Pay is off unless switched on.
+      await tapButton(tester, 'Add designation');
+      final hr = repo.designations.last;
+      expect(hr.name, 'HR');
+      expect(hr.access, UserRole.accountant);
+      expect(hr.canSeePay, isFalse);
+      expect(find.text('View only · No pay · 0 people'), findsOneWidget);
+    });
+
+    testWidgets('director access always sees pay', (tester) async {
+      await openPersonnel(tester);
+      await tapButton(tester, 'Add designation');
+      await fill(tester, 'Designation', 'Partner');
+      await tester.tap(find.text('Same as director'));
+      await tester.pump();
+      expect(find.text('Always on for Same as director.'), findsOneWidget);
+      await tapButton(tester, 'Add designation');
+      expect(repo.designations.last.canSeePay, isTrue);
+      expect(repo.designations.last.access, UserRole.director);
+    });
+
+    testWidgets('a supervisor designation can be given pay', (tester) async {
+      repo.people.add(
+        _supervisor('m1', 'Ravi').withDesignation(supervisorDesignation),
+      );
+      await openPersonnel(tester);
+      await tester.tap(find.text('Supervisor'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byType(Switch));
       await tester.pump();
       await tapButton(tester, 'Save changes');
-      await tapButton(tester, 'Deactivate');
+      expect(repo.designations.first.canSeePay, isTrue);
+      // Everyone with it follows.
+      expect(repo.people.single.canSeePay, isTrue);
+    });
 
-      final edited = repo.accountants.single;
-      expect(edited.name, 'Meena Shah');
-      expect(edited.active, isFalse);
-      expect(find.text('Inactive'), findsOneWidget);
+    testWidgets("a designation someone has can't be deleted", (tester) async {
+      repo.people.add(
+        _supervisor('m1', 'Ravi').withDesignation(supervisorDesignation),
+      );
+      await openPersonnel(tester);
+      await tester.tap(find.text('Supervisor'));
+      await tester.pumpAndSettle();
+      await tapButton(tester, 'Delete designation');
+      await tapButton(tester, 'Delete');
+      expect(find.text('Someone still has this designation.'), findsOneWidget);
+      expect(repo.designations, hasLength(2));
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Accountant'));
+      await tester.pumpAndSettle();
+      await tapButton(tester, 'Delete designation');
+      await tapButton(tester, 'Delete');
+      expect(repo.designations.map((d) => d.name), ['Supervisor']);
     });
   });
 
@@ -501,3 +614,16 @@ AppUser _supervisor(
   name: name,
   teamIds: teamIds,
 );
+
+extension on AppUser {
+  AppUser withDesignation(Designation d) => AppUser(
+    phone: phone,
+    companyId: companyId,
+    role: d.access,
+    name: name,
+    teamIds: teamIds,
+    active: active,
+    designationId: d.id,
+    payAccess: d.canSeePay,
+  );
+}

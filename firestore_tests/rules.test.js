@@ -276,6 +276,8 @@ describe('accountants (Phase 9)', () => {
     teamIds: [],
     active: true,
     createdAt: serverTimestamp(),
+    designationId: 'accountant',
+    canSeePay: true,
     ...extra,
   });
 
@@ -300,8 +302,10 @@ describe('accountants (Phase 9)', () => {
     await assertSucceeds(setDoc(doc(db, 'users', P.newacc), newAccountant('c1')));
     const ref = doc(db, 'users', P.newacc);
     await assertSucceeds(updateDoc(ref, { name: 'Meena', active: false }));
+    // View only access has no teams.
     await assertFails(updateDoc(ref, { teamIds: ['t1'] }));
-    await assertFails(updateDoc(ref, { role: 'director' }));
+    await assertFails(updateDoc(ref, { canSeePay: 'yes' }));
+    await assertFails(updateDoc(ref, { companyId: 'c2' }));
   });
 
   test("an accountant reads the firm's profiles and data", async () => {
@@ -336,6 +340,18 @@ describe('supervisors (Phase 3)', () => {
     teamIds: ['t1'],
     active: true,
     createdAt: serverTimestamp(),
+    designationId: 'supervisor',
+  });
+
+  test('a person is always added under a designation', async () => {
+    const { designationId, ...none } = newSupervisor('c1');
+    await assertFails(setDoc(doc(as(P.ceo1), 'users', P.newsup), none));
+    await assertFails(
+      setDoc(doc(as(P.ceo1), 'users', P.newsup), {
+        ...newSupervisor('c1'),
+        designationId: '',
+      }),
+    );
   });
 
   test('a director can add a supervisor to their company', async () => {
@@ -385,15 +401,25 @@ describe('supervisors (Phase 3)', () => {
     );
   });
 
-  test("a director can't create another director, and supervisors can't add anyone", async () => {
+  test("a director can give someone director access; supervisors can't add anyone", async () => {
+    // Director access has no teams.
     await assertFails(
       setDoc(doc(as(P.ceo1), 'users', P.newsup), {
         ...newSupervisor('c1'),
         role: 'director',
+        designationId: 'partner',
+      }),
+    );
+    await assertSucceeds(
+      setDoc(doc(as(P.ceo1), 'users', P.newsup), {
+        ...newSupervisor('c1'),
+        role: 'director',
+        designationId: 'partner',
+        teamIds: [],
       }),
     );
     await assertFails(
-      setDoc(doc(as(P.sup1), 'users', P.newsup), newSupervisor('c1')),
+      setDoc(doc(as(P.sup1), 'users', P.nobody), newSupervisor('c1', P.nobody)),
     );
   });
 
@@ -406,10 +432,7 @@ describe('supervisors (Phase 3)', () => {
     );
   });
 
-  test("a director can't promote a supervisor or move them to another company", async () => {
-    await assertFails(
-      updateDoc(doc(as(P.ceo1), 'users', P.sup1), { role: 'director' }),
-    );
+  test("a director can't move a supervisor to another company", async () => {
     await assertFails(
       updateDoc(doc(as(P.ceo1), 'users', P.sup1), { companyId: 'c2' }),
     );
@@ -1071,6 +1094,7 @@ describe('sample firm, end to end', () => {
           teamIds,
           active: true,
           createdAt: serverTimestamp(),
+          designationId: 'supervisor',
         }),
       );
     }
@@ -1238,5 +1262,214 @@ describe('photos (Phase 9)', () => {
     await assertSucceeds(updateDoc(userRef(db, P.sup1), { photo: photo() }));
     // Not another firm's staff.
     await assertFails(updateDoc(userRef(db, P.sup2), { photo: photo() }));
+  });
+});
+
+describe('daily rates (Phase 9)', () => {
+  const rateRef = (db, empId = 'E1', companyId = 'c1') =>
+    doc(db, 'companies', companyId, 'rates', empId);
+  const rate = (value) => ({ rate: value, updatedAt: serverTimestamp() });
+
+  beforeEach(async () => {
+    await seedCompany();
+    await seed(async (db) => {
+      await setDoc(doc(db, 'users', P.acc1), {
+        companyId: 'c1',
+        role: 'accountant',
+        name: 'Accountant',
+        phone: P.acc1,
+        teamIds: [],
+        active: true,
+      });
+      await setDoc(doc(db, 'companies', 'c1', 'employees', 'E1'), {
+        empId: 'E1',
+        name: 'Asha',
+        designation: '',
+        active: true,
+      });
+      await setDoc(doc(db, 'companies', 'c1', 'rates', 'E1'), { rate: 500 });
+    });
+  });
+
+  test('the director sets, changes and removes a daily rate', async () => {
+    const db = as(P.ceo1);
+    await assertSucceeds(setDoc(rateRef(db), rate(550)));
+    await assertSucceeds(setDoc(rateRef(db), rate(612.5)));
+    await assertSucceeds(deleteDoc(rateRef(db)));
+  });
+
+  test('a rate is a positive number, for an existing employee', async () => {
+    const db = as(P.ceo1);
+    await assertFails(setDoc(rateRef(db), rate(0)));
+    await assertFails(setDoc(rateRef(db), rate(-5)));
+    await assertFails(setDoc(rateRef(db), rate('550')));
+    await assertFails(setDoc(rateRef(db), rate(100001)));
+    await assertFails(setDoc(rateRef(db), { rate: 550 }));
+    await assertFails(setDoc(rateRef(db), { ...rate(550), note: 'x' }));
+    await assertFails(setDoc(rateRef(db, 'NOBODY'), rate(550)));
+  });
+
+  test('the director and accountants read rates; supervisors never do', async () => {
+    await assertSucceeds(getDoc(rateRef(as(P.ceo1))));
+    await assertSucceeds(getDocs(collection(as(P.acc1), 'companies', 'c1', 'rates')));
+    await assertFails(getDoc(rateRef(as(P.sup1))));
+    await assertFails(getDocs(collection(as(P.sup1), 'companies', 'c1', 'rates')));
+    // Not another firm's.
+    await assertFails(getDoc(rateRef(as(P.ceo2))));
+  });
+
+  test('only the director changes rates', async () => {
+    await assertFails(setDoc(rateRef(as(P.acc1)), rate(900)));
+    await assertFails(deleteDoc(rateRef(as(P.acc1))));
+    await assertFails(setDoc(rateRef(as(P.sup1)), rate(900)));
+    await assertFails(deleteDoc(rateRef(as(P.sup1))));
+    await assertFails(setDoc(rateRef(as(P.ceo2)), rate(900)));
+    await assertFails(setDoc(rateRef(as(P.gone1)), rate(900)));
+  });
+});
+
+describe('designations and director access (Phase 9)', () => {
+  const desRef = (db, id = 'hr', companyId = 'c1') =>
+    doc(db, 'companies', companyId, 'designations', id);
+  const designation = (extra = {}) => ({
+    name: 'HR',
+    access: 'accountant',
+    canSeePay: false,
+    ...extra,
+  });
+  const person = (phone, role, extra = {}) => ({
+    companyId: 'c1',
+    role,
+    name: 'Someone',
+    phone,
+    teamIds: [],
+    active: true,
+    designationId: role,
+    ...extra,
+  });
+
+  beforeEach(async () => {
+    await seedCompany();
+    await seed(async (db) => {
+      // P.owner has "Same as director" in c1; acc1 is view only.
+      await setDoc(doc(db, 'users', P.owner), person(P.owner, 'director'));
+      await setDoc(doc(db, 'users', P.acc1), person(P.acc1, 'accountant'));
+      await setDoc(doc(db, 'companies', 'c1', 'employees', 'E1'), {
+        empId: 'E1',
+        name: 'Asha',
+        designation: '',
+        active: true,
+      });
+      await setDoc(doc(db, 'companies', 'c1', 'rates', 'E1'), { rate: 500 });
+      await setDoc(desRef(db, 'supervisor'), designation({ name: 'Supervisor', access: 'supervisor' }));
+    });
+  });
+
+  test('director access adds, changes and deletes designations', async () => {
+    for (const phone of [P.ceo1, P.owner]) {
+      const db = as(phone);
+      await assertSucceeds(setDoc(desRef(db), designation()));
+      await assertSucceeds(updateDoc(desRef(db), { name: 'Human resources', canSeePay: true }));
+      await assertSucceeds(deleteDoc(desRef(db)));
+    }
+  });
+
+  test('a designation has a name, a known access and the pay switch', async () => {
+    const db = as(P.ceo1);
+    await assertFails(setDoc(desRef(db), designation({ name: ' ' })));
+    await assertFails(setDoc(desRef(db), designation({ name: 'x'.repeat(41) })));
+    await assertFails(setDoc(desRef(db), designation({ access: 'owner' })));
+    await assertFails(setDoc(desRef(db), designation({ canSeePay: 'yes' })));
+    await assertFails(setDoc(desRef(db), { ...designation(), note: 'x' }));
+  });
+
+  test('everyone in the firm reads designations; only director access writes', async () => {
+    await assertSucceeds(getDoc(desRef(as(P.sup1), 'supervisor')));
+    await assertSucceeds(getDoc(desRef(as(P.acc1), 'supervisor')));
+    await assertFails(getDoc(desRef(as(P.ceo2), 'supervisor')));
+    await assertFails(setDoc(desRef(as(P.sup1)), designation()));
+    await assertFails(setDoc(desRef(as(P.acc1)), designation()));
+    await assertFails(deleteDoc(desRef(as(P.acc1), 'supervisor')));
+    await assertFails(setDoc(desRef(as(P.ceo2), 'hr', 'c1'), designation()));
+  });
+
+  test('director access does what the director does', async () => {
+    const db = as(P.owner);
+    await assertSucceeds(
+      setDoc(doc(db, 'users', P.newsup), {
+        ...person(P.newsup, 'supervisor'),
+        teamIds: ['t1'],
+        createdAt: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(updateDoc(doc(db, 'users', P.sup1), { active: false }));
+    await assertSucceeds(
+      setDoc(doc(db, 'companies', 'c1', 'rates', 'E1'), {
+        rate: 600,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertSucceeds(updateDoc(doc(db, 'companies', 'c1'), { name: 'Acme Ltd' }));
+    await assertSucceeds(getDoc(doc(db, 'companies', 'c1', 'rates', 'E1')));
+  });
+
+  test("nobody can change the director who set up the company", async () => {
+    const db = as(P.owner);
+    const ownerRef = doc(db, 'users', P.ceo1);
+    await assertFails(updateDoc(ownerRef, { active: false }));
+    await assertFails(updateDoc(ownerRef, { role: 'accountant', designationId: 'hr' }));
+    await assertFails(updateDoc(ownerRef, { name: 'Someone else' }));
+    await assertFails(updateDoc(ownerRef, { canSeePay: false }));
+    await assertFails(deleteDoc(ownerRef));
+    // Or take the company from them, or delete it.
+    await assertFails(updateDoc(doc(db, 'companies', 'c1'), { createdBy: P.owner }));
+    await assertFails(deleteDoc(doc(db, 'companies', 'c1')));
+    // The director who set it up can change the others.
+    await assertSucceeds(
+      updateDoc(doc(as(P.ceo1), 'users', P.owner), { active: false }),
+    );
+    // Once deactivated, director access is gone.
+    await assertFails(setDoc(desRef(as(P.owner)), designation()));
+  });
+
+  test('changing a designation moves everyone with it in one batch', async () => {
+    const db = as(P.ceo1);
+    const batch = writeBatch(db);
+    batch.update(desRef(db, 'supervisor'), { access: 'accountant', canSeePay: true });
+    batch.update(doc(db, 'users', P.sup1), {
+      role: 'accountant',
+      teamIds: [],
+      canSeePay: true,
+      designationId: 'supervisor',
+    });
+    batch.update(doc(db, 'users', P.gone1), {
+      role: 'accountant',
+      teamIds: [],
+      canSeePay: true,
+      designationId: 'supervisor',
+    });
+    batch.update(doc(db, 'users', P.acc1), { canSeePay: true });
+    await assertSucceeds(batch.commit());
+  });
+
+  test('pay is seen only where the designation allows it', async () => {
+    const rate = (phone) => getDoc(doc(as(phone), 'companies', 'c1', 'rates', 'E1'));
+    // View only, pay switched off.
+    await seed((db) => updateDoc(doc(db, 'users', P.acc1), { canSeePay: false }));
+    await assertFails(rate(P.acc1));
+    // A supervisor with the switch on.
+    await seed((db) => updateDoc(doc(db, 'users', P.sup1), { canSeePay: true }));
+    await assertSucceeds(rate(P.sup1));
+    // Still can't change one.
+    await assertFails(
+      setDoc(doc(as(P.sup1), 'companies', 'c1', 'rates', 'E1'), {
+        rate: 900,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    // A supervisor without it (and from before designations) never sees pay.
+    await assertFails(rate(P.gone1));
+    await seed((db) => updateDoc(doc(db, 'users', P.sup1), { canSeePay: false }));
+    await assertFails(rate(P.sup1));
   });
 });

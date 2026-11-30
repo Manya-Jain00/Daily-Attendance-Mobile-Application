@@ -339,6 +339,106 @@ void main() {
     expect(find.text('0 employees · 1 inactive'), findsOneWidget);
   });
 
+  group('daily rates', () {
+    const rateField = 'Daily rate (₹) (optional)';
+
+    testWidgets('the director sets a rate when adding an employee', (
+      tester,
+    ) async {
+      repo.teams.add(const Team(id: 'team-1', name: 'Sales'));
+      await openEmployees(tester, asDirector: true);
+      await startAdding(tester, 'New employee');
+      await fill(tester, 'Emp ID', 'E1');
+      await fill(tester, 'Name', 'Asha');
+      await fill(tester, rateField, '0');
+      await tapButton(tester, 'Add employee');
+      expect(find.text('Enter more than 0, or leave it empty'), findsOneWidget);
+      expect(repo.employees, isEmpty);
+
+      await fill(tester, rateField, '612.5');
+      await tapButton(tester, 'Add employee');
+      expect(repo.employees.single.empId, 'E1');
+      expect(repo.rates, {'E1': 612.5});
+    });
+
+    testWidgets('the director changes and removes a rate', (tester) async {
+      seedTeams();
+      repo.employees.add(const Employee(empId: 'A1', name: 'Bilal'));
+      repo.rates['A1'] = 500;
+      onList('team-2', thisMonth, ['A1']);
+      await openEmployees(tester, asDirector: true);
+
+      await tester.tap(find.text('Bilal'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextFormField, '500'), findsOneWidget);
+      await fill(tester, rateField, '550');
+      await tapButton(tester, 'Save changes');
+      expect(repo.rates, {'A1': 550});
+      // The other details are left as they were.
+      expect(repo.employees.single.name, 'Bilal');
+
+      await tester.tap(find.text('Bilal'));
+      await tester.pumpAndSettle();
+      await fill(tester, rateField, '');
+      await tapButton(tester, 'Save changes');
+      expect(repo.rates, isEmpty);
+    });
+
+    testWidgets('a supervisor whose designation shows pay sees rates', (
+      tester,
+    ) async {
+      seedTeams();
+      repo
+        ..seesPay = true
+        ..employees.add(const Employee(empId: 'A1', name: 'Bilal'))
+        ..rates['A1'] = 500;
+      onList('team-2', thisMonth, ['A1']);
+      await openEmployees(tester);
+      // A Reports tab for their own teams.
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Reports'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Bilal'));
+      await tester.pumpAndSettle();
+      final rate = tester.widget<TextField>(
+        find.descendant(
+          of: find.widgetWithText(TextFormField, 'Daily rate (₹)'),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(rate.controller!.text, '500');
+      expect(rate.readOnly, isTrue);
+      expect(find.text('Save changes'), findsNothing);
+    });
+
+    testWidgets('a supervisor never sees or reads rates', (tester) async {
+      seedTeams();
+      repo.employees.add(const Employee(empId: 'A1', name: 'Bilal'));
+      repo.rates['A1'] = 500;
+      onList('team-2', thisMonth, ['A1']);
+      await openEmployees(tester);
+
+      await tester.tap(find.text('Bilal'));
+      await tester.pumpAndSettle();
+      expect(find.text(rateField), findsNothing);
+      expect(find.textContaining('500'), findsNothing);
+      expect(repo.rateReads, 0);
+      // No Reports tab either.
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Reports'),
+        ),
+        findsNothing,
+      );
+    });
+  });
+
   group('months and lists', () {
     test('months step, sort and print', () {
       const dec = Month(2026, 12);

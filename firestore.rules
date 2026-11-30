@@ -9,9 +9,14 @@ rules_version = '2';
 //                                   which is also their login: companyId,
 //                                   role, ...
 //   companies/{companyId}           company name, createdBy, office settings
+//   companies/{companyId}/designations kinds of people (Settings >
+//                                   Personnel): a name, an access and
+//                                   whether they see pay
 //   companies/{companyId}/teams     team names (who supervises a team is on the
 //                                   supervisor's profile: users/{uid}.teamIds)
 //   companies/{companyId}/employees employees, keyed by Emp ID
+//   companies/{companyId}/rates     each employee's daily rate (director and
+//                                   accountants only), keyed by Emp ID
 //   companies/{companyId}/rosters   who works in a team each month
 //   companies/{companyId}/attendance one sheet per team per day
 //
@@ -65,10 +70,28 @@ service cloud.firestore {
       return isActiveMemberOf(companyId) && me().role == 'director';
     }
 
-    // Accountants see what the director sees, but no rule lets them write:
-    // every write below needs the director or a supervisor.
+    // Everyone with director access (the director who set up the company,
+    // and anyone given "Same as director") passes isDirectorOf.
+
+    // The director who set up the company. Nobody else can change them.
+    function ownerOf(companyId) {
+      return get(companyPath(companyId)).data.createdBy;
+    }
+
+    // "View only" access is stored as the role 'accountant'. They see what
+    // the director sees, but no rule lets them write: every write below
+    // needs director access or a supervisor.
     function isAccountantOf(companyId) {
       return isActiveMemberOf(companyId) && me().role == 'accountant';
+    }
+
+    // Daily rates and pay: director access always; others when their
+    // designation allows it. Profiles from before designations have no
+    // canSeePay: accountants saw pay then, supervisors didn't.
+    function canSeePayIn(companyId) {
+      return isDirectorOf(companyId)
+        || (isActiveMemberOf(companyId)
+            && me().get('canSeePay', me().role == 'accountant') == true);
     }
 
     // Only call after checking hasProfile() (e.g. via isActiveMemberOf).
@@ -153,8 +176,15 @@ service cloud.firestore {
     function validUserFields(data) {
       return data.keys().hasOnly(
                ['companyId', 'role', 'name', 'phone', 'teamIds', 'active',
-                'createdAt', 'photo'])
+                'createdAt', 'photo', 'designationId', 'canSeePay'])
         && validPhoto(data)
+        && (!('designationId' in data)
+            || (data.designationId is string
+                && data.designationId.size() > 0
+                && data.designationId.size() <= 100))
+        && (!('canSeePay' in data) || data.canSeePay is bool)
+        // Only supervisors have teams.
+        && (data.role == 'supervisor' || data.teamIds.size() == 0)
         && data.companyId is string
         && data.role in ['director', 'supervisor', 'accountant']
         && validName(data.name)
@@ -190,30 +220,28 @@ service cloud.firestore {
         && getAfter(companyPath(request.resource.data.companyId))
              .data.createdBy == phone;
 
-      // A director adds supervisors and accountants to their own company by
-      // mobile number. They can log in with it straight away. A number that is
-      // already in the app (any company) would be an update, not a create, so
-      // it is refused. Accountants have no teams (they see every team).
+      // Director access adds people to their own company by mobile number,
+      // under a designation (which sets their role). They can log in with it
+      // straight away. A number that is already in the app (any company)
+      // would be an update, not a create, so it is refused.
       allow create: if validUserFields(request.resource.data)
         && validPhone(phone)
         && request.resource.data.phone == phone
-        && request.resource.data.role in ['supervisor', 'accountant']
-        && (request.resource.data.role == 'supervisor'
-            || request.resource.data.teamIds.size() == 0)
+        && request.resource.data.designationId is string
         && request.resource.data.active == true
         && request.resource.data.createdAt == request.time
         && isDirectorOf(request.resource.data.companyId);
 
-      // A director edits a supervisor (name, teams, active) or an accountant
-      // (name, active) in their company. The company, role, number and
-      // creation time can't change.
-      allow update: if resource.data.role in ['supervisor', 'accountant']
-        && isDirectorOf(resource.data.companyId)
+      // Director access edits anyone in their company (name, designation and
+      // the role and pay it gives, teams, active), except the director who
+      // set up the company. The company, number and creation time can't
+      // change.
+      allow update: if isDirectorOf(resource.data.companyId)
+        && phone != ownerOf(resource.data.companyId)
         && validUserFields(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['name', 'teamIds', 'active', 'photo'])
-        && (resource.data.role == 'supervisor'
-            || request.resource.data.teamIds.size() == 0);
+             .hasOnly(['name', 'teamIds', 'active', 'photo', 'role',
+                       'designationId', 'canSeePay']);
 
       // Anyone still active changes their own photo (My profile), and
       // nothing else.
@@ -256,6 +284,25 @@ service cloud.firestore {
         && validSettings(request.resource.data.settings);
 
       allow delete: if false;
+
+      // Designations (Settings > Personnel): what a kind of person is called
+      // and what they can do. Everyone in the company reads them (to see
+      // their own); director access adds, changes and deletes them.
+      match /designations/{designationId} {
+        function validDesignation(data) {
+          return data.keys().hasOnly(['name', 'access', 'canSeePay'])
+            && data.name is string
+            && data.name.trim().size() > 0
+            && data.name.size() <= 40
+            && data.access in ['director', 'accountant', 'supervisor']
+            && data.canSeePay is bool;
+        }
+
+        allow read: if isActiveMemberOf(companyId);
+        allow create, update: if isDirectorOf(companyId)
+          && validDesignation(request.resource.data);
+        allow delete: if isDirectorOf(companyId);
+      }
 
       // Teams: a name, and optionally where the team works (its own office or
       // site; without one its entries are measured from the main office).
@@ -310,6 +357,24 @@ service cloud.firestore {
         // Never deleted: people who leave are deactivated, so their past
         // attendance keeps a name.
         allow delete: if false;
+      }
+
+      // Daily rates: what a full day (1 Dihadi) pays each employee, keyed by
+      // Emp ID. Kept apart from the employee record, which supervisors read,
+      // so only people whose designation allows it see pay. Only director
+      // access sets or removes one.
+      match /rates/{empId} {
+        allow read: if canSeePayIn(companyId);
+
+        allow create, update: if isDirectorOf(companyId)
+          && request.resource.data.keys().hasOnly(['rate', 'updatedAt'])
+          && request.resource.data.rate is number
+          && request.resource.data.rate > 0
+          && request.resource.data.rate <= 100000
+          && request.resource.data.updatedAt == request.time
+          && exists(/databases/$(database)/documents/companies/$(companyId)/employees/$(empId));
+
+        allow delete: if isDirectorOf(companyId);
       }
 
       // Rosters: who works in a team for a month (rosters/{teamId}_{yyyy-MM}).
@@ -404,7 +469,8 @@ service cloud.firestore {
       // ({document=**} alone also matches zero path segments).
       match /{subcollection}/{document=**} {
         allow read, write:
-          if !(subcollection in ['teams', 'employees', 'rosters', 'attendance'])
+          if !(subcollection in ['designations', 'teams', 'employees',
+                                 'rates', 'rosters', 'attendance'])
           && isDirectorOf(companyId);
       }
     }

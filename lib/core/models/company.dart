@@ -3,15 +3,24 @@ import 'role_names.dart';
 
 /// A firm, as stored in `companies/{companyId}`.
 class Company {
-  const Company({required this.name, required this.settings});
+  const Company({
+    required this.name,
+    required this.settings,
+    this.ownerPhone = '',
+  });
 
   final String name;
 
   final CompanySettings settings;
 
+  /// The director who set up the company (`createdBy`). Nobody else can
+  /// change or deactivate them, even with director access.
+  final String ownerPhone;
+
   factory Company.fromMap(Map<String, dynamic> data) => Company(
     name: data['name'] is String ? data['name'] as String : '',
     settings: CompanySettings.fromMap(data['settings']),
+    ownerPhone: data['createdBy'] is String ? data['createdBy'] as String : '',
   );
 }
 

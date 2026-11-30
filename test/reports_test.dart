@@ -158,6 +158,7 @@ void main() {
     rosters: repo.rosters,
     teamIds: repo.teams.map((t) => t.id),
     sheets: repo.sheets,
+    rates: repo.rates,
   );
 
   ReportRow rowOf(AttendanceReport r, String empId) =>
@@ -205,6 +206,17 @@ void main() {
       expect(rowOf(r, 'E10').dihadi, 2.5);
       expect(rowOf(r, 'E10').timesMissing, 0);
       expect(r.fileName, 'attendance-${day(1).key}_${day(15).key}.xlsx');
+    });
+
+    test('pay is Dihadi × the daily rate', () {
+      repo.rates.addAll({'E10': 550, 'E3': 612.5});
+      final r = report();
+      expect(rowOf(r, 'E10').rate, 550);
+      expect(rowOf(r, 'E10').pay, 1375); // 2.5 × 550
+      expect(rowOf(r, 'E3').pay, 650.78); // 1.0625 × 612.5, to the paisa
+      expect(rowOf(r, 'E2').pay, isNull);
+      expect(r.pay, 2025.78);
+      expect(r.withoutRate.map((row) => row.employee.empId), ['E2']);
     });
 
     test('lists people on a team list even with nothing marked', () {
@@ -258,6 +270,30 @@ void main() {
       expect(sheet, contains('<f>SUM(K3:K5)</f>'));
     });
 
+    test('rates set in the app come filled in, still as formulas', () {
+      repo.rates['E10'] = 550;
+      final withRates = unzip(
+        attendanceWorkbook(report(), {
+          'team-1': 'Sector 122',
+          'team-2': 'Accounts',
+        }),
+      );
+      final summary = withRates['xl/worksheets/sheet1.xml']!;
+      expect(summary, contains('<c r="J5" s="6"><v>550</v></c>'));
+      expect(
+        summary,
+        contains(
+          '<c r="K5" s="6"><f>IF(J5=&quot;&quot;,&quot;&quot;,I5*J5)</f>'
+          '<v>1375</v></c>',
+        ),
+      );
+      // Bala has no rate: left empty to type.
+      expect(summary, contains('<c r="J3" s="6"/>'));
+      expect(summary, contains('<f>SUM(K3:K5)</f><v>1375</v>'));
+      final block = withRates['xl/worksheets/sheet5.xml']!;
+      expect(block, contains('<f>SUM(H3:H5)</f><v>1375</v>'));
+    });
+
     test("each block looks like the firm's sheet and takes the rate from the summary", () {
       final sheet = files['xl/worksheets/sheet5.xml']!; // E10 Suraj
       expect(sheet, contains(text('${month.label}  ·  Sector 122')));
@@ -289,6 +325,14 @@ void main() {
       );
       expect(out['xl/workbook.xml'], contains('name="A B  test"'));
     });
+  });
+
+  test('money shows in rupees with Indian grouping', () {
+    expect(moneyText(0), '₹0');
+    expect(moneyText(550), '₹550');
+    expect(moneyText(13475), '₹13,475');
+    expect(moneyText(123456.5), '₹1,23,456.50');
+    expect(moneyText(12345678), '₹1,23,45,678');
   });
 
   test('Dihadi shows without trailing zeros', () {
@@ -329,9 +373,14 @@ void main() {
       expect(find.text(month.label), findsOneWidget);
       expect(find.text('3 employees'), findsOneWidget);
       expect(find.text('4.125'), findsOneWidget);
-      expect(find.text('Dihadi 2.5'), findsOneWidget);
-      expect(find.text('Dihadi 1.0625'), findsOneWidget);
-      expect(find.textContaining('rate'), findsOneWidget); // only the hint
+      // No rates set yet: everyone is flagged, the total pay is 0.
+      expect(find.text('Dihadi 2.5 · No daily rate'), findsOneWidget);
+      expect(find.text('Dihadi 1.0625 · No daily rate'), findsOneWidget);
+      expect(find.text('₹0'), findsOneWidget);
+      expect(
+        find.textContaining('3 employees have no daily rate'),
+        findsOneWidget,
+      );
       expect(find.textContaining('1 day has an in or out'), findsOneWidget);
 
       await tester.tap(find.text('Share as Excel file'));
@@ -344,6 +393,123 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Nothing on these dates'), findsOneWidget);
       expect(find.text('Custom dates'), findsOneWidget);
+    });
+
+    testWidgets('shows pay once rates are set', (tester) async {
+      tester.view
+        ..physicalSize = const Size(400, 2000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      repo.rates.addAll({'E10': 550, 'E2': 400, 'E3': 600});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ReportsPage(repository: repo)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Dihadi 2.5 · Pay ₹1,375'), findsOneWidget);
+      expect(find.text('₹550 a day'), findsOneWidget);
+      // 1375 + 0.5625 × 400 + 1.0625 × 600
+      expect(find.text('₹2,237.50'), findsOneWidget);
+      expect(find.textContaining('no daily rate'), findsNothing);
+
+      // A rate the director changes shows straight away.
+      await repo.setRate('E10', 600);
+      await tester.pumpAndSettle();
+      expect(find.text('Dihadi 2.5 · Pay ₹1,500'), findsOneWidget);
+    });
+
+    testWidgets('an accountant sees pay too', (tester) async {
+      repo
+        ..isDirector = false
+        ..isAccountant = true
+        ..rates['E10'] = 550;
+      tester.view
+        ..physicalSize = const Size(400, 2000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ReportsPage(repository: repo)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Dihadi 2.5 · Pay ₹1,375'), findsOneWidget);
+    });
+
+    testWidgets('a supervisor who sees pay gets only their own teams', (
+      tester,
+    ) async {
+      repo
+        ..isDirector = false
+        ..myTeamIds = ['team-1']
+        ..seesPay = true
+        ..rates['E10'] = 550;
+      tester.view
+        ..physicalSize = const Size(400, 2000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: ReportsPage(repository: repo)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Team 1's list (Suraj, Bala) and Chitra, lent to it for a day; not
+      // Accounts' own sheets.
+      expect(find.text('3 employees'), findsOneWidget);
+      expect(find.text('Dihadi 2.5 · Pay ₹1,375'), findsOneWidget);
+      expect(find.textContaining('Only your teams are shown.'), findsOneWidget);
+    });
+
+    testWidgets('without pay access, no rates are read or shown', (
+      tester,
+    ) async {
+      repo
+        ..isDirector = false
+        ..isAccountant = true
+        ..seesPay = false
+        ..rates['E10'] = 550;
+      tester.view
+        ..physicalSize = const Size(400, 2000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Uint8List? sharedBytes;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReportsPage(
+              repository: repo,
+              share: ({
+                required fileName,
+                required bytes,
+                required mimeType,
+                required subject,
+                origin,
+              }) async => sharedBytes = bytes,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(repo.rateReads, 0);
+      expect(find.text('Dihadi 2.5'), findsOneWidget);
+      expect(find.text('Total pay'), findsNothing);
+      expect(find.textContaining('₹'), findsNothing);
+      expect(find.textContaining('daily rate'), findsNothing);
+
+      await tester.tap(find.text('Share as Excel file'));
+      await tester.pumpAndSettle();
+      final files = unzip(sharedBytes!);
+      for (final sheet in [
+        files['xl/worksheets/sheet1.xml']!,
+        files['xl/worksheets/sheet5.xml']!,
+      ]) {
+        for (final heading in ['Daily rate', 'Pay (D*A)', 'Amount', 'D*A']) {
+          expect(sheet, isNot(contains('>$heading<')));
+        }
+      }
+      expect(files['xl/worksheets/sheet5.xml'], contains('>Note<'));
     });
   });
 }

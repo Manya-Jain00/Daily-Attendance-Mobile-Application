@@ -11,10 +11,12 @@ import '../../shared/widgets/load_state.dart';
 import '../../shared/widgets/enter_location_dialog.dart';
 import '../../shared/widgets/location_prompt.dart';
 import '../auth/form_validators.dart';
+import 'personnel_page.dart';
 import '../../shared/widgets/role_names_scope.dart';
 
 /// Director: the company name and office rules (office hours, late time,
-/// supervisor edit window), office location and the names used in the app.
+/// supervisor edit window), office location, personnel (designations) and
+/// the names used in the app.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
@@ -283,6 +285,25 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
+          const _SectionTitle('Personnel'),
+          Card(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.work_outline),
+              title: const Text('Designations and access'),
+              subtitle: const Text(
+                'The kinds of people who log in, such as Supervisor, '
+                'Accountant or HR, and what each can do and see. Add the '
+                'people themselves on the People tab.',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PersonnelPage(repository: widget.repository),
+                ),
+              ),
+            ),
+          ),
           const _SectionTitle('Names in the app'),
           Card(
             margin: EdgeInsets.zero,
@@ -292,13 +313,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'What your company calls each role, on every screen and '
-                    'in the Excel file. Leave blank for the usual name.',
+                    'What your company calls the director and its '
+                    'employees, on every screen and in the Excel file. '
+                    'Leave blank for the usual name. Everyone else is '
+                    'named by their designation (Personnel, above).',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  for (final key in RoleNames.keys) ...[
+                  for (final key in _renamable) ...[
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _roleControllers[key],
@@ -547,6 +570,9 @@ class _StepperTile extends StatelessWidget {
     );
   }
 }
+
+/// The roles still renamed here; designations name everyone else.
+const _renamable = ['director', 'employee'];
 
 const _roleExamples = {
   'director': 'e.g. Owner',

@@ -33,6 +33,10 @@ abstract class EmployeeRepository {
   /// nothing can be changed.
   bool get isAccountant;
 
+  /// Whether daily rates and pay may be read ([watchRates]): director access
+  /// always, others when their designation allows it.
+  bool get canSeePay;
+
   /// Every team in the company, sorted by name.
   Stream<List<Team>> watchTeams();
 
@@ -67,6 +71,13 @@ abstract class EmployeeRepository {
 
   /// Sets or (with null) removes an employee's photo. Director only.
   Future<void> setEmployeePhoto(String empId, Uint8List? photo);
+
+  /// Each employee's daily rate (₹ for 1 Dihadi), by Emp ID; anyone without
+  /// one is left out. Only when [canSeePay]; otherwise the server refuses.
+  Stream<Map<String, double>> watchRates();
+
+  /// Sets or (with null) removes [empId]'s daily rate. Director only.
+  Future<void> setRate(String empId, double? rate);
 
   /// Saves [teamId]'s list for [month].
   Future<void> saveRoster(String teamId, Month month, List<String> empIds);

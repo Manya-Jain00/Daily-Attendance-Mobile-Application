@@ -108,6 +108,7 @@ class ReportRow {
     required this.employee,
     required this.teamIds,
     required List<EmployeeDay> days,
+    this.rate,
   }) : summary = HistorySummary(days),
        days = [for (final d in days.reversed) ReportDay(d)]
          ..sort((a, b) => a.date.compareTo(b.date));
@@ -130,9 +131,19 @@ class ReportRow {
 
   /// Days worked with an in or out time missing.
   int get timesMissing => days.where((d) => d.timeMissing).length;
+
+  /// What 1 Dihadi pays them (₹), or null if the director hasn't set it.
+  final double? rate;
+
+  /// Dihadi × rate, rounded to the paisa; null without a rate.
+  double? get pay => rate == null ? null : roundMoney(dihadi * rate!);
 }
 
-/// Every employee's attendance and Dihadi over a [period].
+/// Rounds to 2 decimal places (paise).
+double roundMoney(double value) => (value * 100).roundToDouble() / 100;
+
+/// Every employee's attendance, Dihadi and (with [rates]) pay over a
+/// [period].
 ///
 /// Lists everyone a team marked in the period, and every active employee on
 /// a team's list in one of its months even if nothing was marked (so nobody
@@ -144,6 +155,7 @@ class AttendanceReport {
     required Iterable<Roster> rosters,
     required Iterable<String> teamIds,
     required Iterable<AttendanceSheet> sheets,
+    Map<String, double> rates = const {},
   }) {
     final inPeriod = [
       for (final s in sheets)
@@ -177,6 +189,7 @@ class AttendanceReport {
           employee: byId[empId] ?? Employee(empId: empId, name: '(Unknown)'),
           teamIds: teams.toList(),
           days: historyOf(empId, inPeriod),
+          rate: rates[empId],
         ),
     ]..sort((a, b) => Employee.compareByEmpId(a.employee, b.employee));
     return AttendanceReport._(period, rows);
@@ -190,6 +203,15 @@ class AttendanceReport {
   final List<ReportRow> rows;
 
   double get dihadi => rows.fold(0, (sum, r) => sum + r.dihadi);
+
+  /// Everyone's pay added up (people without a rate count as 0).
+  double get pay => roundMoney(rows.fold(0, (sum, r) => sum + (r.pay ?? 0)));
+
+  /// People with no daily rate set.
+  List<ReportRow> get withoutRate => [
+    for (final r in rows)
+      if (r.rate == null) r,
+  ];
 
   /// `attendance-2026-11.xlsx`.
   String get fileName => 'attendance-${period.key}.xlsx';

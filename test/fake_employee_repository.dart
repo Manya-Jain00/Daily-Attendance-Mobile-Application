@@ -28,6 +28,12 @@ class FakeEmployeeRepository implements EmployeeRepository {
   @override
   bool isAccountant = false;
 
+  /// Who sees pay; by default director and view-only access do.
+  bool? seesPay;
+
+  @override
+  bool get canSeePay => seesPay ?? (isDirector || isAccountant);
+
   @override
   final FakeLocationService location = FakeLocationService();
 
@@ -112,6 +118,28 @@ class FakeEmployeeRepository implements EmployeeRepository {
   Future<void> setEmployeePhoto(String empId, Uint8List? photo) async {
     final i = employees.indexWhere((e) => e.empId == empId);
     employees[i] = employees[i].withPhoto(photo);
+    _changed();
+  }
+
+  /// Daily rates by Emp ID.
+  final rates = <String, double>{};
+
+  /// How many times rates were read (a supervisor must never read them).
+  int rateReads = 0;
+
+  @override
+  Stream<Map<String, double>> watchRates() {
+    rateReads++;
+    return _watch(() => {...rates});
+  }
+
+  @override
+  Future<void> setRate(String empId, double? rate) async {
+    if (rate == null) {
+      rates.remove(empId);
+    } else {
+      rates[empId] = rate;
+    }
     _changed();
   }
 

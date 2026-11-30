@@ -3,15 +3,18 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/data/company_repository.dart';
 import '../../core/models/app_user.dart';
 import '../../core/models/company.dart';
+import '../../core/models/designation.dart';
 import '../../core/phone_number.dart';
 import '../../shared/widgets/load_state.dart';
-import 'supervisor_form_page.dart';
 import '../../shared/widgets/person_avatar.dart';
 import '../../shared/widgets/role_names_scope.dart';
+import 'personnel_page.dart';
+import 'person_form_page.dart';
 
-/// Director's People tab: everyone who logs in besides the director. The
-/// company's supervisors, with their teams, and its accountants (view-only
-/// logins), each in their own section. Tap one to edit them.
+/// Director's People tab: everyone who logs in, grouped by designation
+/// (Settings → Personnel). People are added under a designation that
+/// already exists. Tap one to edit them; the director who set up the company
+/// is shown first and can't be changed here.
 class PeoplePage extends StatefulWidget {
   const PeoplePage({super.key, required this.repository});
 
@@ -22,161 +25,226 @@ class PeoplePage extends StatefulWidget {
 }
 
 class _PeoplePageState extends State<PeoplePage> {
+  late final _company = widget.repository.watchCompany();
   late final _teams = widget.repository.watchTeams();
-  late final _supervisors = widget.repository.watchSupervisors();
-  late final _accountants = widget.repository.watchAccountants();
+  late final _people = widget.repository.watchPeople();
+  late final _designations = widget.repository.watchDesignations();
 
-  void _open(
-    List<Team> teams,
-    List<AppUser> people, {
-    AppUser? person,
-    UserRole role = UserRole.supervisor,
-  }) {
+  void _open(_Data data, Designation designation, {AppUser? person}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => SupervisorFormPage(
+        builder: (_) => PersonFormPage(
           repository: widget.repository,
-          teams: teams,
-          people: people,
-          supervisor: person,
-          role: person?.role ?? role,
+          teams: data.teams,
+          designations: data.designations,
+          people: data.people,
+          designation: designation,
+          person: person,
         ),
       ),
     );
   }
 
-  /// Asks whether to add a supervisor or an accountant.
-  Future<void> _add(List<Team> teams, List<AppUser> people) async {
-    final role = await showModalBottomSheet<UserRole>(
+  void _openPersonnel() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => PersonnelPage(repository: widget.repository),
+    ),
+  );
+
+  /// Asks which designation the new person has.
+  Future<void> _add(_Data data) async {
+    final picked = await showModalBottomSheet<Designation>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.badge_outlined),
-              title: Text(namesOf(context).supervisor.title),
-              subtitle: const Text('Marks attendance for their teams'),
-              onTap: () => Navigator.pop(context, UserRole.supervisor),
-            ),
-            ListTile(
-              leading: const Icon(Icons.visibility_outlined),
-              title: Text(namesOf(context).accountant.title),
-              subtitle: const Text(
-                'Sees the dashboard, teams and reports. View only',
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                child: Text(
+                  data.designations.isEmpty
+                      ? 'No designations yet'
+                      : 'Add someone as',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
               ),
-              onTap: () => Navigator.pop(context, UserRole.accountant),
-            ),
-            const SizedBox(height: 8),
-          ],
+              if (data.designations.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                  child: Text(
+                    'First create a designation, such as Supervisor or '
+                    'Accountant, with what it can do: Settings, then '
+                    'Personnel.',
+                  ),
+                ),
+              for (final d in data.designations)
+                ListTile(
+                  leading: const Icon(Icons.work_outline),
+                  title: Text(d.name),
+                  subtitle: Text(designationSummary(d)),
+                  onTap: () => Navigator.pop(context, d),
+                ),
+              ListTile(
+                leading: const Icon(Icons.settings_outlined),
+                title: Text(
+                  data.designations.isEmpty
+                      ? 'Open Personnel'
+                      : 'Another designation…',
+                ),
+                subtitle: const Text('Settings → Personnel'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _openPersonnel();
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );
-    if (role == null || !mounted) return;
-    _open(teams, people, role: role);
+    if (picked == null || !mounted) return;
+    _open(data, picked);
   }
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<Team>>(
-      stream: _teams,
-      builder: (context, teamsSnap) => StreamBuilder<List<AppUser>>(
-        stream: _supervisors,
-        builder: (context, supervisorsSnap) => StreamBuilder<List<AppUser>>(
-          stream: _accountants,
-          builder: (context, accountantsSnap) {
-            final loading = loadStateFor([
-              teamsSnap,
-              supervisorsSnap,
-              accountantsSnap,
-            ]);
-            final teams = teamsSnap.data;
-            final people = loading != null
-                ? const <AppUser>[]
-                : [...supervisorsSnap.data!, ...accountantsSnap.data!];
-            return Scaffold(
-              backgroundColor: Colors.transparent,
-              floatingActionButton: loading != null
+    return StreamBuilder<Company>(
+      stream: _company,
+      builder: (context, companySnap) => StreamBuilder<List<Team>>(
+        stream: _teams,
+        builder: (context, teamsSnap) => StreamBuilder<List<AppUser>>(
+          stream: _people,
+          builder: (context, peopleSnap) => StreamBuilder<List<Designation>>(
+            stream: _designations,
+            builder: (context, designationsSnap) {
+              final loading = loadStateFor([
+                companySnap,
+                teamsSnap,
+                peopleSnap,
+                designationsSnap,
+              ]);
+              final data = loading != null
                   ? null
-                  : FloatingActionButton.extended(
-                      heroTag: null,
-                      onPressed: () => _add(teams!, people),
-                      icon: const Icon(Icons.person_add_alt_1_outlined),
-                      label: const Text('Add'),
-                    ),
-              body:
-                  loading ??
-                  _buildList(
-                    teams!,
-                    supervisorsSnap.data!,
-                    accountantsSnap.data!,
-                    people,
-                  ),
-            );
-          },
+                  : _Data(
+                      owner: companySnap.data!.ownerPhone,
+                      teams: teamsSnap.data!,
+                      everyone: peopleSnap.data!,
+                      designations: designationsSnap.data!,
+                    );
+              return Scaffold(
+                backgroundColor: Colors.transparent,
+                floatingActionButton: data == null
+                    ? null
+                    : FloatingActionButton.extended(
+                        heroTag: null,
+                        onPressed: () => _add(data),
+                        icon: const Icon(Icons.person_add_alt_1_outlined),
+                        label: const Text('Add'),
+                      ),
+                body: loading ?? _buildList(data!),
+              );
+            },
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildList(
-    List<Team> teams,
-    List<AppUser> supervisors,
-    List<AppUser> accountants,
-    List<AppUser> people,
-  ) {
-    if (people.isEmpty) {
+  /// [person]'s designation, or for someone from before designations, one
+  /// with their access.
+  Designation _designationOf(AppUser person, _Data data) {
+    final names = namesOf(context);
+    return data.designations
+            .where((d) => d.id == person.designationId)
+            .firstOrNull ??
+        data.designations.where((d) => d.access == person.role).firstOrNull ??
+        Designation(
+          id: person.role == UserRole.accountant
+              ? Designation.accountantId
+              : Designation.supervisorId,
+          name: person.role == UserRole.accountant
+              ? names.accountant.title
+              : person.role == UserRole.director
+              ? names.director.title
+              : names.supervisor.title,
+          access: person.role,
+          canSeePay: person.canSeePay,
+        );
+  }
+
+  Widget _buildList(_Data data) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final owner = data.everyone.where((p) => p.phone == data.owner).firstOrNull;
+    if (data.people.isEmpty) {
       return EmptyState(
         icon: Icons.badge_outlined,
         title: 'No one added yet',
-        message: teams.isEmpty
-            ? 'Add your teams first (Teams tab), then add ${namesOf(context).supervisor.words} and '
-                  '${namesOf(context).accountant.words} here by their mobile number. They log in with it.'
-            : 'Add ${namesOf(context).supervisor.words} and ${namesOf(context).accountant.words} by their mobile number. '
-                  'They log in with it.',
+        message: data.designations.isEmpty
+            ? 'First create designations such as Supervisor or Accountant in '
+                  'Settings, then Personnel. Then add people here by their '
+                  'mobile number. They log in with it.'
+            : 'Add people by their mobile number, under a designation. They '
+                  'log in with it.',
       );
     }
-    final teamNames = {for (final t in teams) t.id: t.name};
-    // Active people first; deactivated ones stay listed so they can be
-    // turned back on.
-    List<AppUser> activeFirst(List<AppUser> list) => [
-      ...list.where((m) => m.active),
-      ...list.where((m) => !m.active),
-    ];
-    String teamsOf(AppUser supervisor) {
-      final names = [for (final id in supervisor.teamIds) ?teamNames[id]];
+    final teamNames = {for (final t in data.teams) t.id: t.name};
+    String teamsOf(AppUser person) {
+      final names = [for (final id in person.teamIds) ?teamNames[id]];
       return names.isEmpty ? 'No teams' : names.join(', ');
     }
 
-    final theme = Theme.of(context);
-    Widget heading(String text) => Padding(
+    // Each designation's people, active first; deactivated ones stay listed
+    // so they can be turned back on.
+    final groups = <String, (Designation, List<AppUser>)>{};
+    for (final person in data.people) {
+      final d = _designationOf(person, data);
+      (groups[d.id] ??= (d, <AppUser>[])).$2.add(person);
+    }
+    final sorted = groups.values.toList()
+      ..sort((a, b) => Designation.compareByName(a.$1, b.$1));
+
+    Widget heading(String text, [String? detail]) => Padding(
       padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-      child: Text(text, style: theme.textTheme.titleMedium),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text(text, style: theme.textTheme.titleMedium),
+          if (detail != null) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                detail,
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
     final items = <Widget>[
-      heading(namesOf(context).supervisor.titles),
-      if (supervisors.isEmpty)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            'No ${namesOf(context).supervisor.words} yet.',
-            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
-          ),
-        ),
-      for (final supervisor in activeFirst(supervisors))
-        _PersonCard(
-          person: supervisor,
-          detail: teamsOf(supervisor),
-          onTap: () => _open(teams, people, person: supervisor),
-        ),
-      if (accountants.isNotEmpty) ...[
-        heading(namesOf(context).accountant.titles),
-        for (final accountant in activeFirst(accountants))
+      if (owner != null) ...[
+        heading(namesOf(context).director.title),
+        _PersonCard(person: owner, detail: 'Set up the company', onTap: null),
+      ],
+      for (final (designation, people) in sorted) ...[
+        heading(designation.name, designationSummary(designation)),
+        for (final person in [
+          ...people.where((m) => m.active),
+          ...people.where((m) => !m.active),
+        ])
           _PersonCard(
-            person: accountant,
-            detail: 'View only',
-            onTap: () => _open(teams, people, person: accountant),
+            person: person,
+            detail: designation.access == UserRole.supervisor
+                ? teamsOf(person)
+                : accessLabel(designation.access),
+            onTap: () => _open(data, designation, person: person),
           ),
       ],
     ];
@@ -189,7 +257,29 @@ class _PeoplePageState extends State<PeoplePage> {
   }
 }
 
-/// One supervisor or accountant: name, number and [detail].
+class _Data {
+  _Data({
+    required this.owner,
+    required this.teams,
+    required this.everyone,
+    required this.designations,
+  });
+
+  final String owner;
+  final List<Team> teams;
+
+  /// Everyone, the director who set up the company too.
+  final List<AppUser> everyone;
+  final List<Designation> designations;
+
+  /// Everyone the People tab can change.
+  late final people = [
+    for (final p in everyone)
+      if (p.phone != owner) p,
+  ];
+}
+
+/// One person: name, number and [detail].
 class _PersonCard extends StatelessWidget {
   const _PersonCard({
     required this.person,
@@ -199,7 +289,7 @@ class _PersonCard extends StatelessWidget {
 
   final AppUser person;
   final String detail;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -219,12 +309,14 @@ class _PersonCard extends StatelessWidget {
           style: person.active ? null : TextStyle(color: muted),
         ),
         subtitle: Text('${PhoneNumber.format(person.phone)} · $detail'),
-        trailing: person.active
-            ? const Icon(Icons.chevron_right)
-            : const Chip(
+        trailing: !person.active
+            ? const Chip(
                 label: Text('Inactive'),
                 visualDensity: VisualDensity.compact,
-              ),
+              )
+            : onTap == null
+            ? null
+            : const Icon(Icons.chevron_right),
       ),
     );
   }

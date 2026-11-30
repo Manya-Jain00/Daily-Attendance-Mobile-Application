@@ -109,5 +109,5 @@ class _ProfilePageState extends State<ProfilePage> {
 String roleLabel(UserRole role, RoleNames names) => switch (role) {
   UserRole.director => names.director.title,
   UserRole.supervisor => names.supervisor.title,
-  UserRole.accountant => names.accountant.title,
+  UserRole.accountant => 'View only',
 };

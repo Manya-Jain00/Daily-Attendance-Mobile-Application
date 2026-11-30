@@ -13,8 +13,9 @@ import 'employees_page.dart';
 import '../../shared/widgets/role_names_scope.dart';
 
 /// The director adds a new employee to a team's monthly list (Emp ID, name,
-/// designation), or edits one (name, designation, active). The Emp ID can't
-/// be changed later.
+/// designation, daily rate), or edits one (name, designation, daily rate,
+/// active). The Emp ID can't be changed later. The daily rate is kept apart
+/// from the employee record, so supervisors never see it.
 ///
 /// A supervisor only views an employee's details here, and can take them off
 /// their team's list.
@@ -54,6 +55,17 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
   );
   late bool _active = widget.employee?.active ?? true;
   late Uint8List? _photo = widget.employee?.photo;
+  final _rateController = TextEditingController();
+
+  /// The rate saved before this page opened.
+  double? _savedRate;
+
+  /// The director sets the rate; others whose designation shows pay see it.
+  bool get _showRate => _canEdit || widget.repository.canSeePay;
+
+  /// False until the saved rate has been read (editing someone, when the
+  /// rate is shown).
+  late bool _rateLoaded = _adding || !_showRate;
 
   bool _busy = false;
   String? _error;
@@ -64,7 +76,37 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
   bool get _canEdit => widget.repository.isDirector;
 
   @override
+  void initState() {
+    super.initState();
+    if (!_rateLoaded) _loadRate();
+  }
+
+  Future<void> _loadRate() async {
+    final empId = widget.employee!.empId;
+    double? rate;
+    try {
+      rate = (await widget.repository.watchRates().first)[empId];
+    } on DataFailure catch (e) {
+      if (mounted) setState(() => _error = e.message);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _savedRate = rate;
+      if (rate != null) _rateController.text = rateText(rate);
+      _rateLoaded = true;
+    });
+  }
+
+  /// The rate typed, or null when the field is empty.
+  double? get _typedRate {
+    final text = _rateController.text.trim();
+    return text.isEmpty ? null : double.tryParse(text);
+  }
+
+  @override
   void dispose() {
+    _rateController.dispose();
     _empIdController.dispose();
     _nameController.dispose();
     _designationController.dispose();
@@ -99,12 +141,14 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
 
     final photo = _photo;
     final photoChanged = !listEquals(photo, employee?.photo);
+    final rate = _typedRate;
+    final rateChanged = _rateLoaded && rate != _savedRate;
     if (employee != null) {
       final detailsChanged =
           name != employee.name ||
           designation != employee.designation ||
           _active != employee.active;
-      if (!detailsChanged && !photoChanged) {
+      if (!detailsChanged && !photoChanged && !rateChanged) {
         Navigator.pop(context);
         return;
       }
@@ -124,6 +168,7 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
           listEmpIds: widget.list.empIds,
         );
         if (photo != null) await repo.setEmployeePhoto(empId, photo);
+        if (rate != null) await repo.setRate(empId, rate);
       } else {
         if (name != employee.name ||
             designation != employee.designation ||
@@ -136,6 +181,7 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
           );
         }
         if (photoChanged) await repo.setEmployeePhoto(employee.empId, photo);
+        if (rateChanged) await repo.setRate(employee.empId, rate);
       }
     }, employee == null ? '$name added' : 'Saved');
   }
@@ -308,15 +354,54 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
               enabled: !_busy,
               readOnly: !canEdit,
               textCapitalization: TextCapitalization.words,
-              textInputAction: TextInputAction.done,
+              textInputAction: canEdit
+                  ? TextInputAction.next
+                  : TextInputAction.done,
               validator: _validateDesignation,
-              onFieldSubmitted: (_) => _save(),
               decoration: InputDecoration(
                 labelText: canEdit ? 'Designation (optional)' : 'Designation',
                 hintText: canEdit ? 'e.g. Accountant' : null,
                 prefixIcon: Icon(Icons.work_outline),
               ),
             ),
+            if (canEdit || (_showRate && employee != null)) ...[
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _rateController,
+                enabled: !_busy && _rateLoaded,
+                readOnly: !canEdit,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                textInputAction: TextInputAction.done,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                ],
+                validator: validateRate,
+                onFieldSubmitted: (_) => _save(),
+                decoration: InputDecoration(
+                  labelText: canEdit
+                      ? 'Daily rate (₹) (optional)'
+                      : 'Daily rate (₹)',
+                  hintText: canEdit ? 'e.g. 550' : 'Not set',
+                  helperText: canEdit
+                      ? 'Pay for 1 Dihadi (8 hours). Only people whose '
+                            'designation shows pay see it.'
+                      : 'Pay for 1 Dihadi (8 hours).',
+                  helperMaxLines: 2,
+                  prefixIcon: const Icon(Icons.currency_rupee),
+                  suffixIcon: _rateLoaded
+                      ? null
+                      : const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                ),
+              ),
+            ],
             if (employee != null && canEdit) ...[
               const SizedBox(height: 16),
               Card(
@@ -390,3 +475,24 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
     );
   }
 }
+
+/// Highest daily rate accepted (the security rules allow the same).
+const maxDailyRate = 100000;
+
+/// Checks a typed daily rate: empty (no rate), or more than 0 and at most
+/// [maxDailyRate], with up to 2 decimal places.
+String? validateRate(String? value) {
+  final text = (value ?? '').trim();
+  if (text.isEmpty) return null;
+  if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(text)) {
+    return 'Enter rupees, e.g. 550 or 612.50';
+  }
+  final rate = double.parse(text);
+  if (rate <= 0) return 'Enter more than 0, or leave it empty';
+  if (rate > maxDailyRate) return 'Enter at most ₹$maxDailyRate';
+  return null;
+}
+
+/// 550.0 to "550", 612.5 to "612.50".
+String rateText(double rate) =>
+    rate == rate.roundToDouble() ? '${rate.round()}' : rate.toStringAsFixed(2);

@@ -5,71 +5,66 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/data/company_repository.dart';
 import '../../core/models/app_user.dart';
 import '../../core/models/company.dart';
+import '../../core/models/designation.dart';
 import '../../core/phone_number.dart';
 import '../../shared/widgets/brand_app_bar.dart';
 import '../../shared/widgets/error_banner.dart';
 import '../../shared/widgets/person_avatar.dart';
 import '../auth/form_validators.dart';
-import '../../shared/widgets/role_names_scope.dart';
-import '../../core/models/role_names.dart';
 
-/// Director: add a supervisor (name, mobile number, teams), or edit one (name,
-/// teams, active). The number is their login, so it can't be changed here.
-///
-/// With [role] [UserRole.accountant] it adds or edits an accountant the same
-/// way, without teams: an accountant sees every team, view only.
-class SupervisorFormPage extends StatefulWidget {
-  const SupervisorFormPage({
+/// People tab: add someone under a designation (name, mobile number, and
+/// teams for Supervisor access), or edit them (name, designation, teams,
+/// active). The number is their login, so it can't be changed here.
+class PersonFormPage extends StatefulWidget {
+  const PersonFormPage({
     super.key,
     required this.repository,
     required this.teams,
+    required this.designations,
     required this.people,
-    this.supervisor,
-    this.role = UserRole.supervisor,
+    required this.designation,
+    this.person,
   });
 
   final CompanyRepository repository;
   final List<Team> teams;
 
-  /// Everyone already added (supervisors and accountants), to catch a number
-  /// that's already in the company before asking the server.
+  /// Every designation, to move someone to another.
+  final List<Designation> designations;
+
+  /// Everyone already added, to catch a number that's already in the
+  /// company before asking the server.
   final List<AppUser> people;
 
-  /// The person being edited, or null when adding one.
-  final AppUser? supervisor;
+  /// The designation picked when adding, or the person's own.
+  final Designation designation;
 
-  /// [UserRole.supervisor] or [UserRole.accountant].
-  final UserRole role;
+  /// The person being edited, or null when adding one.
+  final AppUser? person;
 
   @override
-  State<SupervisorFormPage> createState() => _SupervisorFormPageState();
+  State<PersonFormPage> createState() => _PersonFormPageState();
 }
 
-class _SupervisorFormPageState extends State<SupervisorFormPage> {
+class _PersonFormPageState extends State<PersonFormPage> {
   final _formKey = GlobalKey<FormState>();
-  late final _nameController = TextEditingController(
-    text: widget.supervisor?.name,
-  );
+  late final _nameController = TextEditingController(text: widget.person?.name);
   final _phoneController = TextEditingController();
 
-  /// Kept in the order of [SupervisorFormPage.teams], plus any ids the supervisor
+  late Designation _designation = widget.designation;
+
+  /// Kept in the order of [PersonFormPage.teams], plus any ids the person
   /// has that this list doesn't know about, so saving never drops them.
-  late final Set<String> _teamIds = {...?widget.supervisor?.teamIds};
-  late bool _active = widget.supervisor?.active ?? true;
-  late Uint8List? _photo = widget.supervisor?.photo;
+  late final Set<String> _teamIds = {...?widget.person?.teamIds};
+  late bool _active = widget.person?.active ?? true;
+  late Uint8List? _photo = widget.person?.photo;
 
   bool _busy = false;
   String? _error;
 
-  bool get _adding => widget.supervisor == null;
+  bool get _adding => widget.person == null;
 
-  bool get _isAccountant => widget.role == UserRole.accountant;
-
-  /// "supervisor" or "accountant", for the screen's wording.
-  RoleName get _role =>
-      _isAccountant ? namesOf(context).accountant : namesOf(context).supervisor;
-  String get _roleName => _role.word;
-  String get _roleTitle => _role.title;
+  bool get _hasTeams => _designation.access == UserRole.supervisor;
 
   @override
   void dispose() {
@@ -84,35 +79,36 @@ class _SupervisorFormPageState extends State<SupervisorFormPage> {
     final phone = PhoneNumber.normalize(value!);
     final taken = widget.people.where((m) => m.phone == phone).firstOrNull;
     if (taken == null) return null;
-    return taken.role == UserRole.accountant
-        ? '${_cap(namesOf(context).accountant.aWord)} with this number is already added'
-        : '${_cap(namesOf(context).supervisor.aWord)} with this number is already added';
+    return '${taken.name} already has this number';
   }
 
   List<String> get _orderedTeamIds => [
-    for (final team in widget.teams)
-      if (_teamIds.contains(team.id)) team.id,
-    ..._teamIds.where((id) => !widget.teams.any((t) => t.id == id)),
+    if (_hasTeams) ...[
+      for (final team in widget.teams)
+        if (_teamIds.contains(team.id)) team.id,
+      ..._teamIds.where((id) => !widget.teams.any((t) => t.id == id)),
+    ],
   ];
 
   Future<void> _save() async {
     if (_busy || !_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
-    final supervisor = widget.supervisor;
+    final person = widget.person;
+    final name = _nameController.text.trim();
 
-    final photoChanged = !listEquals(_photo, supervisor?.photo);
+    final photoChanged = !listEquals(_photo, person?.photo);
     final detailsChanged =
-        supervisor == null ||
-        _nameController.text.trim() != supervisor.name ||
-        _active != supervisor.active ||
-        _teamIds.length != supervisor.teamIds.length ||
-        !_teamIds.containsAll(supervisor.teamIds);
-    if (supervisor != null) {
+        person == null ||
+        name != person.name ||
+        _active != person.active ||
+        _designation.id != person.designationId ||
+        !setEquals(_orderedTeamIds.toSet(), person.teamIds.toSet());
+    if (person != null) {
       if (!detailsChanged && !photoChanged) {
         Navigator.pop(context);
         return;
       }
-      if (supervisor.active && !_active && !await _confirmDeactivate()) return;
+      if (person.active && !_active && !await _confirmDeactivate()) return;
     }
 
     setState(() {
@@ -120,44 +116,33 @@ class _SupervisorFormPageState extends State<SupervisorFormPage> {
       _error = null;
     });
     try {
-      if (supervisor == null) {
+      if (person == null) {
         final phone = PhoneNumber.normalize(_phoneController.text)!;
-        if (_isAccountant) {
-          await widget.repository.addAccountant(
-            name: _nameController.text,
-            phone: phone,
-          );
-        } else {
-          await widget.repository.addSupervisor(
-            name: _nameController.text,
-            phone: phone,
-            teamIds: _orderedTeamIds,
-          );
-        }
+        await widget.repository.addPerson(
+          name: name,
+          phone: phone,
+          designation: _designation,
+          teamIds: _orderedTeamIds,
+        );
         if (_photo case final photo?) {
           await widget.repository.setPersonPhoto(phone, photo);
         }
         if (!mounted) return;
         setState(() => _busy = false);
         await _showLoginDetails();
-      } else if (!detailsChanged) {
-        // Only the photo changed.
-      } else if (_isAccountant) {
-        await widget.repository.updateAccountant(
-          supervisor.phone,
-          name: _nameController.text,
-          active: _active,
-        );
       } else {
-        await widget.repository.updateSupervisor(
-          supervisor.phone,
-          name: _nameController.text,
-          teamIds: _orderedTeamIds,
-          active: _active,
-        );
-      }
-      if (supervisor != null && photoChanged) {
-        await widget.repository.setPersonPhoto(supervisor.phone, _photo);
+        if (detailsChanged) {
+          await widget.repository.updatePerson(
+            person.phone,
+            name: name,
+            designation: _designation,
+            teamIds: _orderedTeamIds,
+            active: _active,
+          );
+        }
+        if (photoChanged) {
+          await widget.repository.setPersonPhoto(person.phone, _photo);
+        }
       }
       if (mounted) Navigator.pop(context);
     } on DataFailure catch (e) {
@@ -171,7 +156,7 @@ class _SupervisorFormPageState extends State<SupervisorFormPage> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Deactivate ${widget.supervisor!.name}?'),
+        title: Text('Deactivate ${widget.person!.name}?'),
         content: const Text(
           "They will be logged out and can't use the app until you turn "
           'them back on. Their past attendance entries are kept.',
@@ -206,7 +191,7 @@ class _SupervisorFormPageState extends State<SupervisorFormPage> {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: Text('$_roleTitle added'),
+        title: Text('${_designation.name} added'),
         content: Text(
           '$name can now log in with $phone. The app sends them a code by '
           'SMS each time they log in on a new phone.',
@@ -237,10 +222,16 @@ class _SupervisorFormPageState extends State<SupervisorFormPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final supervisor = widget.supervisor;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final person = widget.person;
+    final designations = [
+      ...widget.designations,
+      if (!widget.designations.any((d) => d.id == _designation.id))
+        _designation,
+    ];
     return Scaffold(
       appBar: BrandAppBar(
-        title: _adding ? 'Add $_roleName' : 'Edit $_roleName',
+        title: _adding ? 'Add ${_designation.name}' : 'Edit ${person!.name}',
       ),
       body: Form(
         key: _formKey,
@@ -254,19 +245,45 @@ class _SupervisorFormPageState extends State<SupervisorFormPage> {
               hint: 'Shown on their profile. They can also add it themselves.',
             ),
             const SizedBox(height: 16),
+            DropdownButtonFormField<String>(
+              initialValue: _designation.id,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Designation',
+                prefixIcon: Icon(Icons.work_outline),
+              ),
+              items: [
+                for (final d in designations)
+                  DropdownMenuItem(value: d.id, child: Text(d.name)),
+              ],
+              onChanged: _busy
+                  ? null
+                  : (id) => setState(
+                      () => _designation = designations.firstWhere(
+                        (d) => d.id == id,
+                      ),
+                    ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${designationSummary(_designation)}. '
+              '${accessDescription(_designation.access)}',
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            ),
+            const SizedBox(height: 16),
             TextFormField(
               controller: _nameController,
               enabled: !_busy,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
-              validator: validateName("Enter the $_roleName's name"),
+              validator: validateName('Enter their name'),
               decoration: const InputDecoration(
                 labelText: 'Name',
                 prefixIcon: Icon(Icons.person_outline),
               ),
             ),
             const SizedBox(height: 16),
-            if (supervisor == null)
+            if (person == null)
               TextFormField(
                 controller: _phoneController,
                 enabled: !_busy,
@@ -289,22 +306,11 @@ class _SupervisorFormPageState extends State<SupervisorFormPage> {
                 margin: EdgeInsets.zero,
                 child: ListTile(
                   leading: const Icon(Icons.phone_android_outlined),
-                  title: Text(PhoneNumber.format(supervisor.phone)),
+                  title: Text(PhoneNumber.format(person.phone)),
                   subtitle: const Text('Mobile number · their login'),
                 ),
               ),
-            if (_isAccountant) ...[
-              const SizedBox(height: 16),
-              Text(
-                '${_cap(namesOf(context).accountant.aWord)} sees every team, the dashboard, '
-                '${namesOf(context).employee.word} '
-                "history and the reports (with the Excel file), but can't "
-                'change anything.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ] else ...[
+            if (_hasTeams) ...[
               const SizedBox(height: 24),
               Text('Teams', style: theme.textTheme.titleMedium),
               const SizedBox(height: 4),
@@ -312,10 +318,8 @@ class _SupervisorFormPageState extends State<SupervisorFormPage> {
                 widget.teams.isEmpty
                     ? 'No teams yet. Add them in the Teams tab, then come back '
                           'to assign them.'
-                    : 'The teams this ${namesOf(context).supervisor.word} marks attendance for.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                    : 'The teams they mark attendance for.',
+                style: theme.textTheme.bodyMedium?.copyWith(color: muted),
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -337,15 +341,13 @@ class _SupervisorFormPageState extends State<SupervisorFormPage> {
                 ],
               ),
             ],
-            if (supervisor != null) ...[
+            if (person != null) ...[
               const SizedBox(height: 16),
               Card(
                 margin: EdgeInsets.zero,
                 child: SwitchListTile(
                   title: const Text('Active'),
-                  subtitle: Text(
-                    "Inactive ${_roleName}s can't log in to the app.",
-                  ),
+                  subtitle: const Text("Inactive people can't log in."),
                   value: _active,
                   onChanged: _busy ? null : (v) => setState(() => _active = v),
                 ),
@@ -363,7 +365,7 @@ class _SupervisorFormPageState extends State<SupervisorFormPage> {
                       dimension: 24,
                       child: CircularProgressIndicator(strokeWidth: 2.5),
                     )
-                  : Text(_adding ? 'Add $_roleName' : 'Save changes'),
+                  : Text(_adding ? 'Add ${_designation.name}' : 'Save changes'),
             ),
           ],
         ),
@@ -371,6 +373,3 @@ class _SupervisorFormPageState extends State<SupervisorFormPage> {
     );
   }
 }
-
-/// "a supervisor" -> "A supervisor".
-String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);

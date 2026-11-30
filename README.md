@@ -21,6 +21,14 @@ flutter run
 
 ## Roles
 
+Everyone who logs in, besides the director who set up the company, is added on the **People** tab under a **designation** the director creates in **Settings → Personnel** (e.g. Supervisor, Accountant, HR, Partner). Each designation has one of three accesses, and a **Can see pay** switch:
+
+| Access | Can do | Pay |
+|---|---|---|
+| **Same as director** | Everything the director does, except change the director who set up the company or delete the company | Always |
+| **View only** | What the Accountant row below describes | Switch |
+| **Supervisor** | What the Supervisor row below describes | Switch: daily rates, and a Reports tab for their own teams |
+
 | Role | Can do |
 |---|---|
 | **Director (Super Admin)** | See and edit all teams' attendance, create teams, add supervisors, **add, edit and deactivate employees** (only the director can), change settings, export monthly reports. Logs in with their **mobile number + SMS code**. |
@@ -47,7 +55,10 @@ Install app → Log in with mobile number + SMS code
    → A number not in any company yet is offered "Set up a new company"
      (company name + your name) and becomes its director
    → Create teams (Marketing, Finance, Legal…)
-   → Add supervisors (name + mobile number) and assign each one or more teams
+   → Settings → Personnel: create designations (e.g. Supervisor with
+     Supervisor access, Accountant with View only access)
+   → People tab: add people under a designation (name + mobile number),
+     and give supervisors one or more teams
    → Set office rules (office hours, late cutoff, edit window)
 ```
 
@@ -88,7 +99,7 @@ The report shows, per employee: days present, absent, late marks, hours and **Di
 
 ## Pay rule: Dihadi
 
-Each day's hours earn a share of a day's pay, the **Dihadi**. Pay = total Dihadi × the worker's daily rate (typed by the director in the Excel file).
+Each day's hours earn a share of a day's pay, the **Dihadi**. Pay = total Dihadi × the worker's daily rate (set by the director on the employee's details; only the director and accountants see it).
 
 | Hours | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -249,8 +260,8 @@ The director saves the supervisor's profile under their mobile number (`users/{p
 ### Phase 8: Testing and release
 - [x] Confirm the timing rules with the firm (what counts as a full day and a half-day, breaks, minimum hours) and update the app to match (see "Pay rule: Dihadi")
 - [x] Finalise and test the security rules with sample data (re-tested and re-published for phone login in Phase 9)
-- [ ] Create the app signing key and **back it up safely** (it can't be recovered, and without it you can't release updates)
-- [ ] Build the release APK
+- [x] Create the app signing key and **back it up safely** (it can't be recovered, and without it you can't release updates). Created 2026-11-15, backed up 2026-11-29
+- [x] Build the release APK (1.0.1 on 2026-11-28, now 1.0.2)
 - [ ] Share the APK through one trusted channel (e.g. a Google Drive link)
 - [ ] Help supervisors install it
 
@@ -302,7 +313,7 @@ Requested by the director after seeing the app. Every change made after Phase 8 
   - Packages `geolocator` and `url_launcher`; Android location permission added
   - Rules: settings may hold `office` {lat, lng} and `officeRadiusM` (100–2000). 57 rules tests pass, 93 app tests pass
 - [ ] Check on the phone: set the office location, save as a supervisor, see the time, distance and map link as the director; try with location off
-- [x] **Custom role names:** Settings → **Names in the app**: the director types the company's own word for Director, Supervisor, Accountant and Employee (e.g. Owner, Foreman, Munim, Worker; up to 30 characters). Blank keeps the usual name, so every company starts with the defaults
+- [x] **Custom role names:** Settings → **Names in the app**: the director types the company's own word for Director, Supervisor, Accountant and Employee (e.g. Owner, Foreman, Munim, Worker; up to 30 characters). Blank keeps the usual name, so every company starts with the defaults. (Later only Director and Employee: designations name everyone else, see "Personnel and designations")
   - Every screen follows them live (tab names, headings, buttons, messages, My profile) and so does the Excel file ("All workers" tab). Default words stay lower case mid-sentence ("ask your director"); a firm's own word is kept as typed ("ask your Seth-ji"). Plurals are made by simple English rules (Foreman → Foremen, Mistry → Mistries)
   - Only the names on screen change: the saved roles (`director`, `supervisor`, `accountant`) and the rules stay the same. The login and company set-up screens use the defaults (no company is known yet)
   - Stored as `settings.roleNames` (only the renamed ones). 62 rules tests pass, 106 app tests pass
@@ -325,16 +336,32 @@ Requested by the director after seeing the app. Every change made after Phase 8 
 - [x] Version **1.0.1** (build 2), 2026-11-28: release APK with everything above, installed over the 27 Nov build
 - [x] Login errors Firebase reports as "unknown" now show Firebase's own explanation under "Details:", so the cause can be read on the phone (a real number failed on a real phone with "Something went wrong (unknown)"; test numbers work). Version **1.0.2** (build 3)
 - [x] Found why a real number can't get an SMS code: the emulator's log shows `BILLING_NOT_ENABLED`. The project is on the free Spark plan, which sends no real SMS
-- [ ] Upgrade the Firebase project to **Blaze** (add a billing account) and set a budget alert, then log in with a real number
+- [x] Firebase project upgraded to **Blaze** (2026-11-28), with a Google Cloud free-trial billing account ($300 credit for 90 days, until about 2027-02-26). After the trial, activate the full paid account or real SMS stop again
+- [x] Budget alert set (Google Cloud console → Billing → Budgets & alerts), 2026-11-29
+- [x] Checked on the phone (2026-11-29): logged in with a real number and the SMS code arrived
 
-#### Later: daily pay in the app (planned, not started)
-The app now works out Dihadi; the daily rate is typed by the director in the Excel file. The plan to keep rates in the app:
-- [ ] Store each worker's **daily rate** in a separate, director-only place (`companies/{id}/rates/{empId}`), never on the employee record, so supervisors can't see pay. Add rules checks (a positive number) and tests, then publish the rules
-- [ ] "Daily rate (₹)" field on the director's employee form; supervisors never see it
-- [ ] Reports: pay per person (Dihadi × rate) and a total; someone with no rate is flagged
-- [ ] Excel: the Summary tab's rate cells come filled in (still editable there for one-offs)
-- Start simple: one **current rate** per worker. If rates change mid-month often, later keep dated rates ("₹550 from 15 Nov") so each day is paid at the rate it had
+#### Daily pay in the app (2026-11-29, director's request)
+The app worked out Dihadi, but the director typed each daily rate in the Excel file every month. Rates now live in the app:
+- [x] Each worker's **daily rate** (₹ for 1 Dihadi) is kept in a separate place (`companies/{id}/rates/{empId}`), never on the employee record, so supervisors can't see pay. The **director and accountants** read it; only the director sets or removes it. Rules check it's a number above 0 and up to ₹1,00,000, for an existing employee (4 new rules tests; all 67 pass)
+- [x] "Daily rate (₹)" field on the director's employee form (optional; up to 2 decimals). Supervisors never see it, and their app never reads rates
+- [x] Reports: pay per person (Dihadi × rate, to the paisa) and a "Total pay" figure, in Indian digit grouping (₹1,23,456). Someone with no rate shows "No daily rate" and is counted in a warning. The accountant sees the same
+- [x] Excel: the Summary tab's rate cells come filled in, with the pay already worked out. A rate can still be changed there for a one-off; anyone without one is left empty to type. 123 app tests pass
+- [x] Publish the updated security rules (rates), 2026-11-30
+- [ ] Check on the phone: set a rate on an employee, see their pay in Reports as the director and as an accountant, share the Excel file; log in as a supervisor and check the rate is nowhere
+- Kept simple: one **current rate** per worker, so changing a rate changes past reports too. If rates change mid-month often, later keep dated rates ("₹550 from 15 Nov") so each day is paid at the rate it had
 - Not included: advances, deductions, bonuses
+
+#### Personnel and designations (2026-11-30, director's request)
+The director wanted to add other kinds of people besides supervisors and accountants, each with its own access:
+- [x] **Settings → Personnel:** the director creates designations (`companies/{id}/designations`): a name (e.g. Supervisor, Accountant, HR, Partner; up to 40 characters), an **access** (Same as director, View only or Supervisor) and a **Can see pay** switch (always on for Same as director). Changing a designation changes it for everyone who has it (someone moved off Supervisor access loses their teams). A designation someone has can't be deleted
+- [x] **People tab:** Add asks for the designation first, then the name and mobile number (and teams, for Supervisor access). Without designations it points to Personnel. People are listed under their designation; the director who set up the company is shown first and can't be changed. Someone can be moved to another designation on their form
+- [x] **Same as director** access works everywhere the director's does (the security rules check the role, not the person). Nobody can change, deactivate or rename the director who set up the company, or take the company from them; nobody can delete the company
+- [x] **Can see pay:** daily rates are readable only with director access or the switch on (rules, `canSeePay` on each profile). View only without it sees Reports and the Excel file without any rates or pay columns. A **supervisor** with it gets a **Reports** tab for their own teams and sees rates read-only on employee details. The rules let such a supervisor read every employee's rate; the app shows only their own teams' (agreed with the director)
+- [x] **Accountant** is no longer separate: it's a designation with View only access. Settings → Names in the app now renames only Director and Employee; everyone else is named by their designation
+- [x] Existing people move over by themselves: the first time the director opens the app, supervisors and accountants without a designation get "Supervisor" and "Accountant" (named as in Settings), keeping their teams and access; accountants keep seeing pay. Profiles from before keep working until then
+- [x] Security rules and tests updated (75 rules tests, 134 app tests pass)
+- [x] Publish the updated security rules (designations, director access, pay switch), 2026-11-30
+- [ ] Check on the phone: create an "HR" designation (View only, no pay) and add someone; log in as them and check there's no pay. Give the Supervisor designation pay and check a supervisor's Reports tab shows only their teams. Add a "Partner" with Same as director and check they can't change the director
 
 **Done when:** the director's requested changes are working on the phone. New points from the director are added to this list.
 

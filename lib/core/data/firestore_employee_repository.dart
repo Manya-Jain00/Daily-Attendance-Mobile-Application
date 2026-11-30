@@ -55,6 +55,9 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
   bool get isAccountant => supervisor.role == UserRole.accountant;
 
   @override
+  bool get canSeePay => supervisor.canSeePay;
+
+  @override
   Stream<List<Team>> watchTeams() => friendlyErrors(
     _company
         .collection('teams')
@@ -154,6 +157,28 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
       guardFirestore(
         () => _employees.doc(empId).update({'photo': photoValue(photo)}),
       );
+
+  @override
+  Stream<Map<String, double>> watchRates() => friendlyErrors(
+    _company
+        .collection('rates')
+        .snapshots()
+        .map(
+          (q) => {
+            for (final d in q.docs)
+              if (d.data()['rate'] case final num rate when rate > 0)
+                d.id: rate.toDouble(),
+          },
+        ),
+  );
+
+  @override
+  Future<void> setRate(String empId, double? rate) => guardFirestore(() {
+    final ref = _company.collection('rates').doc(empId);
+    return rate == null
+        ? ref.delete()
+        : ref.set({'rate': rate, 'updatedAt': FieldValue.serverTimestamp()});
+  });
 
   @override
   Future<void> saveRoster(String teamId, Month month, List<String> empIds) =>
