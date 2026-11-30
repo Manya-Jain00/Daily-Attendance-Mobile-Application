@@ -7,7 +7,7 @@ import 'package:archive/archive.dart';
 enum XlsxStyle {
   plain,
 
-  /// Bold on light purple, centred: column headings.
+  /// Bold on grey, centred: column headings.
   header,
   text,
 
@@ -24,7 +24,7 @@ enum XlsxStyle {
   /// Whole number: 12.
   count,
 
-  /// Large bold, centred: a block's title.
+  /// Large bold on yellow, centred: the sheet's title.
   title,
 
   /// Bold on yellow: the total row.
@@ -35,6 +35,9 @@ enum XlsxStyle {
 
   /// Yellow, empty.
   totalBlank,
+
+  /// Text centred, e.g. "Absent" across In, Out and Time.
+  textCenter,
 }
 
 /// One cell: text (a [String]) or a number. With a [formula] (e.g.
@@ -371,8 +374,8 @@ String _workbookRels(List<XlsxSheet> sheets) {
   return out.toString();
 }
 
-/// Builds one `<xf>` (cell format); fonts 0 normal, 1 bold, 2 bold 14;
-/// fills 2 purple, 3 yellow; border 1 thin.
+/// Builds one `<xf>` (cell format); fonts 0 normal, 1 bold, 2 bold 16;
+/// fills 2 grey, 3 yellow; border 1 thin.
 String _xf({
   int numFmt = 0,
   int font = 0,
@@ -403,12 +406,13 @@ final _cellFormats = [
   _xf(numFmt: 164), // decimal
   _xf(numFmt: 165), // money
   _xf(numFmt: 1), // count
-  _xf(font: 2, align: 'center'), // title
+  _xf(font: 2, fill: 3, align: 'center'), // title
   _xf(font: 1, fill: 3, align: 'center'), // totalLabel
   _xf(numFmt: 164, font: 1, fill: 3), // totalDecimal
   _xf(numFmt: 165, font: 1, fill: 3), // totalMoney
   _xf(numFmt: 1, font: 1, fill: 3), // totalCount
   _xf(fill: 3), // totalBlank
+  _xf(align: 'center'), // textCenter
 ];
 
 final _styles =
@@ -420,12 +424,12 @@ final _styles =
     '<fonts count="3">'
     '<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
     '<font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
-    '<font><b/><sz val="14"/><name val="Calibri"/><family val="2"/></font>'
+    '<font><b/><sz val="16"/><name val="Calibri"/><family val="2"/></font>'
     '</fonts>'
     '<fills count="4">'
     '<fill><patternFill patternType="none"/></fill>'
     '<fill><patternFill patternType="gray125"/></fill>'
-    '<fill><patternFill patternType="solid"><fgColor rgb="FFE8E2FB"/>'
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFD9D9D9"/>'
     '<bgColor indexed="64"/></patternFill></fill>'
     '<fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/>'
     '<bgColor indexed="64"/></patternFill></fill>'

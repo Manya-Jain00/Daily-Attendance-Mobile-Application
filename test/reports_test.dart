@@ -241,33 +241,76 @@ void main() {
 
     String text(String t) => '<t xml:space="preserve">$t</t>';
 
-    test('has a summary, all employees, and a tab each', () {
-      final workbook = files['xl/workbook.xml']!;
-      for (final name in [
-        'Summary',
-        'All employees',
-        'E2 Bala, Jr.',
-        'E3 Chitra',
-        'E10 Suraj',
-      ]) {
-        expect(workbook, contains('name="$name"'));
-      }
-      expect(files.keys, contains('xl/worksheets/sheet5.xml'));
+    // One sheet, a row for every date of the month (n days): title on
+    // row 1; Bala's block from row 2 (headings, n days, total), then
+    // Chitra's, then Suraj's; two empty rows, then the summary.
+    late String sheet;
+    late int n, suraj, surajTotal, summary;
+    setUp(() {
+      sheet = files['xl/worksheets/sheet1.xml']!;
+      n = ReportPeriod.month(month).days;
+      suraj = 7 + 2 * n; // Suraj's day 1
+      surajTotal = 7 + 3 * n;
+      summary = 11 + 3 * n; // Bala's summary line
     });
 
-    test('the summary has Dihadi, an empty rate to fill in, and totals', () {
-      final sheet = files['xl/worksheets/sheet1.xml']!;
-      // Suraj is the third employee: row 5.
-      expect(sheet, contains('<c r="I5" s="5"><v>2.5</v></c>'));
-      expect(sheet, contains('<c r="J5" s="6"/>'));
+    test("is one sheet in the firm's layout", () {
+      expect(files.keys, isNot(contains('xl/worksheets/sheet2.xml')));
+      expect(files['xl/workbook.xml'], contains('name="Attendance"'));
+      // Yellow title with the dates and the teams.
+      expect(sheet, contains(text('${month.label}   Sector 122, Accounts')));
+      expect(sheet, contains('<mergeCell ref="A1:I1"/>'));
+      for (final h in [
+        'Date',
+        'Name',
+        'In',
+        'Out',
+        'Time in hr',
+        'Dihadi',
+        'Amount',
+        'D*A',
+      ]) {
+        expect(sheet, contains(text(h)));
+      }
+    });
+
+    test('each block has a row for every date and a yellow total', () {
+      final s = suraj;
+      expect(sheet, contains(text('Labour Suraj')));
+      expect(sheet, contains(text(sheetDate(day(1)))));
+      expect(sheet, contains(text(sheetDate(day(n)))));
+      expect(sheet, contains(text('12:00')));
+      // Suraj's day 1: 1.5, rate empty to type, D*A = Dihadi × Amount.
+      expect(sheet, contains('<c r="F$s" s="5"><v>1.5</v></c>'));
+      expect(sheet, contains('<c r="G$s" s="6"/>'));
+      expect(sheet, contains('IF(G$s=&quot;&quot;,&quot;&quot;,F$s*G$s)'));
+      // Later days follow the first day's rate.
+      expect(sheet, contains('IF(\$G\$$s=&quot;&quot;,&quot;&quot;,\$G\$$s)'));
+      expect(sheet, contains(text('Late')));
+      expect(sheet, contains(text('Time missing')));
+      // Day 3 was never marked: "Not marked" across In, Out and Time, 0.
+      expect(sheet, contains('<mergeCell ref="C${s + 2}:E${s + 2}"/>'));
+      expect(sheet, contains('<c r="F${s + 2}" s="5"><v>0</v></c>'));
+      expect(sheet, contains(text('Not marked')));
+      final last = surajTotal - 1;
+      expect(sheet, contains('<f>SUM(F$s:F$last)</f><v>2.5</v>'));
+      expect(sheet, contains('<f>SUM(H$s:H$last)</f>'));
+      expect(sheet, contains('<mergeCell ref="A$surajTotal:E$surajTotal"/>'));
+      // Bala's absent day 1 (row 3): "Absent" across In, Out and Time.
+      expect(sheet, contains(text('Absent')));
+      expect(sheet, contains('<mergeCell ref="C3:E3"/>'));
+      expect(sheet, contains('<c r="F3" s="5"><v>0</v></c>'));
+    });
+
+    test('the team summary is at the bottom', () {
+      final last = summary + 2;
       expect(
         sheet,
-        contains(
-          '<c r="K5" s="6"><f>IF(J5=&quot;&quot;,&quot;&quot;,I5*J5)</f></c>',
-        ),
+        contains('<c r="C$last" s="5"><f>F$surajTotal</f><v>2.5</v></c>'),
       );
-      expect(sheet, contains('<f>SUM(I3:I5)</f><v>4.125</v>'));
-      expect(sheet, contains('<f>SUM(K3:K5)</f>'));
+      expect(sheet, contains('<f>H$surajTotal</f>'));
+      expect(sheet, contains('<f>SUM(C$summary:C$last)</f><v>4.125</v>'));
+      expect(sheet, contains('<f>SUM(D$summary:D$last)</f>'));
     });
 
     test('rates set in the app come filled in, still as formulas', () {
@@ -277,42 +320,27 @@ void main() {
           'team-1': 'Sector 122',
           'team-2': 'Accounts',
         }),
-      );
-      final summary = withRates['xl/worksheets/sheet1.xml']!;
-      expect(summary, contains('<c r="J5" s="6"><v>550</v></c>'));
+      )['xl/worksheets/sheet1.xml']!;
+      final s = suraj;
+      expect(withRates, contains(text('Labour Suraj (550)')));
+      expect(withRates, contains('<c r="G$s" s="6"><v>550</v></c>'));
       expect(
-        summary,
+        withRates,
         contains(
-          '<c r="K5" s="6"><f>IF(J5=&quot;&quot;,&quot;&quot;,I5*J5)</f>'
-          '<v>1375</v></c>',
+          '<c r="H$s" s="6"><f>IF(G$s=&quot;&quot;,&quot;&quot;,F$s*G$s)</f>'
+          '<v>825</v></c>',
         ),
       );
+      expect(
+        withRates,
+        contains('<f>SUM(H$s:H${surajTotal - 1})</f><v>1375</v>'),
+      );
       // Bala has no rate: left empty to type.
-      expect(summary, contains('<c r="J3" s="6"/>'));
-      expect(summary, contains('<f>SUM(K3:K5)</f><v>1375</v>'));
-      final block = withRates['xl/worksheets/sheet5.xml']!;
-      expect(block, contains('<f>SUM(H3:H5)</f><v>1375</v>'));
-    });
-
-    test("each block looks like the firm's sheet and takes the rate from the summary", () {
-      final sheet = files['xl/worksheets/sheet5.xml']!; // E10 Suraj
-      expect(sheet, contains(text('${month.label}  ·  Sector 122')));
-      for (final h in ['Date', 'Name', 'In', 'Out', 'Time in hr', 'Dihadi']) {
-        expect(sheet, contains(text(h)));
-      }
-      expect(sheet, contains(text('Suraj')));
-      expect(sheet, contains(text(sheetDate(day(1)))));
-      expect(sheet, contains(text('12:00')));
-      // Day 1 is row 3: 1.5, Amount from Summary!J5, D*A = F3*G3.
-      expect(sheet, contains('<c r="F3" s="5"><v>1.5</v></c>'));
-      expect(sheet, contains("'Summary'!\$J\$5"));
-      expect(sheet, contains('F3*G3'));
-      expect(sheet, contains(text('Late')));
-      expect(sheet, contains(text('Time missing')));
-      // Yellow total under the three days.
-      expect(sheet, contains('<f>SUM(F3:F5)</f><v>2.5</v>'));
-      expect(sheet, contains('<f>SUM(H3:H5)</f>'));
-      expect(sheet, contains('<mergeCell ref="A6:E6"/>'));
+      expect(withRates, contains('<c r="G3" s="6"/>'));
+      expect(
+        withRates,
+        contains('<f>SUM(D$summary:D${summary + 2})</f><v>1375</v>'),
+      );
     });
 
     test('text is escaped and never a formula', () {
@@ -500,16 +528,12 @@ void main() {
 
       await tester.tap(find.text('Share as Excel file'));
       await tester.pumpAndSettle();
-      final files = unzip(sharedBytes!);
-      for (final sheet in [
-        files['xl/worksheets/sheet1.xml']!,
-        files['xl/worksheets/sheet5.xml']!,
-      ]) {
-        for (final heading in ['Daily rate', 'Pay (D*A)', 'Amount', 'D*A']) {
-          expect(sheet, isNot(contains('>$heading<')));
-        }
+      final sheet = unzip(sharedBytes!)['xl/worksheets/sheet1.xml']!;
+      for (final heading in ['Amount', 'D*A', '(550)']) {
+        expect(sheet, isNot(contains(heading)));
       }
-      expect(files['xl/worksheets/sheet5.xml'], contains('>Note<'));
+      expect(sheet, contains('>Note<'));
+      expect(sheet, contains('>Dihadi<'));
     });
   });
 }

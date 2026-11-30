@@ -294,8 +294,8 @@ class _ReportsPageState extends State<ReportsPage> {
               'Days nobody marked are not counted.',
               if (_ownTeamsOnly) 'Only your teams are shown.',
               if (_showPay && !_ownTeamsOnly)
-                'In the Excel file a rate can still be changed on the '
-                    'Summary tab for a one-off.',
+                'In the Excel file a rate can still be changed in the '
+                    "first Amount cell of a person's block for a one-off.",
             ].join(' '),
             style: theme.textTheme.bodySmall?.copyWith(color: muted),
           ),

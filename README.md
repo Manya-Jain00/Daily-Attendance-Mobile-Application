@@ -95,7 +95,7 @@ Dashboard
 ```
 Reports → pick a month (or any dates) → review → share the Excel file → process salaries
 ```
-The report shows, per employee: days present, absent, late marks, hours and **Dihadi** (days' pay earned, see below). The app doesn't store pay rates: in the Excel file the director types each worker's daily rate once on the Summary tab, and the Amount, D\*A and pay totals fill in by themselves. The Excel file has a summary tab, an "All employees" sheet with each worker's block (one row per day, yellow total; a printed page each), and one tab per worker.
+The report shows, per employee: days present, absent, late marks, hours and **Dihadi** (days' pay earned, see below). Each worker's daily rate is kept in the app (see Phase 9). The Excel file is one sheet laid out like the firm's paper sheet: a yellow title with the dates and teams, then each worker's block (Date, Name (rate), In, Out, Time in hr, Dihadi, Amount, D\*A; one row per day, absent days marked across In/Out/Time, yellow total), and at the bottom the team summary (each worker's Dihadi and Amount, and the grand total). The rate sits in the first Amount cell of each block; the other days, D\*A and all totals are formulas that follow it.
 
 ## Pay rule: Dihadi
 
@@ -362,6 +362,14 @@ The director wanted to add other kinds of people besides supervisors and account
 - [x] Security rules and tests updated (75 rules tests, 134 app tests pass)
 - [x] Publish the updated security rules (designations, director access, pay switch), 2026-11-30
 - [ ] Check on the phone: create an "HR" designation (View only, no pay) and add someone; log in as them and check there's no pay. Give the Supervisor designation pay and check a supervisor's Reports tab shows only their teams. Add a "Partner" with Same as director and check they can't change the director
+
+#### Excel in the firm's own layout (2026-11-30, director's request)
+The director shared the firm's sheet for Team Jasola (16–31 Oct) and asked for the Excel file in exactly that format:
+- [x] **One sheet** instead of Summary, All employees and a tab per worker: yellow title (dates and teams), each worker's block one after another, and the **team summary at the bottom** (Name, Dihadi, Amount, grand Total), all formulas
+- [x] Each block: Date, Name with designation and rate ("Labour Akhilesh (550)"), In, Out, Time in hr, Dihadi, Amount, D\*A, and a Note column (Late, Time missing, Worked in two teams). Absent days show "Absent" across In/Out/Time with Dihadi 0. Grey headings, yellow totals
+- [x] **Every date** of the period gets a row, as on the paper sheet. A date nobody marked the worker on shows "Not marked" across In/Out/Time and earns 0, so a forgotten day stands out
+- [x] The rate is in the first Amount cell of each block; changing it there changes that worker's D\*A, totals and the summary
+- [ ] Check on the phone: share the Excel file for a team and compare it with the paper sheet
 
 **Done when:** the director's requested changes are working on the phone. New points from the director are added to this list.
 
