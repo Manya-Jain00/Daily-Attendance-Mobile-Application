@@ -261,7 +261,7 @@ The director saves the supervisor's profile under their mobile number (`users/{p
 - [x] Confirm the timing rules with the firm (what counts as a full day and a half-day, breaks, minimum hours) and update the app to match (see "Pay rule: Dihadi")
 - [x] Finalise and test the security rules with sample data (re-tested and re-published for phone login in Phase 9)
 - [x] Create the app signing key and **back it up safely** (it can't be recovered, and without it you can't release updates). Created 2026-11-15, backed up 2026-11-29
-- [x] Build the release APK (1.0.1 on 2026-11-28, now 1.0.2)
+- [x] Build the release APK (1.0.1 on 2026-11-28, now 1.0.3)
 - [ ] Share the APK through one trusted channel (e.g. a Google Drive link)
 - [ ] Help supervisors install it
 
@@ -370,6 +370,7 @@ The director shared the firm's sheet for Team Jasola (16–31 Oct) and asked for
 - [x] **Every date** of the period gets a row, as on the paper sheet. A date nobody marked the worker on shows "Not marked" across In/Out/Time and earns 0, so a forgotten day stands out
 - [x] The rate is in the first Amount cell of each block; changing it there changes that worker's D\*A, totals and the summary
 - [ ] Check on the phone: share the Excel file for a team and compare it with the paper sheet
+- [x] Version **1.0.3** (build 4), 2026-11-30: release APK with daily pay, Personnel designations and the new Excel layout, signed with the app's key (installs over 1.0.2)
 
 **Done when:** the director's requested changes are working on the phone. New points from the director are added to this list.
 
