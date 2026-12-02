@@ -257,6 +257,41 @@ void main() {
       expect(find.text('Inactive'), findsOneWidget);
     });
 
+    testWidgets('the director deletes someone and adds them again', (
+      tester,
+    ) async {
+      repo.teams.add(const Team(id: 't1', name: 'Sales'));
+      repo.people.add(_supervisor('m1', 'Ravi', teamIds: ['t1']));
+      await openTab(tester, 'People');
+
+      await tester.tap(find.text('Ravi'));
+      await tester.pumpAndSettle();
+      await tapButton(tester, 'Delete Ravi');
+      expect(find.text('Delete Ravi?'), findsOneWidget);
+      await tapButton(tester, 'Delete');
+
+      // Their profile is gone (the number is free), but they're listed as
+      // deleted, in red.
+      expect(repo.people, isEmpty);
+      expect(repo.deleted.single.phone, '+919800000001');
+      final name = tester.widget<Text>(find.text('Ravi (deleted)'));
+      expect(name.style?.color, isNotNull);
+
+      // Tapping them adds the same number again.
+      await tester.tap(find.text('Ravi (deleted)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add Ravi again as'), findsOneWidget);
+      await tester.tap(find.text('Supervisor').last);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextFormField, '98000 00001'), findsOneWidget);
+      await tapButton(tester, 'Add Supervisor');
+      await tapButton(tester, 'Done');
+
+      expect(repo.deleted, isEmpty);
+      expect(repo.people.single.phone, '+919800000001');
+      expect(find.text('Ravi (deleted)'), findsNothing);
+    });
+
     testWidgets('an accountant is added under the Accountant designation', (
       tester,
     ) async {
@@ -526,6 +561,39 @@ void main() {
 
       expect(find.textContaining('not the exact spot'), findsOneWidget);
       expect(repo.company.settings.office, isNull);
+    });
+
+    testWidgets('deleting the company needs the Excel first, then the name', (
+      tester,
+    ) async {
+      await openTab(tester, 'Settings');
+      await tapButton(tester, 'Delete Acme');
+      expect(find.text('Delete Acme?'), findsOneWidget);
+
+      Finder deleteButton() => find.ancestor(
+        of: find.text('Delete company'),
+        matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+      );
+      bool enabled() =>
+          tester.widget<ButtonStyleButton>(deleteButton()).enabled;
+
+      // The name can't be typed until the attendance is downloaded.
+      expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
+      expect(enabled(), isFalse);
+      await tapButton(tester, 'Download Excel');
+      // Nothing was ever marked here, so there is nothing to keep.
+      expect(find.textContaining('nothing to keep'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Acme Ltd');
+      await tester.pump();
+      expect(enabled(), isFalse);
+      await tester.enterText(find.byType(TextField), 'acme');
+      await tester.pump();
+      expect(enabled(), isTrue);
+      await tester.ensureVisible(deleteButton());
+      await tester.tap(deleteButton());
+      await tester.pumpAndSettle();
+      expect(repo.companyDeleted, isTrue);
     });
 
     testWidgets('undo puts back the saved settings', (tester) async {

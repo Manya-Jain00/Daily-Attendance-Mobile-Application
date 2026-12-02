@@ -19,6 +19,9 @@ rules_version = '2';
 //                                   accountants only), keyed by Emp ID
 //   companies/{companyId}/rosters   who works in a team each month
 //   companies/{companyId}/attendance one sheet per team per day
+//   companies/{companyId}/deletedPeople people who logged in and were
+//                                   deleted, keyed by their number, so their
+//                                   past entries still show who they were
 //
 // Firms are kept completely separate: everything a person can touch is
 // checked against the companyId in their own profile.
@@ -76,6 +79,17 @@ service cloud.firestore {
     // The director who set up the company. Nobody else can change them.
     function ownerOf(companyId) {
       return get(companyPath(companyId)).data.createdBy;
+    }
+
+    // Deleting the whole company: director access first marks it closing,
+    // then deletes everything in it (records that are otherwise never
+    // deleted too), then the company itself.
+    function isClosing(companyId) {
+      return get(companyPath(companyId)).data.get('closing', false) == true;
+    }
+
+    function closedBy(companyId) {
+      return isDirectorOf(companyId) && isClosing(companyId);
     }
 
     // "View only" access is stored as the role 'accountant'. They see what
@@ -252,9 +266,24 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['photo']);
 
-      // Never deleted: supervisors and accountants are deactivated instead, so their past
-      // attendance entries keep a valid author.
-      allow delete: if false;
+      // Director access deletes someone in their company (not the director
+      // who set it up, and not themselves), which frees the number for
+      // another company. Their name and number go to deletedPeople in the
+      // same batch, so their past entries still show who they were.
+      allow delete: if isDirectorOf(resource.data.companyId)
+        && phone != ownerOf(resource.data.companyId)
+        && phone != myPhone()
+        && existsAfter(/databases/$(database)/documents/companies/$(resource.data.companyId)/deletedPeople/$(phone));
+
+      // Deleting the whole company: everyone in it, the director who set it
+      // up too.
+      allow delete: if closedBy(resource.data.companyId);
+
+      // Their own profile, once their company is gone (the last step of
+      // deleting a company).
+      allow delete: if hasPhone()
+        && myPhone() == phone
+        && !exists(companyPath(resource.data.companyId));
     }
 
     // ---- Companies ---------------------------------------------------------
@@ -276,14 +305,31 @@ service cloud.firestore {
         && getAfter(userPath(myPhone())).data.companyId == companyId
         && getAfter(userPath(myPhone())).data.role == 'director';
 
-      // The director can rename the company and change its settings.
+      // The director can rename the company and change its settings, and
+      // mark it closing before deleting it.
       allow update: if isDirectorOf(companyId)
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['name', 'settings'])
+             .hasOnly(['name', 'settings', 'closing'])
         && validName(request.resource.data.name)
-        && validSettings(request.resource.data.settings);
+        && validSettings(request.resource.data.settings)
+        && request.resource.data.get('closing', false) is bool;
 
-      allow delete: if false;
+      // Only once it's marked closing (see isClosing).
+      allow delete: if isDirectorOf(companyId)
+        && resource.data.get('closing', false) == true;
+
+      // People who logged in and were deleted (see users above): a name to
+      // show, in red, on their past entries. Removed again when the number
+      // is added back.
+      match /deletedPeople/{phone} {
+        allow read: if isActiveMemberOf(companyId);
+        allow create, update: if isDirectorOf(companyId)
+          && request.resource.data.keys().hasOnly(['name', 'phone', 'deletedAt'])
+          && request.resource.data.phone == phone
+          && validName(request.resource.data.name)
+          && request.resource.data.deletedAt == request.time;
+        allow delete: if isDirectorOf(companyId);
+      }
 
       // Designations (Settings > Personnel): what a kind of person is called
       // and what they can do. Everyone in the company reads them (to see
@@ -326,19 +372,24 @@ service cloud.firestore {
       // Employees. The document id is the Emp ID, so Emp IDs are unique in
       // the company. Every active member can see the staff list (supervisors
       // put people from it on their teams' monthly lists, below), but only
-      // the director adds employees, changes their details or deactivates
-      // them.
+      // the director adds employees, changes their details, deactivates or
+      // deletes them. A deleted employee is only marked deleted (and
+      // inactive), so their past attendance keeps a name; they can be
+      // restored.
       match /employees/{empId} {
         function validEmployee(data) {
           return data.keys().hasOnly(
                    ['empId', 'name', 'designation', 'active', 'createdAt',
-                    'photo'])
+                    'photo', 'deleted'])
             && validPhoto(data)
             && data.empId == empId
             && validName(data.name)
             && data.designation is string
             && data.designation.size() <= 100
-            && data.active is bool;
+            && data.active is bool
+            && (!('deleted' in data)
+                || (data.deleted is bool
+                    && (data.deleted == false || data.active == false)));
         }
 
         allow read: if isActiveMemberOf(companyId);
@@ -352,11 +403,12 @@ service cloud.firestore {
         allow update: if isDirectorOf(companyId)
           && validEmployee(request.resource.data)
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['name', 'designation', 'active', 'photo']);
+               .hasOnly(['name', 'designation', 'active', 'photo', 'deleted']);
 
-        // Never deleted: people who leave are deactivated, so their past
-        // attendance keeps a name.
-        allow delete: if false;
+        // Removed only with the whole company: otherwise people who leave
+        // are deactivated or marked deleted, so their past attendance keeps
+        // a name.
+        allow delete: if closedBy(companyId);
       }
 
       // Daily rates: what a full day (1 Dihadi) pays each employee, keyed by
@@ -412,7 +464,7 @@ service cloud.firestore {
         allow read: if isActiveMemberOf(companyId);
         allow create, update: if validRoster(request.resource.data)
           && (isDirectorOf(companyId) || supervisorMayEdit(request.resource.data));
-        allow delete: if false;
+        allow delete: if closedBy(companyId);
       }
 
       // Attendance: one sheet per team per day
@@ -458,8 +510,9 @@ service cloud.firestore {
         allow read: if isActiveMemberOf(companyId);
         allow create, update: if validSheet(request.resource.data)
           && (isDirectorOf(companyId) || supervisorMayEdit(request.resource.data));
-        // Kept for the monthly report; a sheet is corrected, not deleted.
-        allow delete: if false;
+        // Kept for the monthly report; a sheet is corrected, not deleted,
+        // except with the whole company.
+        allow delete: if closedBy(companyId);
       }
 
       // Anything else under a company: only the director. The collections above
@@ -470,7 +523,8 @@ service cloud.firestore {
       match /{subcollection}/{document=**} {
         allow read, write:
           if !(subcollection in ['designations', 'teams', 'employees',
-                                 'rates', 'rosters', 'attendance'])
+                                 'rates', 'rosters', 'attendance',
+                                 'deletedPeople'])
           && isDirectorOf(companyId);
       }
     }

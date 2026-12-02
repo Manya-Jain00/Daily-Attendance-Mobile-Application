@@ -69,6 +69,25 @@ abstract class EmployeeRepository {
     required bool active,
   });
 
+  /// Marks [empId] deleted (and inactive) and takes them off this month's
+  /// and next month's lists. Their record stays, so past attendance keeps
+  /// their name (shown in red) and they can be restored. Director only.
+  Future<void> deleteEmployee(String empId);
+
+  /// Brings back someone deleted, active again, and (with [teamId]) puts
+  /// them on that team's list for [month], which then holds [listEmpIds]
+  /// plus them. Director only.
+  Future<void> restoreEmployee(
+    String empId, {
+    String? teamId,
+    Month? month,
+    List<String> listEmpIds = const [],
+  });
+
+  /// Numbers of people who logged in and were deleted from the company, so
+  /// entries they marked show their name in red.
+  Stream<Set<String>> watchDeletedPhones();
+
   /// Sets or (with null) removes an employee's photo. Director only.
   Future<void> setEmployeePhoto(String empId, Uint8List? photo);
 

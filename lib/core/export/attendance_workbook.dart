@@ -22,11 +22,43 @@ import 'xlsx.dart';
 ///
 /// Without [withPay] (for someone whose designation doesn't show pay) the
 /// rate, Amount, D*A and pay columns are left out.
+///
+/// Someone deleted shows as "Name (deleted)", in red.
 Uint8List attendanceWorkbook(
   AttendanceReport report,
   Map<String, String> teamNames, {
   RoleNames names = RoleNames.defaults,
   bool withPay = true,
+}) => buildXlsx([
+  attendanceSheet(report, teamNames, names: names, withPay: withPay),
+]);
+
+/// Every report in one workbook, a sheet each named after its period (e.g.
+/// "November 2026"), laid out as in [attendanceWorkbook]. Used to keep a
+/// copy of all the attendance before the company is deleted.
+Uint8List attendanceArchive(
+  List<AttendanceReport> reports,
+  Map<String, String> teamNames, {
+  RoleNames names = RoleNames.defaults,
+  bool withPay = true,
+}) => buildXlsx([
+  for (final report in reports)
+    attendanceSheet(
+      report,
+      teamNames,
+      names: names,
+      withPay: withPay,
+      sheetName: report.period.label,
+    ),
+]);
+
+/// One sheet of [attendanceWorkbook].
+XlsxSheet attendanceSheet(
+  AttendanceReport report,
+  Map<String, String> teamNames, {
+  RoleNames names = RoleNames.defaults,
+  bool withPay = true,
+  String sheetName = 'Attendance',
 }) {
   final teamIds = <String>{for (final row in report.rows) ...row.teamIds};
   final teams = [for (final t in teamIds) teamNames[t] ?? 'A deleted team']
@@ -34,7 +66,7 @@ Uint8List attendanceWorkbook(
   final width = withPay ? 9 : 7;
 
   final sheet = XlsxSheet(
-    'Attendance',
+    sheetName,
     columnWidths: withPay ? _widths : _widthsNoPay,
   );
   final title = sheet.addRow([
@@ -46,16 +78,21 @@ Uint8List attendanceWorkbook(
   ], height: 28);
   sheet.merge(title, 0, width - 1);
 
-  final totals = <(String, int)>[];
+  final totals = <(String, XlsxStyle, int)>[];
   for (final row in report.rows) {
     totals.add((
       _name(row, withPay),
+      _nameStyle(row),
       _addBlock(sheet, report.period, row, withPay),
     ));
   }
   _addSummary(sheet, totals, withPay);
-  return buildXlsx([sheet]);
+  return sheet;
 }
+
+/// Bold, or bold red for someone deleted.
+XlsxStyle _nameStyle(ReportRow row) =>
+    row.employee.deleted ? XlsxStyle.boldRed : XlsxStyle.bold;
 
 /// "Labour Akhilesh (550)": designation, name and, with pay, the rate.
 String _name(ReportRow row, bool withPay) {
@@ -63,7 +100,7 @@ String _name(ReportRow row, bool withPay) {
   final rate = row.rate;
   return [
     if (e.designation.trim().isNotEmpty) e.designation.trim(),
-    e.name,
+    e.shownName,
     if (withPay && rate != null) '(${_plain(rate)})',
   ].join(' ');
 }
@@ -111,6 +148,7 @@ int _addBlock(
   bool withPay,
 ) {
   final name = _name(row, withPay);
+  final nameStyle = _nameStyle(row);
   sheet.addRow([
     for (final h in [
       'Date',
@@ -136,7 +174,7 @@ int _addBlock(
       sheet
         ..addRow([
           _text(sheetDate(date)),
-          _text(name, XlsxStyle.bold),
+          _text(name, nameStyle),
           _text('Not marked', XlsxStyle.textCenter),
           _text(null),
           _text(null),
@@ -155,7 +193,7 @@ int _addBlock(
     ];
     sheet.addRow([
       _text(sheetDate(day.date)),
-      _text(name, XlsxStyle.bold),
+      _text(name, nameStyle),
       if (worked) ...[
         _text(day.inTime, XlsxStyle.textRight),
         _text(day.outTime, XlsxStyle.textRight),
@@ -221,7 +259,11 @@ List<XlsxCell> _payCells(
 /// The team summary below the blocks, in columns B to D: Name, Dihadi and
 /// Amount, each picked up from the employee's total row, then the grand
 /// total.
-void _addSummary(XlsxSheet sheet, List<(String, int)> totals, bool withPay) {
+void _addSummary(
+  XlsxSheet sheet,
+  List<(String, XlsxStyle, int)> totals,
+  bool withPay,
+) {
   sheet
     ..addRow([])
     ..addRow([]);
@@ -232,10 +274,10 @@ void _addSummary(XlsxSheet sheet, List<(String, int)> totals, bool withPay) {
     if (withPay) _text('Amount', XlsxStyle.header),
   ]);
   final first = sheet.nextRow;
-  for (final (name, total) in totals) {
+  for (final (name, nameStyle, total) in totals) {
     sheet.addRow([
       null,
-      _text(name, XlsxStyle.bold),
+      _text(name, nameStyle),
       XlsxCell(
         _cached(sheet, 5, total),
         style: XlsxStyle.decimal,

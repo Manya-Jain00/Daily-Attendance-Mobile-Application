@@ -468,7 +468,7 @@ class _EmployeeCard extends StatelessWidget {
     final details = [
       e.empId,
       row.teamIds.map((t) => teamNames[t] ?? 'A deleted team').join(', '),
-      if (!e.active) 'No longer active',
+      if (!e.active && !e.deleted) 'No longer active',
     ];
     final extras = [
       '${s.late} late',
@@ -514,7 +514,14 @@ class _EmployeeCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(e.name, style: theme.textTheme.titleMedium),
+                      Text(
+                        e.shownName,
+                        style: e.deleted
+                            ? theme.textTheme.titleMedium?.copyWith(
+                                color: theme.colorScheme.error,
+                              )
+                            : theme.textTheme.titleMedium,
+                      ),
                       Text(
                         details.where((d) => d.isNotEmpty).join(' · '),
                         style: theme.textTheme.bodySmall?.copyWith(

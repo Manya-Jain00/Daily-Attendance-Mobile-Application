@@ -1473,3 +1473,233 @@ describe('designations and director access (Phase 9)', () => {
     await assertFails(rate(P.sup1));
   });
 });
+
+describe('deleting people, employees and the company (Phase 9)', () => {
+  const deletedRef = (db, phone, companyId = 'c1') =>
+    doc(db, 'companies', companyId, 'deletedPeople', phone);
+  const at = (db, ...path) => doc(db, 'companies', 'c1', ...path);
+
+  /** What the app writes to delete someone: the record, then the profile. */
+  const deletePerson = (db, phone, companyId = 'c1') =>
+    writeBatch(db)
+      .set(deletedRef(db, phone, companyId), {
+        name: 'Someone',
+        phone,
+        deletedAt: serverTimestamp(),
+      })
+      .delete(doc(db, 'users', phone));
+
+  beforeEach(async () => {
+    await seedCompany();
+    await seed(async (db) => {
+      // P.owner has "Same as director" in c1; acc1 is view only.
+      const person = (phone, role) => ({
+        companyId: 'c1',
+        role,
+        name: 'Someone',
+        phone,
+        teamIds: [],
+        active: true,
+        designationId: role,
+      });
+      await setDoc(doc(db, 'users', P.owner), person(P.owner, 'director'));
+      await setDoc(doc(db, 'users', P.acc1), person(P.acc1, 'accountant'));
+      await setDoc(at(db, 'employees', 'E1'), {
+        empId: 'E1',
+        name: 'Asha',
+        designation: '',
+        active: true,
+      });
+      await setDoc(at(db, 'rates', 'E1'), { rate: 500 });
+      await setDoc(at(db, 'designations', 'supervisor'), {
+        name: 'Supervisor',
+        access: 'supervisor',
+        canSeePay: false,
+      });
+      await setDoc(at(db, 'rosters', 't1_2026-11'), {
+        teamId: 't1',
+        month: '2026-11',
+        empIds: ['E1'],
+      });
+      await setDoc(at(db, 'attendance', 't1_2026-11-02'), {
+        teamId: 't1',
+        date: '2026-11-02',
+        entries: {},
+        markedBy: P.sup1,
+      });
+    });
+  });
+
+  test('director access deletes someone, keeping their name', async () => {
+    for (const director of [P.ceo1, P.owner]) {
+      await seed((db) =>
+        setDoc(doc(db, 'users', P.sup3), {
+          companyId: 'c1',
+          role: 'supervisor',
+          name: 'Ravi',
+          phone: P.sup3,
+          teamIds: [],
+          active: true,
+        }),
+      );
+      await assertSucceeds(deletePerson(as(director), P.sup3).commit());
+    }
+    // Everyone in the company sees who they were; other firms don't.
+    await assertSucceeds(getDoc(deletedRef(as(P.sup1), P.sup3)));
+    await assertSucceeds(getDoc(deletedRef(as(P.acc1), P.sup3)));
+    await assertFails(getDoc(deletedRef(as(P.ceo2), P.sup3)));
+    // The number is free: another company can add it.
+    await assertSucceeds(
+      setDoc(doc(as(P.ceo2), 'users', P.sup3), {
+        companyId: 'c2',
+        role: 'supervisor',
+        name: 'Ravi',
+        phone: P.sup3,
+        teamIds: [],
+        active: true,
+        designationId: 'supervisor',
+        createdAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  test('deleting someone needs the record of who they were', async () => {
+    await assertFails(deleteDoc(doc(as(P.ceo1), 'users', P.sup1)));
+    // A record alone, with the profile kept, is fine (nothing is lost).
+    await assertSucceeds(
+      setDoc(deletedRef(as(P.ceo1), P.sup1), {
+        name: 'Someone',
+        phone: P.sup1,
+        deletedAt: serverTimestamp(),
+      }),
+    );
+    // But it must be a proper record.
+    await assertFails(
+      setDoc(deletedRef(as(P.ceo1), P.sup1), {
+        name: 'Someone',
+        phone: P.sup2,
+        deletedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  test('only director access deletes, and not the owner or themselves', async () => {
+    await assertFails(deletePerson(as(P.sup1), P.gone1).commit());
+    await assertFails(deletePerson(as(P.acc1), P.sup1).commit());
+    await assertFails(
+      setDoc(deletedRef(as(P.acc1), P.sup1), {
+        name: 'X',
+        phone: P.sup1,
+        deletedAt: serverTimestamp(),
+      }),
+    );
+    // Not the director who set up the company, not yourself.
+    await assertFails(deletePerson(as(P.owner), P.ceo1).commit());
+    await assertFails(deletePerson(as(P.owner), P.owner).commit());
+    await assertFails(deletePerson(as(P.ceo1), P.ceo1).commit());
+    // Not someone in another company, whichever company keeps the record.
+    await assertFails(deletePerson(as(P.ceo1), P.sup2).commit());
+    await assertFails(deletePerson(as(P.ceo1), P.sup2, 'c2').commit());
+    // A deactivated director can't either.
+    await seed((db) => updateDoc(doc(db, 'users', P.owner), { active: false }));
+    await assertFails(deletePerson(as(P.owner), P.sup1).commit());
+  });
+
+  test('adding the number back removes the record', async () => {
+    const db = as(P.ceo1);
+    await assertSucceeds(deletePerson(db, P.sup1).commit());
+    await assertSucceeds(
+      writeBatch(db)
+        .set(doc(db, 'users', P.sup1), {
+          companyId: 'c1',
+          role: 'supervisor',
+          name: 'Someone',
+          phone: P.sup1,
+          teamIds: [],
+          active: true,
+          designationId: 'supervisor',
+          createdAt: serverTimestamp(),
+        })
+        .delete(deletedRef(db, P.sup1))
+        .commit(),
+    );
+    await assertFails(deleteDoc(deletedRef(as(P.sup1), P.sup1)));
+  });
+
+  test('director access marks an employee deleted and restores them', async () => {
+    const ref = at(as(P.owner), 'employees', 'E1');
+    // Deleted means inactive too.
+    await assertFails(updateDoc(ref, { deleted: true }));
+    await assertFails(updateDoc(ref, { deleted: 'yes', active: false }));
+    await assertSucceeds(updateDoc(ref, { deleted: true, active: false }));
+    await assertFails(updateDoc(ref, { active: true }));
+    await assertSucceeds(updateDoc(ref, { deleted: false, active: true }));
+    // Others can't; and the record itself is never removed.
+    await assertFails(
+      updateDoc(at(as(P.sup1), 'employees', 'E1'), { deleted: true, active: false }),
+    );
+    await assertFails(deleteDoc(ref));
+  });
+
+  test('deleting the company: closing first, then everything', async () => {
+    const db = as(P.owner);
+    const everything = [
+      at(db, 'attendance', 't1_2026-11-02'),
+      at(db, 'rosters', 't1_2026-11'),
+      at(db, 'rates', 'E1'),
+      at(db, 'employees', 'E1'),
+      at(db, 'teams', 't1'),
+      at(db, 'designations', 'supervisor'),
+    ];
+    // Records that are never deleted stay until the company is closing.
+    for (const ref of everything.slice(0, 2)) await assertFails(deleteDoc(ref));
+    await assertFails(deleteDoc(at(db, 'employees', 'E1')));
+    await assertFails(deleteDoc(doc(db, 'users', P.ceo1)));
+    await assertFails(deleteDoc(doc(db, 'companies', 'c1')));
+
+    // Only director access marks it closing.
+    await assertFails(updateDoc(doc(as(P.sup1), 'companies', 'c1'), { closing: true }));
+    await assertFails(updateDoc(doc(as(P.acc1), 'companies', 'c1'), { closing: true }));
+    await assertFails(updateDoc(doc(db, 'companies', 'c1'), { closing: 'yes' }));
+    await assertSucceeds(updateDoc(doc(db, 'companies', 'c1'), { closing: true }));
+
+    // Even then, only director access deletes, and only this company.
+    await assertFails(deleteDoc(at(as(P.sup1), 'attendance', 't1_2026-11-02')));
+    await assertFails(deleteDoc(at(as(P.ceo2), 'attendance', 't1_2026-11-02')));
+    await assertFails(deleteDoc(doc(as(P.ceo2), 'users', P.sup1)));
+    // Nobody deletes their own profile while the company is there.
+    await assertFails(deleteDoc(doc(as(P.sup1), 'users', P.sup1)));
+
+    const batch = writeBatch(db);
+    for (const ref of everything) batch.delete(ref);
+    // Everyone else, the director who set it up too.
+    for (const phone of [P.ceo1, P.sup1, P.gone1, P.acc1]) {
+      batch.delete(doc(db, 'users', phone));
+    }
+    await assertSucceeds(batch.commit());
+    // The company, then (as the app does, last) their own profile.
+    await assertSucceeds(deleteDoc(doc(db, 'companies', 'c1')));
+    await assertSucceeds(deleteDoc(doc(db, 'users', P.owner)));
+
+    // The other firm is untouched, and the numbers are free.
+    await assertSucceeds(getDoc(doc(as(P.ceo2), 'companies', 'c2')));
+    await assertSucceeds(signUpBatch(as(P.owner), P.owner, 'newco').commit());
+  });
+
+  test('a big company is deleted in batches of 200', async () => {
+    await seed(async (db) => {
+      const batch = writeBatch(db);
+      for (let i = 0; i < 200; i++) {
+        batch.set(at(db, 'attendance', `t1_2025-01-${i}`), { teamId: 't1' });
+      }
+      await batch.commit();
+    });
+    const db = as(P.ceo1);
+    await assertSucceeds(updateDoc(doc(db, 'companies', 'c1'), { closing: true }));
+    const batch = writeBatch(db);
+    for (let i = 0; i < 200; i++) {
+      batch.delete(at(db, 'attendance', `t1_2025-01-${i}`));
+    }
+    await assertSucceeds(batch.commit());
+  });
+});

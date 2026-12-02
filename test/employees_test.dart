@@ -339,6 +339,71 @@ void main() {
     expect(find.text('0 employees · 1 inactive'), findsOneWidget);
   });
 
+  testWidgets('the director deletes an employee and restores them', (
+    tester,
+  ) async {
+    seedTeams();
+    repo.employees
+      ..add(const Employee(empId: 'A1', name: 'Bilal'))
+      ..add(const Employee(empId: 'A2', name: 'Chand'));
+    onList('team-2', thisMonth, ['A1', 'A2']);
+    // Next month's list was already planned with them on it.
+    onList('team-2', thisMonth.next, ['A1', 'A2']);
+    await openEmployees(tester, asDirector: true);
+
+    await tester.tap(find.text('Bilal'));
+    await tester.pumpAndSettle();
+    await tapButton(tester, 'Delete Bilal');
+    expect(find.text('Delete Bilal?'), findsOneWidget);
+    await tapButton(tester, 'Delete');
+
+    // Kept, marked deleted, and off this month's and next month's lists.
+    final bilal = repo.employees.firstWhere((e) => e.empId == 'A1');
+    expect(bilal.deleted, isTrue);
+    expect(bilal.active, isFalse);
+    expect(repo.savedList('team-2', thisMonth), ['A2']);
+    expect(repo.savedList('team-2', thisMonth.next), ['A2']);
+    expect(find.text('Bilal'), findsNothing);
+
+    // The director finds them under Deleted, in red, and restores them.
+    await tapButton(tester, 'Deleted (1)');
+    final name = tester.widget<Text>(find.text('Bilal (deleted)'));
+    expect(name.style?.color, isNotNull);
+    await tester.tap(find.text('Bilal (deleted)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Bilal'), findsNothing);
+    await tapButton(tester, 'Restore to Accounts');
+
+    final back = repo.employees.firstWhere((e) => e.empId == 'A1');
+    expect(back.deleted, isFalse);
+    expect(back.active, isTrue);
+    expect(repo.savedList('team-2', thisMonth), ['A2', 'A1']);
+    expect(find.text('Bilal'), findsOneWidget);
+  });
+
+  testWidgets("a supervisor can't delete employees", (tester) async {
+    seedTeams();
+    repo.employees.add(const Employee(empId: 'A1', name: 'Bilal'));
+    onList('team-2', thisMonth, ['A1']);
+    await openEmployees(tester);
+
+    await tester.tap(find.text('Bilal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Bilal'), findsNothing);
+  });
+
+  test("deleting someone leaves a copied month's list a copy", () {
+    final rosters = [
+      Roster(teamId: 't1', month: thisMonth.previous, empIds: ['A1', 'A2']),
+      Roster(teamId: 't2', month: thisMonth, empIds: ['A2']),
+    ];
+    final saved = rostersWithout(rosters, ['t1', 't2'], 'A1', thisMonth);
+    // This month's list for t1 is saved without them; next month copies it.
+    expect(saved.single.teamId, 't1');
+    expect(saved.single.month, thisMonth);
+    expect(saved.single.empIds, ['A2']);
+  });
+
   group('daily rates', () {
     const rateField = 'Daily rate (₹) (optional)';
 

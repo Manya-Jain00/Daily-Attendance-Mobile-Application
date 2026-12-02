@@ -109,10 +109,57 @@ class FakeEmployeeRepository implements EmployeeRepository {
       name: name.trim(),
       designation: designation.trim(),
       active: active,
+      deleted: employees[i].deleted,
       photo: employees[i].photo,
     );
     _changed();
   }
+
+  Employee _withDeleted(Employee e, bool deleted) => Employee(
+    empId: e.empId,
+    name: e.name,
+    designation: e.designation,
+    active: !deleted,
+    deleted: deleted,
+    photo: e.photo,
+  );
+
+  @override
+  Future<void> deleteEmployee(String empId) async {
+    final i = employees.indexWhere((e) => e.empId == empId);
+    employees[i] = _withDeleted(employees[i], true);
+    final month = Month.now();
+    for (final r in rostersWithout(
+      rosters,
+      teams.map((t) => t.id),
+      empId,
+      month,
+    )) {
+      _save(r.teamId, r.month, r.empIds);
+    }
+    _changed();
+  }
+
+  @override
+  Future<void> restoreEmployee(
+    String empId, {
+    String? teamId,
+    Month? month,
+    List<String> listEmpIds = const [],
+  }) async {
+    final i = employees.indexWhere((e) => e.empId == empId);
+    employees[i] = _withDeleted(employees[i], false);
+    if (teamId != null && month != null) {
+      _save(teamId, month, [...listEmpIds, empId]);
+    }
+    _changed();
+  }
+
+  /// Numbers of people deleted from the company.
+  final deletedPhones = <String>{};
+
+  @override
+  Stream<Set<String>> watchDeletedPhones() => _watch(() => {...deletedPhones});
 
   @override
   Future<void> setEmployeePhoto(String empId, Uint8List? photo) async {

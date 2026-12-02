@@ -103,3 +103,21 @@ class AppUser {
     );
   }
 }
+
+/// Someone who logged in and was deleted from the company, as kept in
+/// `companies/{companyId}/deletedPeople/{phone}`. Their profile is gone, so
+/// the number is free for another company, but their past entries still
+/// show who they were, in red. Adding the number back to the same company
+/// removes this.
+class DeletedPerson {
+  const DeletedPerson({required this.phone, required this.name});
+
+  /// E.164, also the document id.
+  final String phone;
+  final String name;
+
+  static DeletedPerson? fromMap(String phone, Map<String, dynamic> data) {
+    final name = data['name'];
+    return name is String ? DeletedPerson(phone: phone, name: name) : null;
+  }
+}

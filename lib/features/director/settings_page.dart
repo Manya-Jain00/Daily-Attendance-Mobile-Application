@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/company_repository.dart';
+import '../../core/data/employee_repository.dart';
 import '../../core/location/location_service.dart';
 import '../../core/models/company.dart';
 import '../../core/models/geo.dart';
@@ -11,20 +12,26 @@ import '../../shared/widgets/load_state.dart';
 import '../../shared/widgets/enter_location_dialog.dart';
 import '../../shared/widgets/location_prompt.dart';
 import '../auth/form_validators.dart';
+import 'delete_company_page.dart';
 import 'personnel_page.dart';
 import '../../shared/widgets/role_names_scope.dart';
 
 /// Director: the company name and office rules (office hours, late time,
 /// supervisor edit window), office location, personnel (designations) and
-/// the names used in the app.
+/// the names used in the app. At the bottom, deleting the whole company.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
     required this.repository,
     required this.location,
+    this.attendance,
   });
 
   final CompanyRepository repository;
+
+  /// For the Excel file of all the attendance kept before the company is
+  /// deleted. Without it, deleting the company isn't offered.
+  final EmployeeRepository? attendance;
 
   /// To set the office location to where the director is.
   final LocationService location;
@@ -440,6 +447,38 @@ class _SettingsPageState extends State<SettingsPage> {
           if (_dirty && !_busy) ...[
             const SizedBox(height: 8),
             TextButton(onPressed: _discard, child: const Text('Undo changes')),
+          ],
+          if (widget.attendance case final attendance?) ...[
+            const _SectionTitle('Delete company'),
+            Card(
+              margin: EdgeInsets.zero,
+              child: ListTile(
+                leading: Icon(
+                  Icons.delete_forever_outlined,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+                title: Text(
+                  'Delete ${_saved!.name}',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+                subtitle: const Text(
+                  'Everything in the company, and everyone in it. First you '
+                  'download all the attendance as Excel.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _busy
+                    ? null
+                    : () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => DeleteCompanyPage(
+                            repository: widget.repository,
+                            attendance: attendance,
+                            companyName: _saved!.name,
+                          ),
+                        ),
+                      ),
+              ),
+            ),
           ],
         ],
       ),

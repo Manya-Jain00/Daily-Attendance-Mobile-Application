@@ -15,6 +15,7 @@ class Employee {
     required this.name,
     this.designation = '',
     this.active = true,
+    this.deleted = false,
     this.photo,
   });
 
@@ -29,9 +30,17 @@ class Employee {
   /// still has a name, but they're left off new attendance sheets.
   final bool active;
 
+  /// Deleted by the director: off the staff list for good (and inactive),
+  /// but kept so their past attendance still has a name, shown in red. The
+  /// director can restore them.
+  final bool deleted;
+
   /// Small JPEG of their face, so a supervisor who can't read names knows
   /// who is who. Null until the director adds one.
   final Uint8List? photo;
+
+  /// "Ravi (deleted)" for someone deleted, otherwise just the name.
+  String get shownName => deleted ? '$name (deleted)' : name;
 
   static const maxEmpIdLength = 20;
 
@@ -54,7 +63,8 @@ class Employee {
       empId: id,
       name: name,
       designation: designation is String ? designation : '',
-      active: data['active'] != false,
+      active: data['active'] != false && data['deleted'] != true,
+      deleted: data['deleted'] == true,
       photo: data['photo'] is Uint8List ? data['photo'] as Uint8List : null,
     );
   }
@@ -65,6 +75,7 @@ class Employee {
     name: name,
     designation: designation,
     active: active,
+    deleted: deleted,
     photo: photo,
   );
 

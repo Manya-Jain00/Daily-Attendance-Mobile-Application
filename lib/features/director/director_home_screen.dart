@@ -98,6 +98,7 @@ class _DirectorHomeScreenState extends State<DirectorHomeScreen> {
           page: SettingsPage(
             repository: repository,
             location: attendance.location,
+            attendance: attendance,
           ),
         ),
       ],

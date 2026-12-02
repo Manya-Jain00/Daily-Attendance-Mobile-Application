@@ -15,6 +15,10 @@ import '../auth/form_validators.dart';
 /// People tab: add someone under a designation (name, mobile number, and
 /// teams for Supervisor access), or edit them (name, designation, teams,
 /// active). The number is their login, so it can't be changed here.
+///
+/// Someone can also be deleted ([canDelete]): their profile goes, so the
+/// number is free again, but their past entries are kept and show their
+/// name in red. Adding the number back makes them theirs again.
 class PersonFormPage extends StatefulWidget {
   const PersonFormPage({
     super.key,
@@ -24,6 +28,9 @@ class PersonFormPage extends StatefulWidget {
     required this.people,
     required this.designation,
     this.person,
+    this.canDelete = false,
+    this.initialName,
+    this.initialPhone,
   });
 
   final CompanyRepository repository;
@@ -42,14 +49,35 @@ class PersonFormPage extends StatefulWidget {
   /// The person being edited, or null when adding one.
   final AppUser? person;
 
+  /// Offer to delete [person] (not for yourself).
+  final bool canDelete;
+
+  /// When adding someone deleted earlier: their name and number (E.164).
+  final String? initialName;
+  final String? initialPhone;
+
   @override
   State<PersonFormPage> createState() => _PersonFormPageState();
 }
 
 class _PersonFormPageState extends State<PersonFormPage> {
   final _formKey = GlobalKey<FormState>();
-  late final _nameController = TextEditingController(text: widget.person?.name);
-  final _phoneController = TextEditingController();
+  late final _nameController = TextEditingController(
+    text: widget.person?.name ?? widget.initialName,
+  );
+  late final _phoneController = TextEditingController(
+    text: _localNumber(widget.initialPhone),
+  );
+
+  /// "+919876543210" as typed after the country code: "98765 43210".
+  static String? _localNumber(String? phone) {
+    if (phone == null) return null;
+    final formatted = PhoneNumber.format(phone);
+    const code = PhoneNumber.defaultCountryCode;
+    return formatted.startsWith(code)
+        ? formatted.substring(code.length).trim()
+        : formatted;
+  }
 
   late Designation _designation = widget.designation;
 
@@ -145,6 +173,54 @@ class _PersonFormPageState extends State<PersonFormPage> {
         }
       }
       if (mounted) Navigator.pop(context);
+    } on DataFailure catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _delete() async {
+    final person = widget.person!;
+    final theme = Theme.of(context);
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete ${person.name}?'),
+        content: Text(
+          'They are logged out and ${PhoneNumber.format(person.phone)} is '
+          'free again, so it can be added to this or another company. The '
+          'attendance they marked is kept, with their name in red. To bring '
+          'them back, add the number again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(64, 40),
+              backgroundColor: theme.colorScheme.error,
+              foregroundColor: theme.colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.repository.deletePerson(person);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('${person.name} deleted')));
+      Navigator.pop(context);
     } on DataFailure catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -367,6 +443,18 @@ class _PersonFormPageState extends State<PersonFormPage> {
                     )
                   : Text(_adding ? 'Add ${_designation.name}' : 'Save changes'),
             ),
+            if (person != null && widget.canDelete) ...[
+              const SizedBox(height: 24),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _delete,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: theme.colorScheme.error,
+                  side: BorderSide(color: theme.colorScheme.error),
+                ),
+                icon: const Icon(Icons.delete_outline),
+                label: Text('Delete ${person.name}'),
+              ),
+            ],
           ],
         ),
       ),

@@ -78,6 +78,21 @@ class FirestoreCompanyRepository implements CompanyRepository {
     ),
   );
 
+  CollectionReference<Map<String, dynamic>> get _deletedPeople =>
+      _company.collection('deletedPeople');
+
+  @override
+  Stream<List<DeletedPerson>> watchDeletedPeople() => friendlyErrors(
+    _deletedPeople.snapshots().map(
+      (q) =>
+          q.docs
+              .map((d) => DeletedPerson.fromMap(d.id, d.data()))
+              .nonNulls
+              .toList()
+            ..sort((a, b) => compareByName(a.name, b.name)),
+    ),
+  );
+
   @override
   Future<void> addDesignation({
     required String name,
@@ -277,15 +292,19 @@ class FirestoreCompanyRepository implements CompanyRepository {
     List<String> teamIds = const [],
   }) async {
     try {
-      await _users.doc(phone).set({
-        'companyId': director.companyId,
-        'name': name.trim(),
-        'phone': phone,
-        'teamIds': const <String>[],
-        ..._accessFields(designation, teamIds: teamIds),
-        'active': true,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      await (_db.batch()
+            ..set(_users.doc(phone), {
+              'companyId': director.companyId,
+              'name': name.trim(),
+              'phone': phone,
+              'teamIds': const <String>[],
+              ..._accessFields(designation, teamIds: teamIds),
+              'active': true,
+              'createdAt': FieldValue.serverTimestamp(),
+            })
+            // Someone deleted earlier is back: their old entries are theirs.
+            ..delete(_deletedPeople.doc(phone)))
+          .commit();
     } on FirebaseException catch (e) {
       if (e.code == 'permission-denied') {
         throw const DataFailure(
@@ -311,6 +330,66 @@ class FirestoreCompanyRepository implements CompanyRepository {
       'active': active,
     }),
   );
+
+  @override
+  Future<void> deletePerson(AppUser person) => guardFirestore(
+    () =>
+        (_db.batch()
+              ..set(_deletedPeople.doc(person.phone), {
+                'name': person.name.trim().isEmpty ? person.phone : person.name,
+                'phone': person.phone,
+                'deletedAt': FieldValue.serverTimestamp(),
+              })
+              ..delete(_users.doc(person.phone)))
+            .commit(),
+  );
+
+  /// Everything kept under a company, deleted before the company itself.
+  static const _collections = [
+    'attendance',
+    'rosters',
+    'rates',
+    'employees',
+    'teams',
+    'designations',
+    'deletedPeople',
+  ];
+
+  @override
+  Future<void> deleteCompany() => guardFirestore(() async {
+    // From here on the rules let director access delete what is otherwise
+    // never deleted (attendance, lists, employees).
+    await _company.update({'closing': true});
+    for (final name in _collections) {
+      await _deleteAll(_company.collection(name));
+    }
+    final me = director.phone;
+    await _deleteAll(_companyUsers, skip: me);
+    await _company.delete();
+    // Last, as the company is gone: the rules let anyone delete their own
+    // profile then. The login screen then offers to set up a company.
+    await _users.doc(me).delete();
+  });
+
+  /// Deletes every document [query] finds (but [skip]), in batches.
+  Future<void> _deleteAll(
+    Query<Map<String, dynamic>> query, {
+    String? skip,
+  }) async {
+    while (true) {
+      final page = await query.limit(200).get();
+      final docs = [
+        for (final d in page.docs)
+          if (d.id != skip) d,
+      ];
+      if (docs.isEmpty) return;
+      final batch = _db.batch();
+      for (final d in docs) {
+        batch.delete(d.reference);
+      }
+      await batch.commit();
+    }
+  }
 
   @override
   Future<void> setPersonPhoto(String phone, Uint8List? photo) => guardFirestore(

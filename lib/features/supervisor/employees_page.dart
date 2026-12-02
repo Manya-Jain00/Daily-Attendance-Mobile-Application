@@ -114,6 +114,46 @@ class _EmployeesPageState extends State<EmployeesPage> {
     );
   }
 
+  /// The director's list of everyone deleted, to restore one.
+  Widget _deletedSection(_View view) {
+    final theme = Theme.of(context);
+    final deleted = [
+      for (final e in view.employees)
+        if (e.deleted && !view.list.contains(e.empId)) e,
+    ];
+    return Card(
+      child: ExpansionTile(
+        shape: const Border(),
+        leading: Icon(Icons.delete_outline, color: theme.colorScheme.error),
+        title: Text('Deleted (${deleted.length})'),
+        subtitle: const Text('Tap someone to restore them'),
+        children: [
+          for (final e in deleted)
+            ListTile(
+              onTap: () => _edit(view, e),
+              leading: PersonAvatar(
+                name: e.name,
+                photo: e.photo,
+                dimmed: true,
+                enlargeOnTap: false,
+              ),
+              title: Text(
+                e.shownName,
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+              subtitle: Text(
+                [
+                  e.empId,
+                  if (e.designation.isNotEmpty) e.designation,
+                ].join(' · '),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+            ),
+        ],
+      ),
+    );
+  }
+
   void _edit(_View view, Employee employee) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -229,6 +269,8 @@ class _EmployeesPageState extends State<EmployeesPage> {
         ),
     ];
 
+    final showDeleted =
+        _isDirector && _editable && view.employees.any((e) => e.deleted);
     final people = view.people;
     if (people.isEmpty) {
       return Column(
@@ -254,6 +296,13 @@ class _EmployeesPageState extends State<EmployeesPage> {
                   : 'Nobody worked in ${list.team.name} in ${_month.label}.',
             ),
           ),
+          if (showDeleted)
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                child: _deletedSection(view),
+              ),
+            ),
         ],
       );
     }
@@ -265,7 +314,8 @@ class _EmployeesPageState extends State<EmployeesPage> {
       ...people.where((e) => !e.active),
     ];
     final activeCount = people.where((e) => e.active).length;
-    final inactiveCount = people.length - activeCount;
+    final deletedCount = people.where((e) => e.deleted).length;
+    final inactiveCount = people.length - activeCount - deletedCount;
     final header = <Widget>[
       ...notes,
       Text(
@@ -274,16 +324,18 @@ class _EmployeesPageState extends State<EmployeesPage> {
               ? '1 ${namesOf(context).employee.word}'
               : '$activeCount ${namesOf(context).employee.words}',
           if (inactiveCount > 0) '$inactiveCount inactive',
+          if (deletedCount > 0) '$deletedCount deleted',
         ].join(' · '),
         style: theme.textTheme.bodyMedium?.copyWith(color: muted),
       ),
     ];
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-      itemCount: header.length + sorted.length,
+      itemCount: header.length + sorted.length + (showDeleted ? 1 : 0),
       separatorBuilder: (_, i) => SizedBox(height: i < header.length ? 4 : 8),
       itemBuilder: (context, i) {
         if (i < header.length) return header[i];
+        if (i == header.length + sorted.length) return _deletedSection(view);
         final employee = sorted[i - header.length];
         final otherTeams = [
           for (final name in view.teamsOf[employee.empId] ?? const <String>[])
@@ -299,8 +351,12 @@ class _EmployeesPageState extends State<EmployeesPage> {
               enlargeOnTap: false,
             ),
             title: Text(
-              employee.name,
-              style: employee.active ? null : TextStyle(color: muted),
+              employee.shownName,
+              style: employee.deleted
+                  ? TextStyle(color: theme.colorScheme.error)
+                  : employee.active
+                  ? null
+                  : TextStyle(color: muted),
             ),
             subtitle: Text(
               [
@@ -313,8 +369,11 @@ class _EmployeesPageState extends State<EmployeesPage> {
             ),
             trailing: employee.active
                 ? const Icon(Icons.chevron_right)
-                : const Chip(
-                    label: Text('Inactive'),
+                : Chip(
+                    label: Text(employee.deleted ? 'Deleted' : 'Inactive'),
+                    labelStyle: employee.deleted
+                        ? TextStyle(color: theme.colorScheme.error)
+                        : null,
                     visualDensity: VisualDensity.compact,
                   ),
           ),

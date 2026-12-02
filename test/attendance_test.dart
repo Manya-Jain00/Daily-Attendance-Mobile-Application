@@ -221,6 +221,41 @@ void main() {
       expect(find.widgetWithText(FilledButton, 'Save'), findsNothing);
     });
 
+    testWidgets('people deleted since show in red', (tester) async {
+      // Bala was deleted after being marked; Kiran, who marked the sheet,
+      // was deleted from the company.
+      repo.employees[1] = const Employee(
+        empId: 'E2',
+        name: 'Bala',
+        active: false,
+        deleted: true,
+      );
+      repo.deletedPhones.add('+919800000099');
+      final entry =
+          AttendanceEntry.mark(
+            AttendanceStatus.present,
+            inTime: '09:30',
+            settings: CompanySettings.defaults,
+          ).withStamp(
+            EntryStamp(
+              byPhone: '+919800000099',
+              byName: 'Kiran',
+              at: DateTime(2026, 11, 27, 9, 42),
+            ),
+          );
+      repo.sheets.add(
+        AttendanceSheet(teamId: 'team-1', date: today, entries: {'E2': entry}),
+      );
+      await start(tester);
+
+      final bala = tester.widget<Text>(find.text('Bala (deleted)'));
+      expect(bala.style?.color, isNotNull);
+      final kiran = tester.widget<Text>(find.text('Kiran (deleted)'));
+      // The same red as Bala's name.
+      expect(kiran.style?.color, bala.style?.color);
+      expect(find.textContaining('9:42 AM by'), findsOneWidget);
+    });
+
     testWidgets('marks everyone present in one tap', (tester) async {
       await start(tester);
       await tap(tester, find.text('Mark everyone present'));

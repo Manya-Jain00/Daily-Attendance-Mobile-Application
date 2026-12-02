@@ -29,6 +29,9 @@ abstract class CompanyRepository {
   /// Settings → Personnel, sorted by name.
   Stream<List<Designation>> watchDesignations();
 
+  /// People who logged in and were deleted ([deletePerson]), sorted by name.
+  Stream<List<DeletedPerson>> watchDeletedPeople();
+
   Future<void> addTeam(String name);
 
   Future<void> renameTeam(String teamId, String name);
@@ -58,7 +61,9 @@ abstract class CompanyRepository {
   /// Adds someone under [designation] by their mobile number ([phone],
   /// E.164). They can log in with it straight away, using a code sent by SMS.
   /// [teamIds] only count for Supervisor access. Refused if the number is
-  /// already in the app, in this company or another.
+  /// already in the app, in this company or another. Someone deleted from
+  /// this company is taken off [watchDeletedPeople] again, so their past
+  /// entries are theirs again.
   Future<void> addPerson({
     required String name,
     required String phone,
@@ -76,6 +81,19 @@ abstract class CompanyRepository {
     List<String> teamIds = const [],
     required bool active,
   });
+
+  /// Deletes [person]'s profile, so they're logged out and the number can
+  /// be added again, here or in another company. Their past entries are
+  /// kept: their name and number go on [watchDeletedPeople]. Not for the
+  /// director who set up the company, or yourself.
+  Future<void> deletePerson(AppUser person);
+
+  /// Deletes the company and everything in it: people (their numbers are
+  /// free again), employees, teams, designations, rates, lists and
+  /// attendance. The signed-in director's own profile goes last, after
+  /// which they're back at company set-up. Safe to run again if it stops
+  /// half way.
+  Future<void> deleteCompany();
 
   /// Once per company: people added before designations get "Supervisor" or
   /// "Accountant" (named as in Settings), with the access and pay they

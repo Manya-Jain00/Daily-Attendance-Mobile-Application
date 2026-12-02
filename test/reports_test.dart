@@ -313,6 +313,37 @@ void main() {
       expect(sheet, contains('<f>SUM(D$summary:D$last)</f>'));
     });
 
+    test('someone deleted is named in red', () {
+      repo.employees[0] = const Employee(
+        empId: 'E10',
+        name: 'Suraj',
+        designation: 'Labour',
+        active: false,
+        deleted: true,
+      );
+      final out = unzip(attendanceWorkbook(report(), {}));
+      final sheet = out['xl/worksheets/sheet1.xml']!;
+      final red = XlsxStyle.boldRed.index;
+      final bold = XlsxStyle.bold.index;
+      expect(
+        sheet,
+        contains(
+          't="inlineStr" s="$red"><is>${text('Labour Suraj (deleted)')}',
+        ),
+      );
+      expect(sheet, contains('t="inlineStr" s="$bold"><is>${text('Chitra')}'));
+      expect(out['xl/styles.xml'], contains('<color rgb="FFC00000"/>'));
+    });
+
+    test('the archive has a sheet for each month', () {
+      final first = report();
+      final second = report(ReportPeriod.month(month.next));
+      final out = unzip(attendanceArchive([first, second], {}));
+      expect(out.keys, contains('xl/worksheets/sheet2.xml'));
+      expect(out['xl/workbook.xml'], contains('name="${month.label}"'));
+      expect(out['xl/workbook.xml'], contains('name="${month.next.label}"'));
+    });
+
     test('rates set in the app come filled in, still as formulas', () {
       repo.rates['E10'] = 550;
       final withRates = unzip(

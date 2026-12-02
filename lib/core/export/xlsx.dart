@@ -38,6 +38,9 @@ enum XlsxStyle {
 
   /// Text centred, e.g. "Absent" across In, Out and Time.
   textCenter,
+
+  /// Bold red: the name of someone deleted.
+  boldRed,
 }
 
 /// One cell: text (a [String]) or a number. With a [formula] (e.g.
@@ -374,7 +377,8 @@ String _workbookRels(List<XlsxSheet> sheets) {
   return out.toString();
 }
 
-/// Builds one `<xf>` (cell format); fonts 0 normal, 1 bold, 2 bold 16;
+/// Builds one `<xf>` (cell format); fonts 0 normal, 1 bold, 2 bold 16,
+/// 3 bold red;
 /// fills 2 grey, 3 yellow; border 1 thin.
 String _xf({
   int numFmt = 0,
@@ -413,6 +417,7 @@ final _cellFormats = [
   _xf(numFmt: 1, font: 1, fill: 3), // totalCount
   _xf(fill: 3), // totalBlank
   _xf(align: 'center'), // textCenter
+  _xf(font: 3), // boldRed
 ];
 
 final _styles =
@@ -421,10 +426,12 @@ final _styles =
     '<numFmt numFmtId="164" formatCode="0.00##"/>'
     '<numFmt numFmtId="165" formatCode="#,##0.00"/>'
     '</numFmts>'
-    '<fonts count="3">'
+    '<fonts count="4">'
     '<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
     '<font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
     '<font><b/><sz val="16"/><name val="Calibri"/><family val="2"/></font>'
+    '<font><b/><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/>'
+    '<family val="2"/></font>'
     '</fonts>'
     '<fills count="4">'
     '<fill><patternFill patternType="none"/></fill>'

@@ -179,12 +179,19 @@ class _EmployeeHistoryPageState extends State<EmployeeHistoryPage> {
                           photo: e.photo,
                           enlargeOnTap: false,
                         ),
-                        title: Text(e.name),
+                        title: Text(
+                          e.shownName,
+                          style: e.deleted
+                              ? TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                )
+                              : null,
+                        ),
                         subtitle: Text(
                           [
                             e.empId,
                             if (e.designation.isNotEmpty) e.designation,
-                            if (!e.active) 'No longer active',
+                            if (!e.active && !e.deleted) 'No longer active',
                           ].join(' · '),
                         ),
                         trailing: const Icon(Icons.chevron_right),
@@ -213,12 +220,17 @@ class _EmployeeHistoryPageState extends State<EmployeeHistoryPage> {
       Card(
         child: ListTile(
           leading: PersonAvatar(name: employee.name, photo: employee.photo),
-          title: Text(employee.name),
+          title: Text(
+            employee.shownName,
+            style: employee.deleted
+                ? TextStyle(color: theme.colorScheme.error)
+                : null,
+          ),
           subtitle: Text(
             [
               employee.empId,
               if (employee.designation.isNotEmpty) employee.designation,
-              if (!employee.active) 'No longer active',
+              if (!employee.active && !employee.deleted) 'No longer active',
             ].join(' · '),
           ),
           trailing: TextButton(

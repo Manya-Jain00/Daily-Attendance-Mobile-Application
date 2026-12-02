@@ -37,6 +37,12 @@ class FakeCompanyRepository implements CompanyRepository {
     accountantDesignation,
   ];
 
+  /// People deleted from the company.
+  final deleted = <DeletedPerson>[];
+
+  /// Set once [deleteCompany] ran.
+  bool companyDeleted = false;
+
   /// How many times [setUpDesignations] ran.
   int setUps = 0;
 
@@ -71,6 +77,29 @@ class FakeCompanyRepository implements CompanyRepository {
 
   @override
   Stream<List<AppUser>> watchPeople() => _watch(() => _sorted(people));
+
+  @override
+  Stream<List<DeletedPerson>> watchDeletedPeople() =>
+      _watch(() => [...deleted]..sort((a, b) => a.name.compareTo(b.name)));
+
+  @override
+  Future<void> deletePerson(AppUser person) async {
+    people.removeWhere((p) => p.phone == person.phone);
+    deleted
+      ..removeWhere((d) => d.phone == person.phone)
+      ..add(DeletedPerson(phone: person.phone, name: person.name));
+    _changed();
+  }
+
+  @override
+  Future<void> deleteCompany() async {
+    companyDeleted = true;
+    people.clear();
+    teams.clear();
+    designations.clear();
+    deleted.clear();
+    _changed();
+  }
 
   @override
   Stream<List<Designation>> watchDesignations() =>
@@ -167,6 +196,7 @@ class FakeCompanyRepository implements CompanyRepository {
     if (people.any((m) => m.phone == phone) || phone == company.ownerPhone) {
       throw const DataFailure('This number is already used in the app.');
     }
+    deleted.removeWhere((d) => d.phone == phone);
     people.add(
       AppUser(
         phone: phone,

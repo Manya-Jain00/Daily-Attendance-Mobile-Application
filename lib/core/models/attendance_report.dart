@@ -185,7 +185,8 @@ class AttendanceReport {
     final rows = [
       for (final MapEntry(key: empId, value: teams) in teamsOf.entries)
         ReportRow(
-          // Employees are never deleted, but a bad record shouldn't drop a day.
+          // Deleted employees keep their record, but a bad one shouldn't
+          // drop a day.
           employee: byId[empId] ?? Employee(empId: empId, name: '(Unknown)'),
           teamIds: teams.toList(),
           days: historyOf(empId, inPeriod),

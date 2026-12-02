@@ -153,6 +153,58 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
   );
 
   @override
+  Future<void> deleteEmployee(String empId) => guardFirestore(() async {
+    final month = Month.now();
+    // Lists reach back 12 months (see watchRosters); teams that no longer
+    // exist are skipped (the rules refuse lists for them).
+    final saved = await _rosters
+        .where('month', isGreaterThanOrEqualTo: month.minus(12).key)
+        .get();
+    final teams = await _company.collection('teams').get();
+    final rosters = saved.docs.map((d) => Roster.fromMap(d.data())).nonNulls;
+    final batch = _db.batch()
+      ..update(_employees.doc(empId), {'active': false, 'deleted': true});
+    for (final r in rostersWithout(
+      rosters,
+      teams.docs.map((d) => d.id),
+      empId,
+      month,
+    )) {
+      batch.set(
+        _rosters.doc(Roster.docId(r.teamId, r.month)),
+        _rosterData(r.teamId, r.month, r.empIds),
+      );
+    }
+    await batch.commit();
+  });
+
+  @override
+  Future<void> restoreEmployee(
+    String empId, {
+    String? teamId,
+    Month? month,
+    List<String> listEmpIds = const [],
+  }) => guardFirestore(() {
+    final batch = _db.batch()
+      ..update(_employees.doc(empId), {'active': true, 'deleted': false});
+    if (teamId != null && month != null) {
+      batch.set(
+        _rosters.doc(Roster.docId(teamId, month)),
+        _rosterData(teamId, month, [...listEmpIds, empId]),
+      );
+    }
+    return batch.commit();
+  });
+
+  @override
+  Stream<Set<String>> watchDeletedPhones() => friendlyErrors(
+    _company
+        .collection('deletedPeople')
+        .snapshots()
+        .map((q) => {for (final d in q.docs) d.id}),
+  );
+
+  @override
   Future<void> setEmployeePhoto(String empId, Uint8List? photo) =>
       guardFirestore(
         () => _employees.doc(empId).update({'photo': photoValue(photo)}),

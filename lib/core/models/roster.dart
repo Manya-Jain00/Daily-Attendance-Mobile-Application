@@ -68,3 +68,26 @@ class EffectiveRoster {
     );
   }
 }
+
+/// The lists to save so [empId] is off [teamIds]' lists from [month] on:
+/// this month's list (saved for [month] even when it was a copy) and next
+/// month's, when one was already saved. Lists without them are left alone.
+List<Roster> rostersWithout(
+  Iterable<Roster> rosters,
+  Iterable<String> teamIds,
+  String empId,
+  Month month,
+) => [
+  for (final teamId in teamIds)
+    for (final m in [month, month.next])
+      if (EffectiveRoster.of(rosters, teamId, m) case final list
+          when list.empIds.contains(empId) && (m == month || !list.isCopy))
+        Roster(
+          teamId: teamId,
+          month: m,
+          empIds: [
+            for (final id in list.empIds)
+              if (id != empId) id,
+          ],
+        ),
+];

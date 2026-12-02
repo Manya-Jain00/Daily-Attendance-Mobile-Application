@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/company_repository.dart';
@@ -71,10 +73,25 @@ class _AttendancePageState extends State<AttendancePage> {
   List<SheetRow> _rows = const [];
   CompanySettings _rules = CompanySettings.defaults;
 
+  /// Numbers of people deleted from the company: entries they marked show
+  /// their name in red. Left empty if it can't be read.
+  Set<String> _deletedPhones = const {};
+  StreamSubscription<Set<String>>? _deletedSub;
+
   @override
   void initState() {
     super.initState();
     _watchDate();
+    _deletedSub = _repo.watchDeletedPhones().listen(
+      (phones) => setState(() => _deletedPhones = phones),
+      onError: (Object _) {},
+    );
+  }
+
+  @override
+  void dispose() {
+    _deletedSub?.cancel();
+    super.dispose();
   }
 
   void _watchDate() {
@@ -536,6 +553,7 @@ class _AttendancePageState extends State<AttendancePage> {
             settings: settings,
             site: team.siteOr(settings),
             siteIsOwn: team.location != null,
+            deletedPhones: _deletedPhones,
             lentToName: row.lentTo == null
                 ? null
                 : teamNames[row.lentTo] ?? 'another team',
@@ -738,6 +756,7 @@ class _RowCard extends StatelessWidget {
     required this.settings,
     required this.site,
     required this.siteIsOwn,
+    this.deletedPhones = const {},
     required this.lentToName,
     required this.onStatus,
     required this.onInTime,
@@ -758,6 +777,9 @@ class _RowCard extends StatelessWidget {
 
   /// [site] is the team's own site, not the main office.
   final bool siteIsOwn;
+
+  /// People deleted from the company, shown in red as who marked an entry.
+  final Set<String> deletedPhones;
   final String? lentToName;
   final ValueChanged<AttendanceStatus> onStatus;
   final VoidCallback onInTime;
@@ -778,8 +800,10 @@ class _RowCard extends StatelessWidget {
           employee.designation,
       ].join(' · '),
       if (row.guest) 'From another team today',
-      if (employee != null && !employee.active) 'No longer active',
+      if (employee != null && !employee.active && !employee.deleted)
+        'No longer active',
     ];
+    final deleted = employee?.deleted ?? false;
 
     return Card(
       child: Padding(
@@ -819,7 +843,14 @@ class _RowCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(row.name, style: theme.textTheme.titleMedium),
+                      Text(
+                        deleted ? employee!.shownName : row.name,
+                        style: deleted
+                            ? theme.textTheme.titleMedium?.copyWith(
+                                color: theme.colorScheme.error,
+                              )
+                            : theme.textTheme.titleMedium,
+                      ),
                       Text(
                         details.join('\n'),
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -910,6 +941,7 @@ class _RowCard extends StatelessWidget {
                 settings: settings,
                 site: site,
                 siteIsOwn: siteIsOwn,
+                byDeleted: deletedPhones.contains(stamp.byPhone),
               ),
           ],
         ),
@@ -928,9 +960,13 @@ class _StampLine extends StatelessWidget {
     required this.settings,
     required this.site,
     required this.siteIsOwn,
+    this.byDeleted = false,
   });
 
   final EntryStamp stamp;
+
+  /// Marked by someone since deleted from the company: their name in red.
+  final bool byDeleted;
   final bool showWhere;
   final CompanySettings settings;
   final GeoPoint? site;
@@ -970,7 +1006,14 @@ class _StampLine extends StatelessWidget {
         spacing: 4,
         children: [
           Icon(Icons.history, size: 14, color: muted),
-          Text('Marked $when by $who', style: style),
+          if (byDeleted) ...[
+            Text('Marked $when by', style: style),
+            Text(
+              '$who (deleted)',
+              style: style?.copyWith(color: theme.colorScheme.error),
+            ),
+          ] else
+            Text('Marked $when by $who', style: style),
           if (showWhere && location == null)
             Text('· no location', style: style),
           if (where != null)

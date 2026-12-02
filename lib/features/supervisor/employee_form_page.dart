@@ -19,6 +19,9 @@ import '../../shared/widgets/role_names_scope.dart';
 ///
 /// A supervisor only views an employee's details here, and can take them off
 /// their team's list.
+///
+/// The director can also delete an employee (kept for their past attendance,
+/// shown in red) and restore someone deleted.
 class EmployeeFormPage extends StatefulWidget {
   const EmployeeFormPage({
     super.key,
@@ -72,8 +75,14 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
 
   bool get _adding => widget.employee == null;
 
-  /// Only the director adds employees or changes their details.
-  bool get _canEdit => widget.repository.isDirector;
+  /// Only the director adds employees, changes their details, deletes or
+  /// restores them.
+  bool get _isDirector => widget.repository.isDirector;
+
+  bool get _isDeleted => widget.employee?.deleted ?? false;
+
+  /// Someone deleted is restored first, then changed.
+  bool get _canEdit => _isDirector && !_isDeleted;
 
   @override
   void initState() {
@@ -238,6 +247,61 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
     }
   }
 
+  Future<void> _delete() async {
+    final employee = widget.employee!;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Delete ${employee.name}?'),
+        content: Text(
+          "They come off every team's list and won't appear on any "
+          'attendance sheet. Their past attendance and pay are kept, with '
+          'their name in red, and you can restore them later. '
+          'Emp ID ${employee.empId} stays theirs.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(64, 40),
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    await _run(
+      () => widget.repository.deleteEmployee(employee.empId),
+      '${employee.name} deleted',
+    );
+  }
+
+  /// Restores someone deleted, and puts them on the list on screen when it
+  /// can still be changed.
+  Future<void> _restore() async {
+    final employee = widget.employee!;
+    final list = widget.list;
+    final toList = list.editable && !list.contains(employee.empId);
+    await _run(
+      () => widget.repository.restoreEmployee(
+        employee.empId,
+        teamId: toList ? list.team.id : null,
+        month: toList ? list.month : null,
+        listEmpIds: list.empIds,
+      ),
+      toList
+          ? '${employee.name} restored to ${list.team.name}'
+          : '${employee.name} restored',
+    );
+  }
+
   Future<bool> _confirmDeactivate() async {
     final sure = await showDialog<bool>(
       context: context,
@@ -270,7 +334,10 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
     final employee = widget.employee;
     final list = widget.list;
     final canRemove =
-        employee != null && list.editable && list.contains(employee.empId);
+        employee != null &&
+        !_isDeleted &&
+        list.editable &&
+        list.contains(employee.empId);
     final canEdit = _canEdit;
     return Scaffold(
       appBar: BrandAppBar(
@@ -417,7 +484,16 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
                 ),
               ),
             ],
-            if (employee != null && !canEdit) ...[
+            if (_isDeleted) ...[
+              const SizedBox(height: 16),
+              Text(
+                'Deleted. Their past attendance and pay are kept, with their '
+                'name in red.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ] else if (employee != null && !canEdit) ...[
               const SizedBox(height: 16),
               Text(
                 [
@@ -452,6 +528,16 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
                             : 'Save changes',
                       ),
               ),
+            if (_isDeleted && _isDirector)
+              FilledButton.icon(
+                onPressed: _busy ? null : _restore,
+                icon: const Icon(Icons.restore),
+                label: Text(
+                  list.editable && !list.contains(employee!.empId)
+                      ? 'Restore to ${list.team.name}'
+                      : 'Restore',
+                ),
+              ),
             if (canRemove) ...[
               const SizedBox(height: 12),
               OutlinedButton.icon(
@@ -467,6 +553,18 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
+              ),
+            ],
+            if (employee != null && canEdit) ...[
+              const SizedBox(height: 24),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _delete,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: theme.colorScheme.error,
+                  side: BorderSide(color: theme.colorScheme.error),
+                ),
+                icon: const Icon(Icons.delete_outline),
+                label: Text('Delete ${employee.name}'),
               ),
             ],
           ],

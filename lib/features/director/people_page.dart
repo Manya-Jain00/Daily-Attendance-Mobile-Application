@@ -8,6 +8,8 @@ import '../../core/phone_number.dart';
 import '../../shared/widgets/load_state.dart';
 import '../../shared/widgets/person_avatar.dart';
 import '../../shared/widgets/role_names_scope.dart';
+import '../auth/auth_scope.dart';
+import '../auth/auth_service.dart';
 import 'personnel_page.dart';
 import 'person_form_page.dart';
 
@@ -15,6 +17,9 @@ import 'person_form_page.dart';
 /// (Settings → Personnel). People are added under a designation that
 /// already exists. Tap one to edit them; the director who set up the company
 /// is shown first and can't be changed here.
+///
+/// People who were deleted are listed last, in red: their past entries are
+/// kept. Tap one to add their number again.
 class PeoplePage extends StatefulWidget {
   const PeoplePage({super.key, required this.repository});
 
@@ -30,7 +35,23 @@ class _PeoplePageState extends State<PeoplePage> {
   late final _people = widget.repository.watchPeople();
   late final _designations = widget.repository.watchDesignations();
 
-  void _open(_Data data, Designation designation, {AppUser? person}) {
+  /// Shown under everyone else; if it can't be read, the tab still works.
+  late final _deleted = widget.repository.watchDeletedPeople().handleError(
+    (Object _) {},
+  );
+
+  /// The signed-in person, who can't delete themselves.
+  String? get _myPhone => switch (AuthScope.of(context).session) {
+    SignedIn(:final user) => user.phone,
+    _ => null,
+  };
+
+  void _open(
+    _Data data,
+    Designation designation, {
+    AppUser? person,
+    DeletedPerson? again,
+  }) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => PersonFormPage(
@@ -40,6 +61,9 @@ class _PeoplePageState extends State<PeoplePage> {
           people: data.people,
           designation: designation,
           person: person,
+          canDelete: person != null && person.phone != _myPhone,
+          initialName: again?.name,
+          initialPhone: again?.phone,
         ),
       ),
     );
@@ -51,8 +75,9 @@ class _PeoplePageState extends State<PeoplePage> {
     ),
   );
 
-  /// Asks which designation the new person has.
-  Future<void> _add(_Data data) async {
+  /// Asks which designation the new person has; [again] is someone deleted
+  /// earlier, added back.
+  Future<void> _add(_Data data, {DeletedPerson? again}) async {
     final picked = await showModalBottomSheet<Designation>(
       context: context,
       showDragHandle: true,
@@ -68,6 +93,8 @@ class _PeoplePageState extends State<PeoplePage> {
                 child: Text(
                   data.designations.isEmpty
                       ? 'No designations yet'
+                      : again != null
+                      ? 'Add ${again.name} again as'
                       : 'Add someone as',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
@@ -108,7 +135,7 @@ class _PeoplePageState extends State<PeoplePage> {
       ),
     );
     if (picked == null || !mounted) return;
-    _open(data, picked);
+    _open(data, picked, again: again);
   }
 
   @override
@@ -121,34 +148,39 @@ class _PeoplePageState extends State<PeoplePage> {
           stream: _people,
           builder: (context, peopleSnap) => StreamBuilder<List<Designation>>(
             stream: _designations,
-            builder: (context, designationsSnap) {
-              final loading = loadStateFor([
-                companySnap,
-                teamsSnap,
-                peopleSnap,
-                designationsSnap,
-              ]);
-              final data = loading != null
-                  ? null
-                  : _Data(
-                      owner: companySnap.data!.ownerPhone,
-                      teams: teamsSnap.data!,
-                      everyone: peopleSnap.data!,
-                      designations: designationsSnap.data!,
+            builder: (context, designationsSnap) =>
+                StreamBuilder<List<DeletedPerson>>(
+                  stream: _deleted,
+                  builder: (context, deletedSnap) {
+                    final loading = loadStateFor([
+                      companySnap,
+                      teamsSnap,
+                      peopleSnap,
+                      designationsSnap,
+                    ]);
+                    final data = loading != null
+                        ? null
+                        : _Data(
+                            owner: companySnap.data!.ownerPhone,
+                            teams: teamsSnap.data!,
+                            everyone: peopleSnap.data!,
+                            designations: designationsSnap.data!,
+                            deleted: deletedSnap.data ?? const [],
+                          );
+                    return Scaffold(
+                      backgroundColor: Colors.transparent,
+                      floatingActionButton: data == null
+                          ? null
+                          : FloatingActionButton.extended(
+                              heroTag: null,
+                              onPressed: () => _add(data),
+                              icon: const Icon(Icons.person_add_alt_1_outlined),
+                              label: const Text('Add'),
+                            ),
+                      body: loading ?? _buildList(data!),
                     );
-              return Scaffold(
-                backgroundColor: Colors.transparent,
-                floatingActionButton: data == null
-                    ? null
-                    : FloatingActionButton.extended(
-                        heroTag: null,
-                        onPressed: () => _add(data),
-                        icon: const Icon(Icons.person_add_alt_1_outlined),
-                        label: const Text('Add'),
-                      ),
-                body: loading ?? _buildList(data!),
-              );
-            },
+                  },
+                ),
           ),
         ),
       ),
@@ -181,7 +213,7 @@ class _PeoplePageState extends State<PeoplePage> {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final owner = data.everyone.where((p) => p.phone == data.owner).firstOrNull;
-    if (data.people.isEmpty) {
+    if (data.people.isEmpty && data.deleted.isEmpty) {
       return EmptyState(
         icon: Icons.badge_outlined,
         title: 'No one added yet',
@@ -247,6 +279,25 @@ class _PeoplePageState extends State<PeoplePage> {
             onTap: () => _open(data, designation, person: person),
           ),
       ],
+      if (data.deleted.isNotEmpty) ...[
+        heading('Deleted', 'Their past entries are kept. Tap to add again.'),
+        for (final gone in data.deleted)
+          Card(
+            child: ListTile(
+              onTap: () => _add(data, again: gone),
+              leading: Icon(
+                Icons.person_off_outlined,
+                color: theme.colorScheme.error,
+              ),
+              title: Text(
+                '${gone.name} (deleted)',
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+              subtitle: Text(PhoneNumber.format(gone.phone)),
+              trailing: const Icon(Icons.person_add_alt_1_outlined),
+            ),
+          ),
+      ],
     ];
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
@@ -263,9 +314,13 @@ class _Data {
     required this.teams,
     required this.everyone,
     required this.designations,
+    required this.deleted,
   });
 
   final String owner;
+
+  /// People deleted from the company, sorted by name.
+  final List<DeletedPerson> deleted;
   final List<Team> teams;
 
   /// Everyone, the director who set up the company too.
