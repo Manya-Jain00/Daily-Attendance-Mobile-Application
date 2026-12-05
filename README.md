@@ -407,21 +407,20 @@ Today a designation's access is Same as director, View only or Supervisor, with 
 
 **The Accountant (a Custom preset, director, 2026-12-05):**
 - Adds workers and their details (Emp ID, photo, name, designation, daily wage, and the new Aadhaar and phone number below), and changes them
+- **Doesn't mark or change attendance.** Only supervisors (for their teams), the director and "Same as director" access do
 - Sees everything they can see today as View only
 - **Can't delete anything:** no workers, no attendance entries, no supervisors or other people. Deleting stays with the director and "Same as director" access
-- **Can deactivate a worker**, and the director gets a **note** each time it happens (who was deactivated, by whom, when)
+- **Can deactivate and reactivate a worker.** Each time a worker is deactivated, the director gets a **note**: who was deactivated, by whom, when
+- **Designations** (Settings → Personnel) stay with the director and "Same as director" access only
 
 **New worker details (director, 2026-12-05):**
 - [ ] **Aadhaar number** and **phone number** on the employee form (both optional), checked for the right length (12 and 10 digits)
 - [ ] **Not in the Excel file:** neither the Aadhaar nor the phone number goes in the attendance and Dihadi Excel file, which stays exactly as it is now (director, 2026-12-05)
-- [ ] Aadhaar is sensitive: Indian law limits who may keep it and how. Suggested: show it masked (XXXX XXXX 1234) everywhere except to the director and those who edit worker details, and store it apart from the employee record (like rates) so supervisors' phones never download it
+- [ ] The **full Aadhaar number** is kept (director, 2026-12-05). Aadhaar is sensitive, and Indian law limits who may keep it and how, so: it's shown in full only to the director, "Same as director" access and those who edit worker details, masked (XXXX XXXX 1234) to anyone else, and stored apart from the employee record (like rates) so supervisors' phones never download it
 
-Questions for the director:
-- "The accountant can add entries of the workers": does this mean worker details only, or also marking attendance?
-- How should the director get the deactivation note: a list of notes inside the app (a badge on the Dashboard), or a phone notification even when the app is closed? (A phone notification needs Firebase Cloud Messaging and a Cloud Function: more work, small running cost)
-- Can the accountant reactivate a worker?
-- Can anyone besides the director create or change designations?
-- Is it fine to keep only the last 4 digits of Aadhaar, or does the firm need the full number?
+**The director's deactivation note (director, 2026-12-05): both kinds**
+- [ ] **In the app:** a Notes list for the director with a badge (the number not yet seen) on the Dashboard
+- [ ] **Phone notification**, even when the app is closed: Firebase Cloud Messaging plus a Cloud Function that sends it when a worker is deactivated. Allowed on the Blaze plan; at this size it costs nothing or a few rupees a month. The director's phone has to allow notifications from the app (Android asks once)
 
 ### Phase 11: Supervisor's own attendance
 - [ ] A supervisor marks their own attendance (Present with in and out time, or Absent), with the time, location and distance from the site saved, like workers' entries
@@ -429,28 +428,23 @@ Questions for the director:
 - [ ] The director sees **where** each entry was made, for the supervisor's own entry and the workers' entries (distance from the site and Map link, as now)
 - [ ] The director (and anyone allowed in Phase 10) sees supervisors' attendance on the Dashboard and in their history
 - [ ] **Record keeping only:** supervisors are paid differently from daily-wage workers, so their attendance gets no Dihadi or pay, and they don't appear in the workers' Reports or Excel file (director, 2026-12-05)
-- [ ] Security rules: a supervisor writes only their own entry, within the edit window; tests
-
-Questions for the director:
-- Where does the supervisor mark themselves: at the top of Today's Attendance (where they can't miss it), or on My profile?
-- Can they correct their own past days within the edit window? Can the director correct them?
-- Do accountants and other staff also mark their own attendance, or only supervisors?
+- [ ] **Today only:** a supervisor can't correct their own past days (director, 2026-12-05). The director and "Same as director" access can, as with workers' entries
+- [ ] **Only supervisors** mark their own attendance; accountants and other staff don't (director, 2026-12-05)
+- [ ] Security rules: a supervisor writes only their own entry, for today only; tests
+- [ ] **Where:** a card at the **top of Today's Attendance** ("You: Present / Absent"). The workers' list can't be saved until it's filled, so it's never forgotten (2026-12-05)
 
 ### Phase 12: Advance payments
 The director sometimes pays workers part of their wages in the middle of the 15-day pay period and wants to keep track of these payments:
-- [ ] **Record an advance:** worker, date, amount, a short note, and who entered it (time and name saved, like attendance entries)
-- [ ] **Who can do what:** the accountant (or any designation with "Advance payments: Add and change" in Phase 10) records and corrects advances. Supervisors see who got an advance, **the amount and the balance to pay**, read only, for their own teams' workers (director, 2026-12-05)
+- [ ] **Record an advance:** worker, the **date it was given**, amount, a short note, and who entered it (time and name saved, like attendance entries). Workers are paid every 15 days; an advance given on, say, the 7th is recorded on the 7th and taken off the pay of the 15-day period that date falls in (director, 2026-12-05)
+- [ ] **No changes** once saved, and the accountant can't delete (director, 2026-12-05). A mistake is written in an add-only note on the advance. A **wrong advance** (e.g. ₹5,000 typed instead of ₹500) can be **deleted by the director or "Same as director" access**, as with machines, and then entered again correctly (2026-12-05)
+- [ ] **Who can do what:** the accountant (or any designation with "Advance payments: Add" in Phase 10) records advances. Supervisors see who got an advance, **the amount and the balance to pay**, read only, for their own teams' workers (director, 2026-12-05)
 - [ ] An advance is never more than the worker earns in the period (director, 2026-12-05), so nothing is carried forward. The app warns if an advance is more than what the worker has earned so far
 - [ ] A list of advances for any period, per worker and in total
 - [ ] **Reports:** each worker's pay shows Earned, Advance and **Balance to pay** (Earned − Advance)
 - [ ] **Excel:** the advance is shown in each worker's block and in the team summary, and subtracted from the total with a formula
 - [ ] Security rules (advances stored apart from employee records, like rates) and tests
 
-Questions for the director:
-- Which pay period is an advance taken from: the one its date falls in?
-- Can an advance be deleted (by the director only), or only corrected?
-
-Feasibility: all of this is possible with the current setup (Flutter + Firestore). Only a phone notification for the director (if chosen over an in-app note) needs Cloud Functions, which the Blaze plan already allows. Order: Phase 10 first, because the accountant's new access, advances and the machinery register depend on it.
+Feasibility: all of this is possible with the current setup (Flutter + Firestore). The director's phone notification needs Cloud Functions and Cloud Messaging, which the Blaze plan already allows. Order: Phase 10 first, because the accountant's new access, advances and the machinery register depend on it.
 
 ### Phase 13: Machinery register (purchase and issue, like a library)
 A separate section of the app; daily attendance stays as it is. The firm buys machinery and lends it to teams, the way a library lends books, and wants a record of what was bought, where it is, and what happened to it (director, 2026-12-05).
