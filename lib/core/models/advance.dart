@@ -1,40 +1,9 @@
+import 'added_note.dart';
 import 'attendance_report.dart';
 import 'day.dart';
 
 /// A note added to an advance after it was saved, e.g. "should be ₹500".
-/// Notes are only ever added, never changed or removed.
-class AdvanceNote {
-  const AdvanceNote({
-    required this.id,
-    required this.text,
-    required this.byPhone,
-    required this.byName,
-    this.at,
-  });
-
-  final String id;
-  final String text;
-  final String byPhone;
-  final String byName;
-
-  /// Null for a moment after saving, until the server time arrives.
-  final DateTime? at;
-
-  static AdvanceNote? fromMap(String id, Object? raw) {
-    if (raw is! Map) return null;
-    final text = raw['text'];
-    final byPhone = raw['byPhone'];
-    if (text is! String || byPhone is! String) return null;
-    final at = raw['at'];
-    return AdvanceNote(
-      id: id,
-      text: text,
-      byPhone: byPhone,
-      byName: raw['byName'] is String ? raw['byName'] as String : '',
-      at: at is DateTime ? at : null,
-    );
-  }
-}
+typedef AdvanceNote = AddedNote;
 
 /// Part of a worker's wages paid before pay day (Phase 12), kept in
 /// `companies/{id}/advances`. It is taken off the pay of the period its
@@ -81,13 +50,10 @@ class Advance {
 
   /// "Note by Meena: should be ₹500" for each note added later, oldest
   /// first, as shown on Reports and in the Excel file.
-  List<String> get addedNotesText => [
-    for (final n in notes)
-      'Note${n.byName.isEmpty ? '' : ' by ${n.byName}'}: ${n.text}',
-  ];
+  List<String> get addedNotesText => [for (final n in notes) n.shownText];
 
   /// Longest note, typed with it or added later.
-  static const maxNote = 200;
+  static const maxNote = AddedNote.maxLength;
 
   /// Largest single advance (₹).
   static const maxAmount = 1000000.0;
@@ -105,12 +71,6 @@ class Advance {
         byPhone is! String) {
       return null;
     }
-    final rawNotes = data['notes'];
-    final notes = [
-      if (rawNotes is Map)
-        for (final MapEntry(:key, :value) in rawNotes.entries)
-          ?AdvanceNote.fromMap('$key', value),
-    ]..sort(_byTime);
     final at = data['at'];
     return Advance(
       id: id,
@@ -122,16 +82,8 @@ class Advance {
       byPhone: byPhone,
       byName: data['byName'] is String ? data['byName'] as String : '',
       at: at is DateTime ? at : null,
-      notes: notes,
+      notes: AddedNote.listFrom(data['notes']),
     );
-  }
-
-  /// Oldest first; one still waiting for its server time is last.
-  static int _byTime(AdvanceNote a, AdvanceNote b) {
-    if (a.at == null || b.at == null) {
-      return (a.at == null ? 1 : 0) - (b.at == null ? 1 : 0);
-    }
-    return a.at!.compareTo(b.at!);
   }
 
   /// Newest date first, then the latest entered first.

@@ -17,6 +17,7 @@ import '../director/reports_page.dart';
 import '../director/settings_page.dart';
 import '../director/teams_page.dart';
 import '../supervisor/employees_page.dart';
+import '../machinery/machinery_page.dart';
 
 /// Custom access (stored as the accountant role): the director's tabs, but
 /// only those their designation lets them see, and in each only the changes
@@ -63,6 +64,10 @@ class _AccountantHomeScreenState extends State<AccountantHomeScreen> {
     return RoleShell(
       // A new key when the rights change, so the tab pages start afresh.
       key: ObjectKey(attendance),
+      actions: [
+        if (MachineryPage.opensFor(attendance))
+          MachineryButton(repository: attendance),
+      ],
       empty: EmptyState(
         icon: Icons.lock_outline,
         title: 'Nothing to show yet',

@@ -31,9 +31,13 @@ class RoleShell extends StatefulWidget {
     required this.tabs,
     this.emptyTitle = 'Daily Attendance',
     this.empty = const SizedBox.shrink(),
+    this.actions = const [],
   });
 
   final List<ShellTab> tabs;
+
+  /// Buttons in the top bar before My profile, e.g. the machinery register.
+  final List<Widget> actions;
   final String emptyTitle;
   final Widget empty;
 
@@ -55,6 +59,7 @@ class _RoleShellState extends State<RoleShell> {
       appBar: BrandAppBar(
         title: tabs.isEmpty ? widget.emptyTitle : tabs[_index].label,
         actions: [
+          ...widget.actions,
           IconButton(
             tooltip: 'My profile',
             icon: me?.photo == null

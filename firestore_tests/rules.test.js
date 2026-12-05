@@ -2623,3 +2623,283 @@ describe('advance payments (Phase 12)', () => {
     await assertSucceeds(deleteDoc(c1('advances', 'old')(as(ph.partner))));
   });
 });
+
+describe('machinery register (Phase 13)', () => {
+  const c1 = (...path) => (db) => doc(db, 'companies', 'c1', ...path);
+  const today = new Date().toISOString().slice(0, 10);
+  const ph = { acct: P.acc1, viewer: P.new1, partner: P.owner, sup: P.sup3 };
+  const ADD = [...SEE_ONLY, 'machinery.see', 'machinery.add'];
+
+  beforeEach(async () => {
+    await seedCompany();
+    await seed(async (db) => {
+      await setDoc(c1('designations', 'acct')(db), {
+        name: 'Accountant',
+        access: 'accountant',
+        perms: ADD,
+      });
+      await setDoc(c1('designations', 'viewer')(db), {
+        name: 'Viewer',
+        access: 'accountant',
+        perms: [...SEE_ONLY, 'machinery.see'],
+      });
+      const person = (phone, role, designationId, perms = [], teamIds = []) =>
+        setDoc(doc(db, 'users', phone), {
+          companyId: 'c1',
+          role,
+          name: designationId,
+          phone,
+          teamIds,
+          active: true,
+          designationId,
+          perms,
+        });
+      await person(ph.acct, 'accountant', 'acct', ADD);
+      await person(ph.viewer, 'accountant', 'viewer', [...SEE_ONLY, 'machinery.see']);
+      await person(ph.partner, 'director', 'partner');
+      await person(ph.sup, 'supervisor', 'supervisor', [], ['t1']);
+      // View only from before Phase 10: the Accountant designation has no
+      // perms list.
+      await person(P.newacc, 'accountant', 'accountant', SEE_ONLY);
+      await setDoc(c1('teams', 't2')(db), { name: 'Site 2' });
+      // M-0001 already added, issued twice: to t1 and to t2.
+      await setDoc(c1('counters', 'machines')(db), { last: 1 });
+      await setDoc(c1('machines', 'M-0001')(db), {
+        name: 'Drill machine',
+        quantity: 5,
+        purchaseDate: '2026-11-02',
+        totalPrice: 42000,
+        byPhone: P.acc1,
+        byName: 'Meena',
+        at: new Date(),
+      });
+      const issued = (teamId) => ({
+        machineId: 'M-0001',
+        machineName: 'Drill machine',
+        quantity: 3,
+        date: '2026-11-10',
+        supervisorPhone: P.sup3,
+        supervisorName: 'Suresh',
+        teamId,
+        teamName: 'Sales',
+        byPhone: P.acc1,
+        byName: 'Meena',
+        at: new Date(),
+      });
+      await setDoc(c1('machineIssues', 'mine')(db), issued('t1'));
+      await setDoc(c1('machineIssues', 'theirs')(db), issued('t2'));
+    });
+  });
+
+  const machine = (phone, extra = {}) => ({
+    name: 'Mixer',
+    quantity: 2,
+    purchaseDate: today,
+    totalPrice: 9000,
+    supplier: 'Sharma Tools',
+    byPhone: phone,
+    byName: 'Meena',
+    at: serverTimestamp(),
+    ...extra,
+  });
+  /** The app's write: the machine under the next ID and the counter. */
+  const addMachine = (phone, { id = 'M-0002', last = 2, extra = {}, bill } = {}) => {
+    const db = as(phone);
+    const batch = writeBatch(db);
+    // undefined leaves a field out.
+    const data = Object.fromEntries(
+      Object.entries(machine(phone, extra)).filter(([, v]) => v !== undefined),
+    );
+    batch.set(c1('machines', id)(db), data);
+    batch.set(c1('counters', 'machines')(db), { last });
+    if (bill) batch.set(c1('machineBills', id)(db), bill);
+    return batch.commit();
+  };
+  const bill = (phone, size = 200 * 1024) => ({
+    photo: Bytes.fromUint8Array(new Uint8Array(size)),
+    byPhone: phone,
+    at: serverTimestamp(),
+  });
+  const issue = (phone, extra = {}) => ({
+    machineId: 'M-0001',
+    machineName: 'Drill machine',
+    quantity: 2,
+    date: today,
+    supervisorPhone: P.sup3,
+    supervisorName: 'Suresh',
+    teamId: 't1',
+    teamName: 'Sales',
+    byPhone: phone,
+    byName: 'Meena',
+    at: serverTimestamp(),
+    ...extra,
+  });
+  const addIssue = (phone, extra) =>
+    setDoc(doc(collection(as(phone), 'companies', 'c1', 'machineIssues')), issue(phone, extra));
+  const event = (phone, id = 'e1', extra = {}) =>
+    updateDoc(c1('machineIssues', 'mine')(as(phone)), {
+      [`events.${id}`]: {
+        kind: 'returned',
+        quantity: 1,
+        date: today,
+        byPhone: phone,
+        byName: 'Meena',
+        at: serverTimestamp(),
+        ...extra,
+      },
+      lastEventId: id,
+    });
+
+  test('director access and machinery.add add a machine under the next ID', async () => {
+    await assertFails(addMachine(ph.viewer));
+    await assertFails(addMachine(P.sup1));
+    await assertFails(addMachine(P.ceo2));
+    await assertSucceeds(addMachine(ph.acct, { bill: bill(ph.acct) }));
+    await assertSucceeds(addMachine(P.ceo1, { id: 'M-0003', last: 3 }));
+    await assertSucceeds(addMachine(ph.partner, { id: 'M-0004', last: 4 }));
+  });
+
+  test('IDs are never skipped or used twice, even after a delete', async () => {
+    // Not the next number, or the counter not moved with it.
+    await assertFails(addMachine(ph.acct, { id: 'M-0003', last: 3 }));
+    await assertFails(addMachine(ph.acct, { id: 'M-0002', last: 3 }));
+    await assertFails(addMachine(ph.acct, { id: 'M-2', last: 2 }));
+    await assertFails(
+      setDoc(c1('machines', 'M-0002')(as(ph.acct)), machine(ph.acct)),
+    );
+    await assertFails(setDoc(c1('counters', 'machines')(as(ph.acct)), { last: 2 }));
+    // A deleted machine's ID stays taken.
+    await assertSucceeds(deleteDoc(c1('machines', 'M-0001')(as(P.ceo1))));
+    await assertFails(addMachine(ph.acct, { id: 'M-0001', last: 1 }));
+    await assertSucceeds(addMachine(ph.acct));
+    // The counter is never taken back or deleted.
+    await assertFails(setDoc(c1('counters', 'machines')(as(P.ceo1)), { last: 1 }));
+    await assertFails(deleteDoc(c1('counters', 'machines')(as(P.ceo1))));
+  });
+
+  test('the first machine of a firm is M-0001', async () => {
+    await seed((db) => deleteDoc(c1('counters', 'machines')(db)));
+    await seed((db) => deleteDoc(c1('machines', 'M-0001')(db)));
+    await assertFails(addMachine(ph.acct, { id: 'M-0002', last: 2 }));
+    await assertSucceeds(addMachine(ph.acct, { id: 'M-0001', last: 1 }));
+  });
+
+  test('a machine entry must be valid', async () => {
+    const bad = (extra) => addMachine(ph.acct, { extra });
+    await assertFails(bad({ name: '' }));
+    await assertFails(bad({ quantity: 0 }));
+    await assertFails(bad({ quantity: 1.5 }));
+    await assertFails(bad({ quantity: 20000 }));
+    await assertFails(bad({ totalPrice: -1 }));
+    await assertFails(bad({ totalPrice: '9000' }));
+    await assertFails(bad({ purchaseDate: '2099-01-01' }));
+    await assertFails(bad({ byPhone: P.ceo1 }));
+    await assertFails(bad({ at: new Date(2020, 0, 1) }));
+    await assertFails(bad({ extra: true }));
+    // A gift (₹0), without a supplier.
+    await assertSucceeds(bad({ totalPrice: 0, supplier: undefined }));
+  });
+
+  test('the register: director access and machinery.see; not supervisors or other firms', async () => {
+    for (const phone of [P.ceo1, ph.acct, ph.viewer]) {
+      await assertSucceeds(getDoc(c1('machines', 'M-0001')(as(phone))));
+      await assertSucceeds(getDoc(c1('machineIssues', 'theirs')(as(phone))));
+    }
+    await assertFails(getDoc(c1('machines', 'M-0001')(as(ph.sup))));
+    await assertFails(getDoc(c1('machines', 'M-0001')(as(P.ceo2))));
+    await assertFails(getDoc(c1('machineIssues', 'mine')(as(P.ceo2))));
+    // See only from before Phase 13 (no machinery.see) doesn't see it.
+    await assertFails(getDoc(c1('machines', 'M-0001')(as(P.newacc))));
+  });
+
+  test("a supervisor reads only their own teams' issue entries", async () => {
+    const db = as(ph.sup);
+    await assertSucceeds(getDoc(c1('machineIssues', 'mine')(db)));
+    await assertFails(getDoc(c1('machineIssues', 'theirs')(db)));
+    const issues = collection(db, 'companies', 'c1', 'machineIssues');
+    const mine = await assertSucceeds(getDocs(query(issues, where('teamId', 'in', ['t1']))));
+    assert.equal(mine.size, 1);
+    await assertFails(getDocs(issues));
+    await assertFails(getDocs(query(issues, where('teamId', 'in', ['t1', 't2']))));
+    await assertFails(getDoc(c1('machineIssues', 'mine')(as(P.sup1))));
+  });
+
+  test('a machine never changes; notes are only added', async () => {
+    const ref = c1('machines', 'M-0001');
+    await assertFails(updateDoc(ref(as(ph.acct)), { totalPrice: 40000 }));
+    await assertFails(updateDoc(ref(as(P.ceo1)), { quantity: 4 }));
+    const note = (phone, id) =>
+      updateDoc(ref(as(phone)), {
+        [`notes.${id}`]: {
+          text: 'Price should be ₹40,000',
+          byPhone: phone,
+          byName: 'Meena',
+          at: serverTimestamp(),
+        },
+        lastNoteId: id,
+      });
+    await assertSucceeds(note(ph.acct, 'n1'));
+    await assertFails(note(ph.viewer, 'n2'));
+    await assertFails(note(ph.sup, 'n3'));
+  });
+
+  test('a bill photo: with the machine or later, never replaced, not too large', async () => {
+    await assertFails(addMachine(ph.acct, { bill: bill(ph.acct, 900 * 1024) }));
+    await assertSucceeds(addMachine(ph.acct, { bill: bill(ph.acct) }));
+    await assertFails(setDoc(c1('machineBills', 'M-0002')(as(ph.acct)), bill(ph.acct)));
+    await assertFails(setDoc(c1('machineBills', 'M-0001')(as(ph.viewer)), bill(ph.viewer)));
+    await assertFails(setDoc(c1('machineBills', 'M-0009')(as(ph.acct)), bill(ph.acct)));
+    await assertSucceeds(setDoc(c1('machineBills', 'M-0001')(as(ph.acct)), bill(ph.acct)));
+    await assertSucceeds(getDoc(c1('machineBills', 'M-0001')(as(ph.viewer))));
+    await assertFails(getDoc(c1('machineBills', 'M-0001')(as(ph.sup))));
+  });
+
+  test('issuing: a real machine, team and supervisor, no more than bought', async () => {
+    await assertSucceeds(addIssue(ph.acct));
+    await assertSucceeds(addIssue(P.ceo1, { quantity: 5 }));
+    await assertFails(addIssue(ph.viewer));
+    await assertFails(addIssue(ph.sup));
+    await assertFails(addIssue(ph.acct, { quantity: 6 }));
+    await assertFails(addIssue(ph.acct, { quantity: 0 }));
+    await assertFails(addIssue(ph.acct, { machineId: 'M-0009' }));
+    await assertFails(addIssue(ph.acct, { machineName: 'Mixer' }));
+    await assertFails(addIssue(ph.acct, { teamId: 'nope' }));
+    await assertFails(addIssue(ph.acct, { supervisorPhone: P.sup2 }));
+    await assertFails(addIssue(ph.acct, { date: '2026-11-01' }));
+    await assertFails(addIssue(ph.acct, { date: '2099-01-01' }));
+    await assertFails(addIssue(ph.acct, { byPhone: P.ceo1 }));
+    await assertFails(addIssue(ph.acct, { extra: 1 }));
+  });
+
+  test('returns, losses and breakages are added one at a time, never changed', async () => {
+    const ref = c1('machineIssues', 'mine');
+    await assertSucceeds(event(ph.acct, 'e1'));
+    await assertSucceeds(event(P.ceo1, 'e2', { kind: 'broken', note: 'Fell' }));
+    await assertSucceeds(event(ph.acct, 'e3', { kind: 'lost' }));
+    await assertFails(event(ph.acct, 'e4', { kind: 'stolen' }));
+    await assertFails(event(ph.acct, 'e5', { quantity: 4 }));
+    await assertFails(event(ph.acct, 'e6', { quantity: 0 }));
+    await assertFails(event(ph.acct, 'e7', { date: '2026-11-09' }));
+    await assertFails(event(ph.acct, 'e8', { byPhone: P.ceo1 }));
+    await assertFails(event(ph.viewer, 'e9'));
+    await assertFails(event(ph.sup, 'e10'));
+    // Changing or removing an earlier one.
+    await assertFails(event(ph.acct, 'e1', { quantity: 2 }));
+    await assertFails(updateDoc(ref(as(ph.acct)), { 'events.e1': deleteField(), lastEventId: 'e1' }));
+    // The entry itself never changes.
+    await assertFails(updateDoc(ref(as(P.ceo1)), { quantity: 1 }));
+    await assertFails(updateDoc(ref(as(P.ceo1)), { teamId: 't2' }));
+    const snap = await assertSucceeds(getDoc(ref(as(ph.acct))));
+    assert.equal(Object.keys(snap.data().events).length, 3);
+  });
+
+  test('only director access deletes machines, bills and issue entries', async () => {
+    await assertFails(deleteDoc(c1('machines', 'M-0001')(as(ph.acct))));
+    await assertFails(deleteDoc(c1('machineIssues', 'mine')(as(ph.acct))));
+    await assertFails(deleteDoc(c1('machineIssues', 'mine')(as(ph.sup))));
+    await assertFails(deleteDoc(c1('machines', 'M-0001')(as(P.ceo2))));
+    await assertSucceeds(deleteDoc(c1('machineIssues', 'mine')(as(ph.partner))));
+    await assertSucceeds(deleteDoc(c1('machineBills', 'M-0001')(as(P.ceo1))));
+    await assertSucceeds(deleteDoc(c1('machines', 'M-0001')(as(P.ceo1))));
+  });
+});

@@ -5,6 +5,7 @@ import 'package:daily_attendance/core/data/company_repository.dart';
 import 'package:daily_attendance/core/data/employee_repository.dart';
 import 'package:daily_attendance/core/location/location_service.dart';
 import 'package:daily_attendance/core/models/access.dart';
+import 'package:daily_attendance/core/models/added_note.dart';
 import 'package:daily_attendance/core/models/advance.dart';
 import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/models/attendance.dart';
@@ -12,6 +13,7 @@ import 'package:daily_attendance/core/models/company.dart';
 import 'package:daily_attendance/core/models/day.dart';
 import 'package:daily_attendance/core/models/employee.dart';
 import 'package:daily_attendance/core/models/geo.dart';
+import 'package:daily_attendance/core/models/machine.dart';
 import 'package:daily_attendance/core/models/month.dart';
 import 'package:daily_attendance/core/models/roster.dart';
 import 'package:daily_attendance/core/models/supervisor_day.dart';
@@ -328,6 +330,176 @@ class FakeEmployeeRepository implements EmployeeRepository {
   @override
   Future<void> deleteAdvance(String advanceId) async {
     advances.removeWhere((a) => a.id == advanceId);
+    _changed();
+  }
+
+  // ---- Machinery register --------------------------------------------------
+
+  final machines = <Machine>[];
+  final machineIssues = <MachineIssue>[];
+
+  /// Bill photos by machine ID.
+  final machineBills = <String, Uint8List>{};
+
+  /// The last machine number given out.
+  int lastMachineNumber = 0;
+
+  /// The time machinery entries are stamped with.
+  DateTime machineAt = DateTime(2026, 12, 6, 10, 15);
+
+  AddedNote _addedNote(int count, String text) => AddedNote(
+    id: 'n${count + 1}',
+    text: text.trim(),
+    byPhone: phone,
+    byName: name,
+    at: machineAt,
+  );
+
+  void _failIfAsked() {
+    if (failNextSave case final message?) {
+      failNextSave = null;
+      throw DataFailure(message);
+    }
+  }
+
+  @override
+  Stream<List<Machine>> watchMachines() =>
+      _watch(() => [...machines]..sort(Machine.byId));
+
+  @override
+  Stream<List<MachineIssue>> watchMachineIssues() => _watch(
+    () => [
+      for (final i in machineIssues)
+        if (seesAllTeams || myTeamIds.contains(i.teamId)) i,
+    ]..sort(MachineIssue.newestFirst),
+  );
+
+  @override
+  Future<Uint8List?> readMachineBill(String machineId) async =>
+      machineBills[machineId];
+
+  @override
+  Future<String> addMachine({
+    required String name,
+    required int quantity,
+    required Day purchaseDate,
+    required double totalPrice,
+    String supplier = '',
+    Uint8List? bill,
+  }) async {
+    _failIfAsked();
+    final id = Machine.idFor(++lastMachineNumber);
+    machines.add(
+      Machine(
+        id: id,
+        name: name.trim(),
+        quantity: quantity,
+        purchaseDate: purchaseDate,
+        totalPrice: totalPrice,
+        supplier: supplier.trim(),
+        byPhone: phone,
+        byName: this.name,
+        at: machineAt,
+      ),
+    );
+    if (bill != null) machineBills[id] = bill;
+    _changed();
+    return id;
+  }
+
+  @override
+  Future<void> addMachineBill(String machineId, Uint8List bill) async {
+    _failIfAsked();
+    machineBills[machineId] = bill;
+    _changed();
+  }
+
+  @override
+  Future<void> addMachineNote(String machineId, String text) async {
+    final i = machines.indexWhere((m) => m.id == machineId);
+    final m = machines[i];
+    machines[i] = m.withNotes([...m.notes, _addedNote(m.notes.length, text)]);
+    _changed();
+  }
+
+  @override
+  Future<void> deleteMachine(String machineId) async {
+    machines.removeWhere((m) => m.id == machineId);
+    machineIssues.removeWhere((i) => i.machineId == machineId);
+    machineBills.remove(machineId);
+    _changed();
+  }
+
+  @override
+  Future<void> issueMachine({
+    required Machine machine,
+    required int quantity,
+    required Day date,
+    required AppUser supervisor,
+    required Team team,
+  }) async {
+    _failIfAsked();
+    machineIssues.add(
+      MachineIssue(
+        id: 'i${machineIssues.length + 1}',
+        machineId: machine.id,
+        machineName: machine.name,
+        quantity: quantity,
+        date: date,
+        supervisorPhone: supervisor.phone,
+        supervisorName: supervisor.name,
+        teamId: team.id,
+        teamName: team.name,
+        byPhone: phone,
+        byName: name,
+        at: machineAt,
+      ),
+    );
+    _changed();
+  }
+
+  @override
+  Future<void> addIssueEvent(
+    String issueId, {
+    required IssueEventKind kind,
+    required int quantity,
+    required Day date,
+    String note = '',
+  }) async {
+    _failIfAsked();
+    final i = machineIssues.indexWhere((e) => e.id == issueId);
+    final issue = machineIssues[i];
+    machineIssues[i] = issue.copyWith(
+      events: [
+        ...issue.events,
+        IssueEvent(
+          id: 'e${issue.events.length + 1}',
+          kind: kind,
+          quantity: quantity,
+          date: date,
+          note: note.trim(),
+          byPhone: phone,
+          byName: name,
+          at: machineAt,
+        ),
+      ],
+    );
+    _changed();
+  }
+
+  @override
+  Future<void> addIssueNote(String issueId, String text) async {
+    final i = machineIssues.indexWhere((e) => e.id == issueId);
+    final issue = machineIssues[i];
+    machineIssues[i] = issue.copyWith(
+      notes: [...issue.notes, _addedNote(issue.notes.length, text)],
+    );
+    _changed();
+  }
+
+  @override
+  Future<void> deleteMachineIssue(String issueId) async {
+    machineIssues.removeWhere((i) => i.id == issueId);
     _changed();
   }
 

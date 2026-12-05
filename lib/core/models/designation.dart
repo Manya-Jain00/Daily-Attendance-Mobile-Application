@@ -25,7 +25,7 @@ class Designation {
   final UserRole access;
 
   /// For Custom access only; empty for the others. A designation from
-  /// before Phase 10 (View only) has none saved and gets [Perm.seeOnly].
+  /// before Phase 10 (View only) has none saved and gets [Perm.viewOnly].
   final Set<Perm> perms;
 
   static const maxNameLength = 40;
@@ -50,7 +50,7 @@ class Designation {
   /// before Phase 10 (View only, no list) sees everything.
   static Set<Perm> permsFrom(UserRole access, Object? raw) {
     if (access != UserRole.accountant) return const {};
-    return raw is List ? Perm.setFrom(raw) : Perm.seeOnly;
+    return raw is List ? Perm.setFrom(raw) : Perm.viewOnly;
   }
 
   Map<String, Object> toMap() => {
@@ -88,8 +88,8 @@ String accessDescription(UserRole access) => switch (access) {
         'the company.',
   UserRole.accountant =>
     'You tick what they can do, area by area: attendance, employees, '
-        'daily rates, teams, people, settings, reports and advance '
-        'payments.',
+        'daily rates, teams, people, settings, reports, advance payments '
+        'and the machinery register.',
   UserRole.supervisor =>
     'Marks attendance for the teams they are given on the People tab, and '
         "sees their teams' pay in Reports.",

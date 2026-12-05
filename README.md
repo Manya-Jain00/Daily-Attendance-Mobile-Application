@@ -41,7 +41,7 @@ Everyone who logs in, besides the director who set up the company, is added on t
 |---|---|
 | **Same as director** | Everything the director does, except change the director who set up the company or delete the company |
 | **Supervisor** | What the Supervisor row below describes |
-| **Custom** | What the director ticks, area by area: attendance, employees, daily rates, teams, people, settings, reports, advance payments (see Phase 10). Ready-made sets: **See only** (sees everything, changes nothing) and **Accountant** (the row below). Personnel and deleting the company stay with Same as director |
+| **Custom** | What the director ticks, area by area: attendance, employees, daily rates, teams, people, settings, reports, advance payments, the machinery register (see Phase 10). Ready-made sets: **See only** (sees everything, changes nothing) and **Accountant** (the row below). Personnel and deleting the company stay with Same as director |
 
 | Role | Can do |
 |---|---|
@@ -151,6 +151,10 @@ Each day's hours earn a share of a day's pay, the **Dihadi**. Pay = total Dihadi
 | **companies/{companyId}/rosters** | Each team's monthly list of people, keyed `{teamId}_{yyyy-MM}`: team, month, Emp IDs. A month with no list of its own uses the latest earlier month's, so a new month automatically starts with last month's people. Supervisors change their own teams' lists for this month or next; older ones only the director |
 | **companies/{companyId}/supervisorDays** | A supervisor's own attendance, one per supervisor per day, keyed `{phone}_{yyyy-MM-dd}`: number, name, date, and one entry like a worker's (status, in/out time, minutes, late flag, who saved it, when and where), plus where and when they marked in (`inAt`, `inLocation`) and out (`outAt`, `outLocation`). No pay. A supervisor saves only their own, for today; director access corrects any day. Read by director access, Custom access with Attendance: See, and each supervisor (their own only) |
 | **companies/{companyId}/advances** | Advance payments (Phase 12): Emp ID, name, the date given (`yyyy-MM-dd`), amount, an optional note, who entered it and when. Never changed: notes added later are kept in `notes` (a map; `lastNoteId` names the newest). Everyone in the company reads them, like rates; director access and Custom access with Advance payments: Add record them; only director access deletes one |
+| **companies/{companyId}/machines** | Machinery register (Phase 13), keyed by the machine ID (`M-0001`, `M-0002`, …): name, quantity bought, purchase date, total price, supplier (optional), who entered it and when, and add-only `notes` (like advances). Never changed. Read by director access and Custom access with Machinery register: See; added by director access and Machinery register: Add; deleted only by director access (with its bill and issue entries) |
+| **companies/{companyId}/counters/machines** | `last`: the last machine number given out. Goes up by one in the same write as each new machine, so an ID is never used twice, even after a delete |
+| **companies/{companyId}/machineBills** | The photo of a machine's bill, keyed by machine ID (about 1,200 px, at most 800 KB). Kept apart so the register loads quickly. Added with the machine or later, never replaced |
+| **companies/{companyId}/machineIssues** | Machines lent to a team: machine ID and name, quantity, date issued, the supervisor (number and name) and the team (ID and name), who entered it and when. Returns, losses and breakages are added to `events` (a map; `lastEventId` names the newest: kind, quantity, date, optional note, who and when), and notes to `notes`; nothing else changes. A supervisor reads only their own teams' entries |
 | **companies/{companyId}/attendance** | One sheet per team per day, keyed `{teamId}_{yyyy-MM-dd}`: team, date, an entry per employee (status, in/out time, minutes worked, late flag; `guest` for someone lent from another team for the day; `workingIn` for someone absent because they worked in another team), who saved it last and when. One document per sheet, so a team's day is saved in one go. Every member can read all sheets (to see who was lent where); supervisors save their own teams' sheets within the edit window. The monthly report adds an employee's teams together |
 
 **Phone login setup** (Firebase console, once per project):
@@ -409,7 +413,7 @@ The director set up a company with one number, then had to start again with anot
 **Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
 
 ### Expanded scope (director's requests, 2026-12-05)
-Phases 10 and 11 are built and checked on the emulator (2026-12-05), Phase 12 is built (2026-12-06), and Phase 13 is planned. All are released together. More requests are still to come, so the order and contents may change before work starts. Each phase lists the questions to settle with the director first.
+Phases 10, 11 and 12 are built and checked on the emulator (2026-12-05 and 2026-12-06), and Phase 13 is built (2026-12-06). All are released together. More requests are still to come, so the order and contents may change before work starts. Each phase lists the questions to settle with the director first.
 
 ### Phase 10: Access levels and worker details
 Before Phase 10 a designation's access was Same as director, View only or Supervisor, with a "Can see pay" switch. The director wants:
@@ -424,7 +428,8 @@ Before Phase 10 a designation's access was Same as director, View only or Superv
   - **Settings:** See · Change (not Personnel, and never deleting the company)
   - **Reports and Excel:** See and share
   - Ticking a right ticks its area's See; unticking See unticks the area. Each See shows that tab; with nothing ticked the app says to ask the director
-  - **Advance payments:** Add, and add notes to them (Phase 12; in the Accountant set). Machinery is added in Phase 13
+  - **Advance payments:** Add, and add notes to them (Phase 12; in the Accountant set)
+  - **Machinery register:** See; Add machines, issue them, record returns and losses, add notes (Phase 13; See in the See only set, both in the Accountant set)
 - [x] **View only** is now a ready-made Custom set, **See only**. A second ready-made set, **Accountant**, is the director's accountant below
 - [x] **"Can see pay" removed completely:** everyone in the app sees workers' daily rates and pay (director, 2026-12-05). The switch is gone from Personnel; the rules let everyone in the company read rates; `canSeePay` is removed from a profile the next time it's saved
 - [x] Security rules check each right on the server, not only in the app: every write needs the right (`rightsIn`/`can` in [firestore.rules](firestore.rules)), and a profile's access and rights must be its designation's, so nobody can give themselves or others rights no designation has (8 new rules tests; all 90 pass)
@@ -504,28 +509,33 @@ Built 2026-12-06, to be tested on the emulator and released together with Phases
 Feasibility: all of this is possible with the current setup (Flutter + Firestore). The director's phone notification needs Cloud Functions and Cloud Messaging, which the Blaze plan already allows. Order: Phase 10 first, because the accountant's new access, advances and the machinery register depend on it.
 
 ### Phase 13: Machinery register (purchase and issue, like a library)
-A separate section of the app; daily attendance stays as it is. The firm buys machinery and lends it to teams, the way a library lends books, and wants a record of what was bought, where it is, and what happened to it (director, 2026-12-05).
+Built 2026-12-06, to be tested on the emulator and released together with Phases 10–13. A separate section of the app; daily attendance stays as it is. The firm buys machinery and lends it to teams, the way a library lends books, and wants a record of what was bought, where it is, and what happened to it (director, 2026-12-05).
 
 How it works today: a supervisor buys a machine and tells the accountant; when a team needs a machine, the supervisor asks the accountant, who issues it.
 
-- [ ] **Add a machine (accountant only):** name, **quantity bought**, **purchase date**, **total price** (for all of them together, not per machine), **supplier** and a **photo of the bill**. Supervisors make no entries at all, and who bought it is not recorded (director, 2026-12-05)
-- [ ] **Machine ID:** the app gives each machine entry its own ID (e.g. M-0001, M-0002, in order) when it's added. Nobody can change it, and it's never reused, even after a delete
-- [ ] **No corrections:** once saved, an entry can't be changed. Each machine **and each issue entry** has **Notes** where the accountant writes down any mistake ("price should be ₹42,000", "this was for Team B"). Notes are added, never changed, and each keeps its date and who wrote it (director, 2026-12-05). Notes on issue entries too, because otherwise a wrong team, supervisor or date on an issue could only be fixed by the director deleting it; it's the same note feature, so little extra work
-- [ ] **Issue (accountant only):** which machine, **quantity** (how many of it), **date issued**, the **supervisor** it was issued to, and the **team** it is for. The app checks there are enough in the store
-- [ ] **Return:** the accountant records machines coming back to the store
-- [ ] **Lost or broken:** if a machine is lost or broken before it is returned, the accountant records what happened, the date and how many; it leaves the store count
-- [ ] **Where everything is:** for each machine, how many were bought, how many are in the store, issued (to which team and supervisor, since when), lost or broken; and each machine's full history
-- [ ] **Who can do what:**
-  - Accountant: adds machines, notes, and issue, return, lost and broken entries; **can't change or delete** anything
-  - Director and **"Same as director"** access: see everything, and are the only ones who can **delete a machine or an issue entry** (director, 2026-12-05)
-  - **Supervisor:** sees, read only, what is issued to **their own teams**, not other teams, and nothing else of the register (director, 2026-12-05)
+- [x] **Where:** a **wrench button in the top bar** (next to My profile) opens the **Machinery register**, for director access, Custom access that sees it, and supervisors. No new bottom tab: the director already has six (2026-12-06)
+- [x] **Add a machine (accountant):** name, **quantity bought**, **purchase date**, **total price** (for all of them together, not per machine; ₹0 allowed for a gift), **supplier** (optional) and a **photo of the bill** (optional, can be added later). Before saving, the app shows what will be saved and that it can't be changed. Supervisors make no entries at all, and who bought it is not recorded (director, 2026-12-05)
+- [x] **Machine ID:** the app gives each machine entry the next ID (M-0001, M-0002, …) when it's added. Nobody can change it, and it's never reused, even after a delete (a counter that only goes up, checked by the rules)
+- [x] **No corrections:** once saved, an entry can't be changed. Each machine **and each issue entry** has **Notes** for mistakes ("price should be ₹42,000", "this was for Team B"). Notes are added, never changed, and each keeps its date and who wrote it (director, 2026-12-05)
+- [x] **Issue (accountant):** from a machine's page, **Issue to a team**: **quantity**, **date issued** (not before the purchase date), the **supervisor** and the **team** it is for, from that supervisor's teams (one team is picked for them; a supervisor with no team is pointed to the People tab, since they only see their own teams' entries). The app checks there are enough in the store, again just before saving
+- [x] **Return:** on an issue entry, **Returned to store**: how many and when (all of them by default)
+- [x] **Lost or broken:** on an issue entry, **Lost** or **Broken**: how many, the date and what happened (optional); they leave the count for good. Only machines out with a team can be marked lost or broken
+- [x] **Where everything is:** each machine shows how many were bought, are in the store, out with teams, lost and broken, and its full history (every issue entry with its returns, losses and notes). The **Issued** tab lists every issue entry, those still out first
+- [x] **Who can do what:**
+  - Accountant (the Accountant set): adds machines, bills, notes, and issue, return, lost and broken entries; **can't change or delete** anything
+  - Director and **"Same as director"** access: everything, and are the only ones who can **delete a machine** (with its bill and issue entries) **or an issue entry** (director, 2026-12-05)
+  - **Supervisor:** sees, read only, what is issued to **their own teams** (how many still out, returns, losses and notes), not other teams, and nothing else of the register (director, 2026-12-05)
   - Every entry saves when it was made and by whom, like attendance entries
-- [ ] **Bill photos:** they need to stay readable, so they're kept larger than face photos (about 1,200 px, 150–300 KB). Saved in Firebase Storage (allowed on the Blaze plan; a few rupees a month for thousands of bills) or, if small enough, in Firestore like the face photos
-- [ ] **Excel file of the register**, for the director and the accountant to download: the machines (ID, name, quantity, purchase date, total price, **price per machine** (total ÷ quantity, to value a lost or broken one), supplier, notes) and every issue, with what happened to it and its notes
-- [ ] Security rules (stored apart from attendance, e.g. `companies/{id}/machines` and `machineIssues`; supervisors read only their own teams' issues) and tests
-- [ ] The accountant's rights here are a new area in Phase 10's custom access ("Machinery: Add"), so they can be given to another designation later (e.g. a store keeper)
-
-- [ ] **No return date:** issues have no expected return date and no overdue warning (director, 2026-12-05)
+- [x] **Bill photos:** about 1,200 px (usually 150–300 KB), so the writing stays readable; tap **See the bill** to zoom. Kept in Firestore (`machineBills`, at most 800 KB each) rather than Firebase Storage, so nothing new needs setting up
+- [x] **Excel file of the register** (share button on the register), for anyone who sees it: a **Machines** sheet (ID, name, quantity, purchase date, total price, **price per machine** as a formula (total ÷ quantity, to value a lost or broken one), supplier, in store, out, lost, broken, who entered it, notes, with totals) and an **Issues** sheet (every issue entry: machine, quantity, date, team, supervisor, returned, lost, broken, **still out** as a formula, what happened and when, notes)
+- [x] **Rights:** a new area in Phase 10's Custom access, **Machinery register: See** and **Add machines, issue them, record returns and losses, add notes**, so they can be given to another designation later (e.g. a store keeper). **See only** now includes See, and **Accountant** includes both
+  - A designation already saved with See only or the Accountant set doesn't get them by itself (it shows as Custom): the director ticks them, or picks the set again, in Settings → Personnel. A designation from before Phase 10 (no list of rights) keeps the old View only rights, without the register
+- [x] Security rules (`machines`, `counters/machines`, `machineBills`, `machineIssues`): adding needs Machinery register: Add; a machine only under the next number, written with the counter; valid name, quantity (1–10,000, whole), date up to today, price ₹0–₹10 crore; an issue only of a real machine, no more than were bought, not before it was bought, to a real team and a supervisor of this company; one return, loss, breakage or note added at a time, never more than were issued, not before the issue date; everything stamped with who and the server time; nothing ever changed; deleted only by director access (and with the company). Read: director access and See; supervisors only their own teams' issue entries. The shared note checks are now one set of rules for advances and the register. 11 new rules tests (all 124 pass)
+- [x] App tests: IDs, price per machine, where the machines are, reading entries back, both Excel sheets and their formulas, adding machines (next ID, not reused after a delete), the checks on the form, issuing (no more than in store, the supervisor's teams), returns, breakages and notes, adding a bill later, a bill too large, See only changes nothing, the director deletes a machine (with its issue entries) or an issue entry, sharing the Excel file, a supervisor sees only their teams', who gets the wrench (21 new; all 210 pass)
+- [ ] Emulator: the accountant adds a machine with a bill photo (M-0001), issues some to a supervisor's team, records a return and a breakage, adds notes and shares the Excel file; the director deletes a wrong entry; the supervisor sees only their team's machines; Personnel shows the new rights
+- [ ] **Publish the rules together with the new APK** (with Phases 10–12)
+- [x] **No return date:** issues have no expected return date and no overdue warning (director, 2026-12-05)
+- Not included: machines broken while in the store (only those out with a team can be marked lost or broken); a store keeper's own designation (the rights are ready for one)
 
 ### Milestones
 ```
@@ -533,8 +543,8 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                          → 6 → 7   ← director dashboard + payroll ready
                               → 8   ← live in the firm
                                    → 9   ← director's changes after the demo
-                                        → 10 → 11 → 12   ← expanded scope (10, 11 and 12 built)
-                                        → 13   ← machinery register (planned)
+                                        → 10 → 11 → 12   ← expanded scope (built and checked)
+                                        → 13   ← machinery register (built)
 ```
 
 ---

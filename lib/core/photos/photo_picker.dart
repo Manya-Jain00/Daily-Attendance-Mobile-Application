@@ -19,6 +19,16 @@ abstract class PhotoPicker {
 
   /// The photo, or null if the person cancelled.
   Future<Uint8List?> pick(PhotoFrom from);
+
+  /// Longest side of a bill's photo, in pixels: enough to read it.
+  static const billSize = 1200.0;
+
+  /// The security rules refuse a bill's photo bigger than this.
+  static const maxBillBytes = 800 * 1024;
+
+  /// A photo of a bill (machinery register), kept larger than a face so
+  /// the writing stays readable: about 1,200 px, usually 150–300 KB.
+  Future<Uint8List?> pickBill(PhotoFrom from) => pick(from);
 }
 
 class DevicePhotoPicker extends PhotoPicker {
@@ -35,6 +45,22 @@ class DevicePhotoPicker extends PhotoPicker {
       imageQuality: 70,
       // Faces are photographed with the front camera more often, but a
       // supervisor photographs a worker: the back camera.
+      preferredCameraDevice: CameraDevice.rear,
+      requestFullMetadata: false,
+    );
+    if (file == null) return null;
+    return file.readAsBytes();
+  }
+
+  @override
+  Future<Uint8List?> pickBill(PhotoFrom from) async {
+    final file = await ImagePicker().pickImage(
+      source: from == PhotoFrom.camera
+          ? ImageSource.camera
+          : ImageSource.gallery,
+      maxWidth: PhotoPicker.billSize,
+      maxHeight: PhotoPicker.billSize,
+      imageQuality: 70,
       preferredCameraDevice: CameraDevice.rear,
       requestFullMetadata: false,
     );

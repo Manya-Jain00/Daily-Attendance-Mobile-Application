@@ -12,6 +12,7 @@ import 'reports_page.dart';
 import 'settings_page.dart';
 import 'teams_page.dart';
 import '../../shared/widgets/role_names_scope.dart';
+import '../machinery/machinery_page.dart';
 
 class DirectorHomeScreen extends StatefulWidget {
   const DirectorHomeScreen({super.key});
@@ -51,6 +52,7 @@ class _DirectorHomeScreenState extends State<DirectorHomeScreen> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return RoleShell(
+      actions: [MachineryButton(repository: attendance)],
       tabs: [
         ShellTab(
           label: 'Dashboard',

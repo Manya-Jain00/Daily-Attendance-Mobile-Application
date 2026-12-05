@@ -135,7 +135,8 @@ service cloud.firestore {
               'rates.edit', 'teams.see', 'teams.edit', 'teams.delete',
               'people.see', 'people.edit', 'people.deactivate',
               'people.delete', 'settings.see', 'settings.edit',
-              'reports.see', 'advances.add'];
+              'reports.see', 'advances.add', 'machinery.see',
+              'machinery.add'];
     }
 
     // Only Custom access has rights listed; the others have none.
@@ -309,6 +310,50 @@ service cloud.firestore {
     }
 
     // ---- Users -------------------------------------------------------------
+
+    // ---- Add-only notes (advances, machines and issue entries) ------------
+
+    function validNoteText(text) {
+      return text is string && text.trim().size() > 0 && text.size() <= 200;
+    }
+
+    // Stamped with the writer's number and name and the server time.
+    function stampedNow(data) {
+      return data.byPhone == myPhone()
+        && data.byName is string
+        && data.byName.size() <= 100
+        && data.at == request.time;
+    }
+
+    // A yyyy-MM-dd date up to today (the phone's local date, so a day ahead
+    // for the time-zone gap).
+    function validPastDate(date) {
+      return date is string
+        && date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && timestamp.date(int(date.split('-')[0]),
+                          int(date.split('-')[1]),
+                          int(date.split('-')[2]))
+             <= request.time + duration.value(1, 'd');
+    }
+
+    // One new note, the others exactly as they were: notes is a map, and
+    // lastNoteId names the one note this write adds.
+    function noteAdded(before, after) {
+      let added = after.notes.diff(before.get('notes', {}));
+      return after.diff(before).affectedKeys().hasOnly(['notes', 'lastNoteId'])
+        && after.notes is map
+        && after.notes.size() <= 50
+        && after.lastNoteId is string
+        && added.addedKeys() == [after.lastNoteId].toSet()
+        && added.changedKeys().size() == 0
+        && added.removedKeys().size() == 0
+        && after.notes[after.lastNoteId].keys().hasOnly(
+             ['text', 'byPhone', 'byName', 'at'])
+        && validNoteText(after.notes[after.lastNoteId].text)
+        && stampedNow(after.notes[after.lastNoteId]);
+    }
+
+    // ---- Rules for each collection -------------------------------------------
 
     match /users/{phone} {
       // Everyone can read their own profile (the app needs it right after
@@ -884,10 +929,6 @@ service cloud.firestore {
       // director access deletes one, so a wrong advance can be entered
       // again.
       match /advances/{advanceId} {
-        function validNoteText(text) {
-          return text is string && text.trim().size() > 0 && text.size() <= 200;
-        }
-
         function validAdvance(data) {
           return data.keys().hasOnly(['empId', 'empName', 'date', 'amount',
                                       'note', 'byPhone', 'byName', 'at'])
@@ -911,30 +952,160 @@ service cloud.firestore {
             && data.at == request.time;
         }
 
-        // One new note, the others exactly as they were.
-        function noteAdded(before, after) {
-          let added = after.notes.diff(before.get('notes', {}));
-          return after.diff(before).affectedKeys().hasOnly(['notes', 'lastNoteId'])
-            && after.notes is map
-            && after.notes.size() <= 50
-            && after.lastNoteId is string
-            && added.addedKeys() == [after.lastNoteId].toSet()
-            && added.changedKeys().size() == 0
-            && added.removedKeys().size() == 0
-            && after.notes[after.lastNoteId].keys().hasOnly(
-                 ['text', 'byPhone', 'byName', 'at'])
-            && validNoteText(after.notes[after.lastNoteId].text)
-            && after.notes[after.lastNoteId].byPhone == myPhone()
-            && after.notes[after.lastNoteId].byName is string
-            && after.notes[after.lastNoteId].byName.size() <= 100
-            && after.notes[after.lastNoteId].at == request.time;
-        }
-
         allow read: if isActiveMemberOf(companyId);
         allow create: if can(companyId, 'advances.add')
           && validAdvance(request.resource.data);
         allow update: if can(companyId, 'advances.add')
           && noteAdded(resource.data, request.resource.data);
+        allow delete: if isDirectorOf(companyId);
+      }
+
+      // ---- Machinery register (Phase 13) ---------------------------------
+      // Director access and machinery.see read it all; a supervisor reads
+      // only the issue entries for their own teams, nothing else. Custom
+      // access with machinery.add adds machines (under the next ID from the
+      // counter), issues them, records returns, losses and breakages, and
+      // adds notes, each stamped with who and the server time. Nothing is
+      // ever changed; only director access deletes a wrong entry.
+
+      function seesMachinery() {
+        return can(companyId, 'machinery.see') || can(companyId, 'machinery.add');
+      }
+
+      function counterPath() {
+        return /databases/$(database)/documents/companies/$(companyId)/counters/machines;
+      }
+
+      function machinePath(machineId) {
+        return /databases/$(database)/documents/companies/$(companyId)/machines/$(machineId);
+      }
+
+      // "M-0001" for 1: the IDs the app gives out.
+      function machineIdFor(n) {
+        return 'M-' + (n < 10 ? '000' : n < 100 ? '00' : n < 1000 ? '0' : '')
+          + string(n);
+      }
+
+      // The last machine number given out. Only ever goes up by one, in the
+      // same write as the machine entry with that number, so IDs are never
+      // used twice, even after a delete.
+      match /counters/{counterId} {
+        allow read: if seesMachinery();
+        allow create, update: if can(companyId, 'machinery.add')
+          && counterId == 'machines'
+          && request.resource.data.keys().hasOnly(['last'])
+          && request.resource.data.last is int
+          && request.resource.data.last
+               == (resource == null ? 1 : resource.data.last + 1)
+          && existsAfter(machinePath(machineIdFor(request.resource.data.last)));
+        allow delete: if closedBy(companyId);
+      }
+
+      match /machines/{machineId} {
+        function validMachine(data) {
+          return data.keys().hasOnly(['name', 'quantity', 'purchaseDate',
+                                      'totalPrice', 'supplier', 'byPhone',
+                                      'byName', 'at'])
+            && validName(data.name)
+            && data.quantity is int
+            && data.quantity >= 1
+            && data.quantity <= 10000
+            && validPastDate(data.purchaseDate)
+            && data.totalPrice is number
+            && data.totalPrice >= 0
+            && data.totalPrice <= 100000000
+            && (!('supplier' in data) || validName(data.supplier))
+            && stampedNow(data);
+        }
+
+        // Only under the next number, written to the counter at once.
+        function isNextId() {
+          return getAfter(counterPath()).data.last
+                   == (exists(counterPath()) ? get(counterPath()).data.last + 1 : 1)
+            && machineId == machineIdFor(getAfter(counterPath()).data.last);
+        }
+
+        allow read: if seesMachinery();
+        allow create: if can(companyId, 'machinery.add')
+          && isNextId()
+          && validMachine(request.resource.data);
+        allow update: if can(companyId, 'machinery.add')
+          && noteAdded(resource.data, request.resource.data);
+        allow delete: if isDirectorOf(companyId);
+      }
+
+      // The photo of a machine's bill, kept apart so the list stays light.
+      // Added with the machine or later, never changed.
+      match /machineBills/{machineId} {
+        allow read: if seesMachinery();
+        allow create: if can(companyId, 'machinery.add')
+          && existsAfter(machinePath(machineId))
+          && request.resource.data.keys().hasOnly(['photo', 'byPhone', 'at'])
+          && request.resource.data.photo is bytes
+          && request.resource.data.photo.size() <= 800 * 1024
+          && request.resource.data.byPhone == myPhone()
+          && request.resource.data.at == request.time;
+        allow delete: if isDirectorOf(companyId);
+      }
+
+      match /machineIssues/{issueId} {
+        function validIssue(data) {
+          let machine = get(machinePath(data.machineId)).data;
+          return data.keys().hasOnly(['machineId', 'machineName', 'quantity',
+                                      'date', 'supervisorPhone',
+                                      'supervisorName', 'teamId', 'teamName',
+                                      'byPhone', 'byName', 'at'])
+            && data.machineId is string
+            && exists(machinePath(data.machineId))
+            && data.machineName == machine.name
+            && data.quantity is int
+            && data.quantity >= 1
+            && data.quantity <= machine.quantity
+            && validPastDate(data.date)
+            && data.date >= machine.purchaseDate
+            && data.teamId is string
+            && exists(/databases/$(database)/documents/companies/$(companyId)/teams/$(data.teamId))
+            && validName(data.teamName)
+            && validPhone(data.supervisorPhone)
+            && exists(userPath(data.supervisorPhone))
+            && get(userPath(data.supervisorPhone)).data.companyId == companyId
+            && validName(data.supervisorName)
+            && stampedNow(data);
+        }
+
+        // One new return, loss or breakage, the others exactly as they were
+        // (like notes; lastEventId names the new one).
+        function eventAdded(before, after) {
+          let added = after.events.diff(before.get('events', {}));
+          let e = after.events[after.lastEventId];
+          return after.diff(before).affectedKeys().hasOnly(['events', 'lastEventId'])
+            && after.events is map
+            && after.events.size() <= 100
+            && after.lastEventId is string
+            && added.addedKeys() == [after.lastEventId].toSet()
+            && added.changedKeys().size() == 0
+            && added.removedKeys().size() == 0
+            && e.keys().hasOnly(['kind', 'quantity', 'date', 'note', 'byPhone',
+                                 'byName', 'at'])
+            && e.kind in ['returned', 'lost', 'broken']
+            && e.quantity is int
+            && e.quantity >= 1
+            && e.quantity <= before.quantity
+            && validPastDate(e.date)
+            && e.date >= before.date
+            && (!('note' in e) || validNoteText(e.note))
+            && stampedNow(e);
+        }
+
+        allow read: if seesMachinery()
+          || (isActiveMemberOf(companyId)
+              && isSupervisor()
+              && resource.data.teamId in me().teamIds);
+        allow create: if can(companyId, 'machinery.add')
+          && validIssue(request.resource.data);
+        allow update: if can(companyId, 'machinery.add')
+          && (noteAdded(resource.data, request.resource.data)
+              || eventAdded(resource.data, request.resource.data));
         allow delete: if isDirectorOf(companyId);
       }
 
@@ -948,7 +1119,9 @@ service cloud.firestore {
           if !(subcollection in ['designations', 'teams', 'employees',
                                  'rates', 'rosters', 'attendance',
                                  'deletedPeople', 'aadhaar', 'notes',
-                                 'supervisorDays', 'advances'])
+                                 'supervisorDays', 'advances', 'counters',
+                                 'machines', 'machineBills',
+                                 'machineIssues'])
           && isDirectorOf(companyId);
       }
     }

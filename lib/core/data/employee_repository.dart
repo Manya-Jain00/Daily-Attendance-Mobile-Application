@@ -11,6 +11,7 @@ import '../models/company.dart';
 import '../models/day.dart';
 import '../models/employee.dart';
 import '../models/geo.dart';
+import '../models/machine.dart';
 import '../models/month.dart';
 import '../models/roster.dart';
 import '../models/supervisor_day.dart';
@@ -160,6 +161,68 @@ abstract class EmployeeRepository {
   /// Deletes a wrong advance, so it can be entered again. Director access
   /// only.
   Future<void> deleteAdvance(String advanceId);
+
+  // ---- Machinery register (Phase 13) -------------------------------------
+
+  /// Every machine entry, M-0001 first. Director access and
+  /// [Perm.machinerySee]; the server refuses anyone else.
+  Stream<List<Machine>> watchMachines();
+
+  /// Issue entries, newest first: every one for director access and
+  /// [Perm.machinerySee], and a supervisor's own teams' only.
+  Stream<List<MachineIssue>> watchMachineIssues();
+
+  /// The photo of [machineId]'s bill, or null when none was added.
+  Future<Uint8List?> readMachineBill(String machineId);
+
+  /// Adds a machine entry under the next free ID (M-0001, M-0002, …), with
+  /// the photo of its [bill] if there is one, stamped with who entered it
+  /// and the server time ([Perm.machineryAdd]). Returns the ID.
+  Future<String> addMachine({
+    required String name,
+    required int quantity,
+    required Day purchaseDate,
+    required double totalPrice,
+    String supplier = '',
+    Uint8List? bill,
+  });
+
+  /// Adds the bill's photo to a machine entry saved without one
+  /// ([Perm.machineryAdd]). It can't be changed afterwards.
+  Future<void> addMachineBill(String machineId, Uint8List bill);
+
+  /// Adds a note to a machine entry ([Perm.machineryAdd]).
+  Future<void> addMachineNote(String machineId, String text);
+
+  /// Deletes a wrong machine entry, its bill and its issue entries.
+  /// Director access only. Its ID is never used again.
+  Future<void> deleteMachine(String machineId);
+
+  /// Lends [quantity] of [machine] to [supervisor] for [team], on [date]
+  /// ([Perm.machineryAdd]).
+  Future<void> issueMachine({
+    required Machine machine,
+    required int quantity,
+    required Day date,
+    required AppUser supervisor,
+    required Team team,
+  });
+
+  /// Records [quantity] of an issue entry's machines returned, lost or
+  /// broken on [date] ([Perm.machineryAdd]).
+  Future<void> addIssueEvent(
+    String issueId, {
+    required IssueEventKind kind,
+    required int quantity,
+    required Day date,
+    String note = '',
+  });
+
+  /// Adds a note to an issue entry ([Perm.machineryAdd]).
+  Future<void> addIssueNote(String issueId, String text);
+
+  /// Deletes a wrong issue entry. Director access only.
+  Future<void> deleteMachineIssue(String issueId);
 
   /// Saves [teamId]'s list for [month].
   Future<void> saveRoster(String teamId, Month month, List<String> empIds);

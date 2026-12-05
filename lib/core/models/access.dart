@@ -45,7 +45,15 @@ enum Perm {
 
   /// Records advance payments and adds notes to them (Phase 12). Everyone
   /// sees advances where they see pay; only director access deletes one.
-  advancesAdd('advances.add');
+  advancesAdd('advances.add'),
+
+  /// The machinery register (Phase 13): machines, where they are, their
+  /// bills and the Excel file.
+  machinerySee('machinery.see'),
+
+  /// Adds machines, issues them to teams, records returns, losses and
+  /// breakages, and adds notes. Only director access deletes.
+  machineryAdd('machinery.add');
 
   const Perm(this.key);
 
@@ -71,8 +79,10 @@ enum Perm {
       if (perms.contains(p)) p.key,
   ];
 
-  /// Seeing everything, changing nothing: what View only access gave.
-  static const seeOnly = {
+  /// What View only access gave, from before Phase 10. A Custom
+  /// designation saved without a list of rights means this (the security
+  /// rules agree, so it never changes).
+  static const viewOnly = {
     attendanceSee,
     employeesSee,
     teamsSee,
@@ -81,16 +91,20 @@ enum Perm {
     reportsSee,
   };
 
+  /// Seeing everything, changing nothing.
+  static const seeOnly = {...viewOnly, machinerySee};
+
   /// The director's accountant (2026-12-05): sees everything, adds and
   /// changes workers and their daily wage, deactivates and reactivates them.
   /// Doesn't mark attendance, and deletes nothing. Records advance
-  /// payments (Phase 12).
+  /// payments (Phase 12) and keeps the machinery register (Phase 13).
   static const accountant = {
     ...seeOnly,
     employeesEdit,
     employeesDeactivate,
     ratesEdit,
     advancesAdd,
+    machineryAdd,
   };
 }
 
@@ -138,6 +152,13 @@ class PermArea {
     PermArea('Reports and Excel', [(Perm.reportsSee, 'See and share')]),
     PermArea('Advance payments', [
       (Perm.advancesAdd, 'Add, and add notes to them'),
+    ]),
+    PermArea('Machinery register', [
+      (Perm.machinerySee, 'See'),
+      (
+        Perm.machineryAdd,
+        'Add machines, issue them, record returns and losses, add notes',
+      ),
     ]),
   ];
 

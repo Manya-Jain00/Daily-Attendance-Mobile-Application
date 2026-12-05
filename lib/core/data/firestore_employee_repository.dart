@@ -12,6 +12,7 @@ import '../models/company.dart';
 import '../models/day.dart';
 import '../models/employee.dart';
 import '../models/geo.dart';
+import '../models/machine.dart';
 import '../models/month.dart';
 import '../models/roster.dart';
 import '../models/supervisor_day.dart';
@@ -415,6 +416,198 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
   @override
   Future<void> deleteAdvance(String advanceId) =>
       guardFirestore(() => _advances.doc(advanceId).delete());
+
+  // ---- Machinery register (Phase 13) -------------------------------------
+
+  CollectionReference<Map<String, dynamic>> get _machines =>
+      _company.collection('machines');
+
+  CollectionReference<Map<String, dynamic>> get _machineIssues =>
+      _company.collection('machineIssues');
+
+  CollectionReference<Map<String, dynamic>> get _machineBills =>
+      _company.collection('machineBills');
+
+  /// The last machine number given out, so IDs are never used twice.
+  DocumentReference<Map<String, dynamic>> get _machineCounter =>
+      _company.collection('counters').doc('machines');
+
+  Map<String, Object> _stamp() => {
+    'byPhone': supervisor.phone,
+    'byName': supervisor.name,
+    'at': FieldValue.serverTimestamp(),
+  };
+
+  @override
+  Stream<List<Machine>> watchMachines() => friendlyErrors(
+    _machines.snapshots().map(
+      (q) =>
+          q.docs
+              .map((d) => Machine.fromMap(d.id, plainData(d.data())))
+              .nonNulls
+              .toList()
+            ..sort(Machine.byId),
+    ),
+  );
+
+  /// A supervisor may only read their own teams' entries, so they ask for
+  /// just those (the rules check each team asked for).
+  @override
+  Stream<List<MachineIssue>> watchMachineIssues() {
+    Query<Map<String, dynamic>> query = _machineIssues;
+    if (!seesAllTeams) {
+      if (myTeamIds.isEmpty) return Stream.value(const []);
+      query = query.where('teamId', whereIn: myTeamIds.take(30).toList());
+    }
+    return friendlyErrors(
+      query.snapshots().map(
+        (q) =>
+            q.docs
+                .map((d) => MachineIssue.fromMap(d.id, plainData(d.data())))
+                .nonNulls
+                .toList()
+              ..sort(MachineIssue.newestFirst),
+      ),
+    );
+  }
+
+  @override
+  Future<Uint8List?> readMachineBill(String machineId) =>
+      guardFirestore(() async {
+        final doc = await _machineBills.doc(machineId).get();
+        final photo = doc.data()?['photo'];
+        return photo is Blob ? photo.bytes : null;
+      });
+
+  /// In a transaction with the counter, so two people adding at once get
+  /// different IDs; the rules check the ID is the next one.
+  @override
+  Future<String> addMachine({
+    required String name,
+    required int quantity,
+    required Day purchaseDate,
+    required double totalPrice,
+    String supplier = '',
+    Uint8List? bill,
+  }) => guardFirestore(
+    () => _db.runTransaction((tx) async {
+      final counter = await tx.get(_machineCounter);
+      final next = ((counter.data()?['last'] as num?)?.toInt() ?? 0) + 1;
+      final id = Machine.idFor(next);
+      tx.set(_machines.doc(id), {
+        'name': name.trim(),
+        'quantity': quantity,
+        'purchaseDate': purchaseDate.key,
+        'totalPrice': roundMoney(totalPrice),
+        if (supplier.trim().isNotEmpty) 'supplier': supplier.trim(),
+        ..._stamp(),
+      });
+      tx.set(_machineCounter, {'last': next});
+      if (bill != null) {
+        tx.set(_machineBills.doc(id), {'photo': Blob(bill), ..._billStamp()});
+      }
+      return id;
+    }),
+  );
+
+  Map<String, Object> _billStamp() => {
+    'byPhone': supervisor.phone,
+    'at': FieldValue.serverTimestamp(),
+  };
+
+  @override
+  Future<void> addMachineBill(String machineId, Uint8List bill) =>
+      guardFirestore(
+        () => _machineBills.doc(machineId).set({
+          'photo': Blob(bill),
+          ..._billStamp(),
+        }),
+      );
+
+  /// Notes are a map keyed by a new id, and `lastNoteId` names the one
+  /// added: the rules check that only that one is new.
+  Future<void> _addEntryNote(
+    DocumentReference<Map<String, dynamic>> ref,
+    String text,
+  ) => guardFirestore(() {
+    final id = _machineIssues.doc().id;
+    return ref.update({
+      'notes.$id': {'text': text.trim(), ..._stamp()},
+      'lastNoteId': id,
+    });
+  });
+
+  @override
+  Future<void> addMachineNote(String machineId, String text) =>
+      _addEntryNote(_machines.doc(machineId), text);
+
+  @override
+  Future<void> deleteMachine(String machineId) => guardFirestore(() async {
+    final issues = await _machineIssues
+        .where('machineId', isEqualTo: machineId)
+        .get();
+    final batch = _db.batch();
+    for (final d in issues.docs) {
+      batch.delete(d.reference);
+    }
+    batch
+      ..delete(_machineBills.doc(machineId))
+      ..delete(_machines.doc(machineId));
+    await batch.commit();
+  });
+
+  @override
+  Future<void> issueMachine({
+    required Machine machine,
+    required int quantity,
+    required Day date,
+    required AppUser supervisor,
+    required Team team,
+  }) => guardFirestore(
+    () => _machineIssues.add({
+      'machineId': machine.id,
+      'machineName': machine.name,
+      'quantity': quantity,
+      'date': date.key,
+      'supervisorPhone': supervisor.phone,
+      'supervisorName': supervisor.name.trim().isEmpty
+          ? supervisor.phone
+          : supervisor.name.trim(),
+      'teamId': team.id,
+      'teamName': team.name.trim().isEmpty ? team.id : team.name.trim(),
+      ..._stamp(),
+    }),
+  );
+
+  /// Like notes: a map keyed by a new id, `lastEventId` naming the new one.
+  @override
+  Future<void> addIssueEvent(
+    String issueId, {
+    required IssueEventKind kind,
+    required int quantity,
+    required Day date,
+    String note = '',
+  }) => guardFirestore(() {
+    final id = _machineIssues.doc().id;
+    return _machineIssues.doc(issueId).update({
+      'events.$id': {
+        'kind': kind.name,
+        'quantity': quantity,
+        'date': date.key,
+        if (note.trim().isNotEmpty) 'note': note.trim(),
+        ..._stamp(),
+      },
+      'lastEventId': id,
+    });
+  });
+
+  @override
+  Future<void> addIssueNote(String issueId, String text) =>
+      _addEntryNote(_machineIssues.doc(issueId), text);
+
+  @override
+  Future<void> deleteMachineIssue(String issueId) =>
+      guardFirestore(() => _machineIssues.doc(issueId).delete());
 
   @override
   Future<void> saveRoster(String teamId, Month month, List<String> empIds) =>

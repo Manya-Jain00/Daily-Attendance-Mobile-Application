@@ -1,0 +1,917 @@
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/data/company_repository.dart';
+import '../../core/data/employee_repository.dart';
+import '../../core/export/machinery_workbook.dart';
+import '../../core/models/access.dart';
+import '../../core/models/added_note.dart';
+import '../../core/models/machine.dart';
+import '../../core/phone_number.dart';
+import '../../core/theme/app_colors.dart';
+import '../../shared/widgets/brand_app_bar.dart';
+import '../../shared/widgets/load_state.dart';
+import '../director/reports_page.dart'
+    show ShareFile, moneyText, shareWithPhone;
+import '../supervisor/attendance_page.dart' show markedTimeText;
+import 'machinery_forms.dart';
+
+/// The machinery register (Phase 13), opened from the wrench in the top
+/// bar. The firm buys machines and lends them to teams, like a library
+/// lends books.
+///
+/// Director access and [Perm.machinerySee] see every machine entry, where
+/// its machines are and every issue entry; [Perm.machineryAdd] adds
+/// machines and issue, return, lost and broken entries and notes; only
+/// director access deletes. A supervisor sees, read only, what is issued to
+/// their own teams.
+class MachineryPage extends StatelessWidget {
+  const MachineryPage({
+    super.key,
+    required this.repository,
+    this.share = shareWithPhone,
+  });
+
+  final EmployeeRepository repository;
+  final ShareFile share;
+
+  /// Whether [repository]'s person gets the wrench: director access,
+  /// Custom access that sees the register, and supervisors.
+  static bool opensFor(EmployeeRepository repository) =>
+      !repository.seesAllTeams ||
+      repository.can(Perm.machinerySee) ||
+      repository.can(Perm.machineryAdd);
+
+  @override
+  Widget build(BuildContext context) {
+    if (!repository.seesAllTeams) {
+      return _TeamMachinesPage(repository: repository);
+    }
+    return _RegisterPage(repository: repository, share: share);
+  }
+}
+
+/// The top-bar button that opens the register.
+class MachineryButton extends StatelessWidget {
+  const MachineryButton({super.key, required this.repository});
+
+  final EmployeeRepository repository;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: 'Machinery register',
+    icon: const Icon(Icons.construction_outlined),
+    onPressed: () => Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MachineryPage(repository: repository),
+      ),
+    ),
+  );
+}
+
+// ---- Director and Custom access --------------------------------------------
+
+class _RegisterPage extends StatefulWidget {
+  const _RegisterPage({required this.repository, required this.share});
+
+  final EmployeeRepository repository;
+  final ShareFile share;
+
+  @override
+  State<_RegisterPage> createState() => _RegisterPageState();
+}
+
+class _RegisterPageState extends State<_RegisterPage> {
+  EmployeeRepository get _repo => widget.repository;
+  late final _machines = _repo.watchMachines();
+  late final _issues = _repo.watchMachineIssues();
+  final _shareKey = GlobalKey();
+
+  bool get _canAdd => _repo.can(Perm.machineryAdd);
+
+  Future<void> _add() async {
+    final id = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => AddMachinePage(repository: _repo)),
+    );
+    if (id != null && mounted) showMessage(context, 'Saved as $id.');
+  }
+
+  Future<void> _share(List<Machine> machines, List<MachineIssue> issues) async {
+    final box = _shareKey.currentContext?.findRenderObject() as RenderBox?;
+    final origin = box == null
+        ? null
+        : box.localToGlobal(Offset.zero) & box.size;
+    try {
+      await widget.share(
+        fileName: 'Machinery register.xlsx',
+        bytes: machineryWorkbook(machines, issues),
+        mimeType:
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        subject: 'Machinery register',
+        origin: origin,
+      );
+    } on Exception catch (e) {
+      if (mounted) showMessage(context, 'Could not share the register: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<Machine>>(
+      stream: _machines,
+      builder: (context, machinesSnap) => StreamBuilder<List<MachineIssue>>(
+        stream: _issues,
+        builder: (context, issuesSnap) {
+          final loading = loadStateFor([machinesSnap, issuesSnap]);
+          final machines = machinesSnap.data ?? const [];
+          final issues = issuesSnap.data ?? const [];
+          return DefaultTabController(
+            length: 2,
+            child: Scaffold(
+              appBar: BrandAppBar(
+                title: 'Machinery register',
+                actions: [
+                  if (loading == null)
+                    IconButton(
+                      key: _shareKey,
+                      tooltip: 'Share as Excel',
+                      icon: const Icon(Icons.ios_share),
+                      onPressed: () => _share(machines, issues),
+                    ),
+                ],
+              ),
+              floatingActionButton: _canAdd
+                  ? FloatingActionButton.extended(
+                      onPressed: _add,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add machine'),
+                    )
+                  : null,
+              body:
+                  loading ??
+                  Column(
+                    children: [
+                      const TabBar(
+                        tabs: [
+                          Tab(text: 'Machines'),
+                          Tab(text: 'Issued'),
+                        ],
+                      ),
+                      Expanded(
+                        child: TabBarView(
+                          children: [
+                            _MachineList(
+                              repository: _repo,
+                              machines: machines,
+                              issues: issues,
+                            ),
+                            _IssueList(repository: _repo, issues: issues),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _MachineList extends StatelessWidget {
+  const _MachineList({
+    required this.repository,
+    required this.machines,
+    required this.issues,
+  });
+
+  final EmployeeRepository repository;
+  final List<Machine> machines;
+  final List<MachineIssue> issues;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (machines.isEmpty) {
+      return EmptyState(
+        icon: Icons.construction_outlined,
+        title: 'No machines yet',
+        message: repository.can(Perm.machineryAdd)
+            ? 'When the firm buys machinery, tap Add machine. Each entry '
+                  'gets its own ID (M-0001, M-0002, …).'
+            : 'Machines the firm buys show here, with where they are.',
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+      children: [
+        for (final m in machines)
+          Card(
+            margin: const EdgeInsets.only(top: 8),
+            child: ListTile(
+              title: Text('${m.name} · ${m.id}'),
+              subtitle: Text(
+                MachineStock.of(m, issues).summary,
+                style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MachineDetailPage(
+                    repository: repository,
+                    machineId: m.id,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Every issue entry, newest first; those with machines still out on top.
+class _IssueList extends StatelessWidget {
+  const _IssueList({required this.repository, required this.issues});
+
+  final EmployeeRepository repository;
+  final List<MachineIssue> issues;
+
+  @override
+  Widget build(BuildContext context) {
+    if (issues.isEmpty) {
+      return const EmptyState(
+        icon: Icons.local_shipping_outlined,
+        title: 'Nothing issued yet',
+        message: 'Machines issued to teams show here, newest first.',
+      );
+    }
+    final out = [
+      for (final i in issues)
+        if (i.out > 0) i,
+    ];
+    final done = [
+      for (final i in issues)
+        if (i.out <= 0) i,
+    ];
+    final theme = Theme.of(context);
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 4),
+      child: Text(text, style: theme.textTheme.titleSmall),
+    );
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+      children: [
+        if (out.isNotEmpty) heading('Out with teams'),
+        for (final i in out)
+          IssueCard(issue: i, repository: repository, showMachine: true),
+        if (done.isNotEmpty) heading('All back, lost or broken'),
+        for (final i in done)
+          IssueCard(issue: i, repository: repository, showMachine: true),
+      ],
+    );
+  }
+}
+
+/// One machine entry: its details, the bill, where its machines are, its
+/// notes and its issue entries.
+class MachineDetailPage extends StatefulWidget {
+  const MachineDetailPage({
+    super.key,
+    required this.repository,
+    required this.machineId,
+  });
+
+  final EmployeeRepository repository;
+  final String machineId;
+
+  @override
+  State<MachineDetailPage> createState() => _MachineDetailPageState();
+}
+
+class _MachineDetailPageState extends State<MachineDetailPage> {
+  EmployeeRepository get _repo => widget.repository;
+  late final _machines = _repo.watchMachines();
+  late final _issues = _repo.watchMachineIssues();
+  late Future<Uint8List?> _bill = _repo.readMachineBill(widget.machineId);
+
+  bool get _canAdd => _repo.can(Perm.machineryAdd);
+
+  Future<void> _addNote(Machine m) async {
+    final text = await showDialog<String>(
+      context: context,
+      builder: (_) => NoteDialog(about: '${m.name} (${m.id}).'),
+    );
+    if (text == null || text.trim().isEmpty || !mounted) return;
+    try {
+      await _repo.addMachineNote(m.id, text);
+      if (mounted) showMessage(context, 'Note added.');
+    } on DataFailure catch (e) {
+      if (mounted) showMessage(context, e.message);
+    }
+  }
+
+  Future<void> _addBill(Machine m) async {
+    final bill = await pickBillPhoto(context);
+    if (bill == null || !mounted) return;
+    try {
+      await _repo.addMachineBill(m.id, bill);
+      if (!mounted) return;
+      setState(() {
+        _bill = Future.value(bill);
+      });
+      showMessage(context, 'Bill added.');
+    } on DataFailure catch (e) {
+      if (mounted) showMessage(context, e.message);
+    }
+  }
+
+  Future<void> _issue(Machine m, MachineStock stock) async {
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => IssueMachinePage(
+          repository: _repo,
+          machine: m,
+          inStore: stock.inStore,
+        ),
+      ),
+    );
+    if (saved == true && mounted) showMessage(context, 'Issued.');
+  }
+
+  Future<void> _delete(Machine m, int issueCount) async {
+    final sure = await confirmDelete(
+      context,
+      title: 'Delete ${m.id}?',
+      message: [
+        '${m.name}, ${m.quantity} bought on ${m.purchaseDate.longLabel}.',
+        if (issueCount > 0)
+          'Its $issueCount issue ${issueCount == 1 ? 'entry goes' : 'entries go'} '
+              'too.',
+        'The ID ${m.id} is not used again. If something was wrong, add the '
+            'machine again correctly afterwards.',
+      ].join(' '),
+    );
+    if (!sure || !mounted) return;
+    try {
+      await _repo.deleteMachine(m.id);
+      if (!mounted) return;
+      Navigator.pop(context);
+      showMessage(context, '${m.id} deleted.');
+    } on DataFailure catch (e) {
+      if (mounted) showMessage(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<Machine>>(
+      stream: _machines,
+      builder: (context, machinesSnap) => StreamBuilder<List<MachineIssue>>(
+        stream: _issues,
+        builder: (context, issuesSnap) {
+          final loading = loadStateFor([machinesSnap, issuesSnap]);
+          final machine = machinesSnap.data
+              ?.where((m) => m.id == widget.machineId)
+              .firstOrNull;
+          final issues = [
+            for (final i in issuesSnap.data ?? const <MachineIssue>[])
+              if (i.machineId == widget.machineId) i,
+          ];
+          return Scaffold(
+            appBar: BrandAppBar(
+              title: machine?.id ?? widget.machineId,
+              actions: [
+                if (machine != null && _repo.isDirector)
+                  IconButton(
+                    tooltip: 'Delete this machine entry',
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () => _delete(machine, issues.length),
+                  ),
+              ],
+            ),
+            body:
+                loading ??
+                (machine == null
+                    ? const EmptyState(
+                        icon: Icons.construction_outlined,
+                        title: 'Not found',
+                        message: 'This machine entry was deleted.',
+                      )
+                    : _buildBody(machine, issues)),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildBody(Machine m, List<MachineIssue> issues) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final stock = MachineStock.of(m, issues);
+    Widget fact(String label, String value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 130,
+            child: Text(label, style: TextStyle(color: muted)),
+          ),
+          Expanded(child: Text(value)),
+        ],
+      ),
+    );
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(m.name, style: theme.textTheme.titleLarge),
+                const SizedBox(height: 8),
+                fact('Quantity bought', '${m.quantity}'),
+                fact('Purchase date', m.purchaseDate.longLabel),
+                fact('Total price', moneyText(m.totalPrice)),
+                if (m.quantity > 1)
+                  fact('Price per machine', moneyText(m.pricePerMachine)),
+                if (m.supplier.isNotEmpty) fact('Supplier', m.supplier),
+                const SizedBox(height: 4),
+                Text(
+                  enteredText(m.byPhone, m.byName, m.at, _repo.myPhone),
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
+                _BillRow(
+                  bill: _bill,
+                  onAdd: _canAdd ? () => _addBill(m) : null,
+                ),
+                NotesList(notes: m.notes, myPhone: _repo.myPhone),
+                if (_canAdd)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: () => _addNote(m),
+                      icon: const Icon(Icons.sticky_note_2_outlined),
+                      label: const Text('Add a note'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        Card(
+          margin: const EdgeInsets.only(top: 8),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Where they are', style: theme.textTheme.titleMedium),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _Count('In store', stock.inStore, AppColors.present),
+                    _Count('Out with teams', stock.out, AppColors.blue),
+                    _Count('Lost', stock.lost, AppColors.absent),
+                    _Count('Broken', stock.broken, AppColors.pending),
+                  ],
+                ),
+                if (_canAdd) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: stock.inStore > 0
+                        ? () => _issue(m, stock)
+                        : null,
+                    icon: const Icon(Icons.local_shipping_outlined),
+                    label: Text(
+                      stock.inStore > 0 ? 'Issue to a team' : 'None in store',
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: 4),
+          child: Text('History', style: theme.textTheme.titleSmall),
+        ),
+        if (issues.isEmpty)
+          Text('Not issued yet.', style: TextStyle(color: muted))
+        else
+          for (final i in issues)
+            IssueCard(issue: i, repository: _repo, showMachine: false),
+      ],
+    );
+  }
+}
+
+class _Count extends StatelessWidget {
+  const _Count(this.label, this.count, this.color);
+
+  final String label;
+  final int count;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Column(
+      children: [
+        Text(
+          '$count',
+          style: Theme.of(context).textTheme.titleLarge
+              ?.copyWith(color: color, fontWeight: FontWeight.w700),
+        ),
+        Text(label, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    ),
+  );
+}
+
+/// "See the bill" (full screen), or "Add the bill's photo" when none was
+/// added and [onAdd] is given.
+class _BillRow extends StatelessWidget {
+  const _BillRow({required this.bill, required this.onAdd});
+
+  final Future<Uint8List?> bill;
+  final VoidCallback? onAdd;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List?>(
+    future: bill,
+    builder: (context, snap) {
+      if (snap.connectionState != ConnectionState.done) {
+        return const Padding(
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: LinearProgressIndicator(),
+        );
+      }
+      final photo = snap.data;
+      if (photo != null) {
+        return Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => Scaffold(
+                  backgroundColor: Colors.black,
+                  appBar: const BrandAppBar(title: 'Bill'),
+                  body: InteractiveViewer(
+                    maxScale: 5,
+                    child: Center(child: Image.memory(photo)),
+                  ),
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.receipt_long_outlined),
+            label: const Text('See the bill'),
+          ),
+        );
+      }
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: onAdd == null
+            ? Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  snap.hasError ? 'The bill could not be loaded.' : 'No bill.',
+                ),
+              )
+            : TextButton.icon(
+                onPressed: onAdd,
+                icon: const Icon(Icons.add_a_photo_outlined),
+                label: const Text("Add the bill's photo"),
+              ),
+      );
+    },
+  );
+}
+
+// ---- Supervisors -----------------------------------------------------------
+
+/// What is issued to a supervisor's own teams, read only.
+class _TeamMachinesPage extends StatefulWidget {
+  const _TeamMachinesPage({required this.repository});
+
+  final EmployeeRepository repository;
+
+  @override
+  State<_TeamMachinesPage> createState() => _TeamMachinesPageState();
+}
+
+class _TeamMachinesPageState extends State<_TeamMachinesPage> {
+  late final _issues = widget.repository.watchMachineIssues();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: const BrandAppBar(title: 'Machinery'),
+      body: StreamBuilder<List<MachineIssue>>(
+        stream: _issues,
+        builder: (context, snap) {
+          final loading = loadStateFor([snap]);
+          if (loading != null) return loading;
+          final issues = snap.data!;
+          if (issues.isEmpty) {
+            return EmptyState(
+              icon: Icons.construction_outlined,
+              title: 'No machines issued',
+              message: widget.repository.myTeamIds.isEmpty
+                  ? 'You have no teams yet. Machines issued to your teams '
+                        'will show here.'
+                  : 'Machines the accountant issues to your teams show here.',
+            );
+          }
+          final out = issues.fold(0, (s, i) => s + (i.out > 0 ? i.out : 0));
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+            children: [
+              Text(
+                '$out ${out == 1 ? 'machine' : 'machines'} with your teams now',
+                style: theme.textTheme.titleMedium,
+              ),
+              for (final i in issues)
+                IssueCard(
+                  issue: i,
+                  repository: widget.repository,
+                  showMachine: true,
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ---- Shared ----------------------------------------------------------------
+
+/// "Entered by you · 10:15 AM".
+String enteredText(String phone, String name, DateTime? at, String myPhone) => [
+  'Entered by ${whoText(phone, name, myPhone)}',
+  if (at != null) markedTimeText(at),
+].join(' · ');
+
+/// "you", their name, or their number.
+String whoText(String phone, String name, String myPhone) => phone == myPhone
+    ? 'you'
+    : name.isEmpty
+    ? PhoneNumber.format(phone)
+    : name;
+
+/// Notes added later, oldest first, each with who and when.
+class NotesList extends StatelessWidget {
+  const NotesList({super.key, required this.notes, required this.myPhone});
+
+  final List<AddedNote> notes;
+  final String myPhone;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final n in notes)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.sticky_note_2_outlined,
+                  size: 16,
+                  color: AppColors.pending,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: n.text),
+                        TextSpan(
+                          text: [
+                            '  ${whoText(n.byPhone, n.byName, myPhone)}',
+                            if (n.at case final at?) markedTimeText(at),
+                          ].join(' · '),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// One issue entry: how many of which machine, when, to whom, what came
+/// back or was lost or broken, and its notes. Those with
+/// [Perm.machineryAdd] record returns, losses and notes from its menu;
+/// director access deletes it.
+class IssueCard extends StatelessWidget {
+  const IssueCard({
+    super.key,
+    required this.issue,
+    required this.repository,
+    required this.showMachine,
+  });
+
+  final MachineIssue issue;
+  final EmployeeRepository repository;
+
+  /// Shows the machine's name and ID (not needed on its own page).
+  final bool showMachine;
+
+  Future<void> _event(BuildContext context, IssueEventKind kind) async {
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) =>
+          IssueEventDialog(repository: repository, issue: issue, kind: kind),
+    );
+    if (saved == true && context.mounted) {
+      showMessage(context, '${kind.label} recorded.');
+    }
+  }
+
+  Future<void> _note(BuildContext context) async {
+    final text = await showDialog<String>(
+      context: context,
+      builder: (_) => NoteDialog(
+        about:
+            '${issue.quantity} × ${issue.machineName} issued to '
+            '${issue.teamName} on ${issue.date.label}.',
+      ),
+    );
+    if (text == null || text.trim().isEmpty || !context.mounted) return;
+    try {
+      await repository.addIssueNote(issue.id, text);
+      if (context.mounted) showMessage(context, 'Note added.');
+    } on DataFailure catch (e) {
+      if (context.mounted) showMessage(context, e.message);
+    }
+  }
+
+  Future<void> _delete(BuildContext context) async {
+    final sure = await confirmDelete(
+      context,
+      title: 'Delete this issue entry?',
+      message:
+          '${issue.quantity} × ${issue.machineName} (${issue.machineId}) '
+          'issued to ${issue.teamName} on ${issue.date.longLabel}, with what '
+          'came back or was lost or broken. If something was wrong, issue it '
+          'again correctly afterwards.',
+    );
+    if (!sure || !context.mounted) return;
+    try {
+      await repository.deleteMachineIssue(issue.id);
+      if (context.mounted) showMessage(context, 'Issue entry deleted.');
+    } on DataFailure catch (e) {
+      if (context.mounted) showMessage(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final canAdd = repository.can(Perm.machineryAdd);
+    final canDelete = repository.isDirector;
+    final me = repository.myPhone;
+    final i = issue;
+    return Card(
+      margin: const EdgeInsets.only(top: 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    showMachine
+                        ? '${i.quantity} × ${i.machineName} · ${i.machineId}'
+                        : '${i.quantity} issued · ${i.date.label}',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  Text(
+                    [
+                      if (showMachine) i.date.label,
+                      i.teamName,
+                      'to ${whoText(i.supervisorPhone, i.supervisorName, me)}',
+                    ].join(' · '),
+                  ),
+                  Text(
+                    i.out > 0
+                        ? '${i.out} still out'
+                        : 'None out: ${[if (i.returned > 0) '${i.returned} returned', if (i.lost > 0) '${i.lost} lost', if (i.broken > 0) '${i.broken} broken'].join(', ')}',
+                    style: TextStyle(
+                      color: i.out > 0 ? AppColors.blue : AppColors.present,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  for (final e in i.events)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        [
+                          '${e.quantity} ${e.kind.word} ${e.date.label}',
+                          if (e.note.isNotEmpty) e.note,
+                          whoText(e.byPhone, e.byName, me),
+                        ].join(' · '),
+                        style: TextStyle(
+                          color: e.kind == IssueEventKind.returned
+                              ? null
+                              : AppColors.absent,
+                        ),
+                      ),
+                    ),
+                  Text(
+                    enteredText(i.byPhone, i.byName, i.at, me),
+                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                  ),
+                  NotesList(notes: i.notes, myPhone: me),
+                ],
+              ),
+            ),
+            if (canAdd || canDelete)
+              PopupMenuButton<String>(
+                tooltip: 'More for this issue entry',
+                onSelected: (v) => switch (v) {
+                  'note' => _note(context),
+                  'delete' => _delete(context),
+                  _ => _event(context, IssueEventKind.tryParse(v)!),
+                },
+                itemBuilder: (_) => [
+                  if (canAdd && i.out > 0) ...[
+                    const PopupMenuItem(
+                      value: 'returned',
+                      child: Text('Returned to store'),
+                    ),
+                    const PopupMenuItem(value: 'lost', child: Text('Lost')),
+                    const PopupMenuItem(value: 'broken', child: Text('Broken')),
+                  ],
+                  if (canAdd)
+                    const PopupMenuItem(
+                      value: 'note',
+                      child: Text('Add a note'),
+                    ),
+                  if (canDelete)
+                    const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Asks before deleting; true when confirmed.
+Future<bool> confirmDelete(
+  BuildContext context, {
+  required String title,
+  required String message,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    ) ??
+    false;
