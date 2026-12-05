@@ -40,6 +40,7 @@ void main() {
     double amount, {
     String id = '',
     String note = '',
+    List<AdvanceNote> notes = const [],
   }) => Advance(
     id: id.isEmpty ? '$empId-${date.key}-$amount' : id,
     empId: empId,
@@ -49,6 +50,7 @@ void main() {
     note: note,
     byPhone: '+919800000009',
     byName: 'Meena',
+    notes: notes,
   );
 
   late FakeEmployeeRepository repo;
@@ -187,15 +189,42 @@ void main() {
   group('the Excel file', () {
     test("each advance and the balance follow the worker's total", () {
       repo.advances.addAll([
-        advance('E1', day(7), 1000, note: 'Wedding'),
-        advance('E1', day(10), 200),
+        advance(
+          'E1',
+          day(7),
+          1000,
+          note: 'Wedding',
+          notes: const [
+            AdvanceNote(
+              id: 'n1',
+              text: 'should be 500',
+              byPhone: '+919000000001',
+              byName: 'Ravi',
+            ),
+          ],
+        ),
+        advance(
+          'E1',
+          day(10),
+          200,
+          notes: const [
+            AdvanceNote(
+              id: 'n1',
+              text: 'cash',
+              byPhone: '+919000000001',
+              byName: '',
+            ),
+          ],
+        ),
       ]);
       final sheet = unzip(
         attendanceWorkbook(report(ReportPeriod(day(1), day(15))), {}),
       )['xl/worksheets/sheet1.xml']!;
       String text(String s) => '<t xml:space="preserve">$s</t>';
       expect(sheet, contains(text('Advance')));
-      expect(sheet, contains(text('Wedding')));
+      // The note typed with it, then the notes added later.
+      expect(sheet, contains(text('Wedding; Note by Ravi: should be 500')));
+      expect(sheet, contains(text('Note: cash')));
       expect(sheet, contains(text('Balance to pay')));
 
       // Asha's block (the first): title, heading, 15 days, total, then

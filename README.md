@@ -499,6 +499,7 @@ Built 2026-12-06, to be tested on the emulator and released together with Phases
 - [x] Emulator (2026-12-06): the director ticked the new right on the Accountant designation saved before Phase 12 (it showed as Custom until then); the accountant added advances (warning shown, ₹0 earned so far), added a note, had no Delete; the director saw them in Reports and the Excel file (advance rows, Balance to pay, summary columns) and deleted a wrong one; the supervisor saw their team's advance, balance and the notes, with no Advance payments button
 - [ ] **Publish the rules together with the new APK** (with Phases 10 and 11)
 - [x] Supervisors also see each advance's note and the notes added later, one line per advance on the Reports cards (director, 2026-12-06)
+- [x] The Excel file's advance rows carry the notes added later too, after the note typed with it: "for a wedding; Note by Meena: should be ₹500" (director, 2026-12-06; checked on the emulator)
 
 Feasibility: all of this is possible with the current setup (Flutter + Firestore). The director's phone notification needs Cloud Functions and Cloud Messaging, which the Blaze plan already allows. Order: Phase 10 first, because the accountant's new access, advances and the machinery register depend on it.
 

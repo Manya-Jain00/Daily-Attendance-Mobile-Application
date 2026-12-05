@@ -79,6 +79,13 @@ class Advance {
   /// Oldest first.
   final List<AdvanceNote> notes;
 
+  /// "Note by Meena: should be ₹500" for each note added later, oldest
+  /// first, as shown on Reports and in the Excel file.
+  List<String> get addedNotesText => [
+    for (final n in notes)
+      'Note${n.byName.isEmpty ? '' : ' by ${n.byName}'}: ${n.text}',
+  ];
+
   /// Longest note, typed with it or added later.
   static const maxNote = 200;
 

@@ -636,9 +636,7 @@ class _EmployeeCard extends StatelessWidget {
                     '${moneyText(a.amount)} on ${a.date.day} '
                         '${a.date.monthOf.name.substring(0, 3)}'
                         '${a.note.isEmpty ? '' : ': ${a.note}'}',
-                    for (final n in a.notes)
-                      '  Note${n.byName.isEmpty ? '' : ' by ${n.byName}'}: '
-                          '${n.text}',
+                    for (final n in a.addedNotesText) '  $n',
                   ].join('\n'),
                   style: theme.textTheme.bodySmall?.copyWith(color: muted),
                 ),

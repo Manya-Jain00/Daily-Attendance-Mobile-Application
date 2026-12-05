@@ -248,15 +248,17 @@ _Block _addBlock(
     return _Block(name, nameStyle, total, null);
   }
 
-  // Each advance: its date, "Advance", the amount under D*A, and its note.
+  // Each advance: its date, "Advance", the amount under D*A, and its note
+  // followed by any notes added later ("…; Note by Meena: should be ₹500").
   final firstAdvance = sheet.nextRow;
   for (final a in row.advances) {
+    final notes = [if (a.note.isNotEmpty) a.note, ...a.addedNotesText];
     sheet.addRow([
       _text(sheetDate(a.date)),
       _text('Advance'),
       for (var i = 2; i < 7; i++) _text(null),
       XlsxCell(a.amount, style: XlsxStyle.money),
-      _text(a.note),
+      _text(notes.isEmpty ? null : notes.join('; ')),
     ]);
   }
   final lastAdvance = sheet.nextRow - 1;
