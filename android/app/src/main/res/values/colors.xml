@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app's purple (AppColors.purple), for phone notifications. -->
+    <color name="notification_color">#6A3DE8</color>
+</resources>

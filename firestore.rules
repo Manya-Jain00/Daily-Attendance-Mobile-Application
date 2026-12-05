@@ -395,6 +395,23 @@ service cloud.firestore {
 
     // ---- Companies ---------------------------------------------------------
 
+    // Phone notifications of Alerts (Phase 10): a phone's notification
+    // address (FCM token, the document id) and who is logged in on it. Only
+    // the Cloud Function reads them (it sends to the company's active
+    // director access). Whoever logs in on the phone saves it under their own
+    // number, taking it over from the last person; they remove it when they
+    // log out. Only that phone knows its address, so nobody can take over
+    // another phone's.
+    match /devices/{token} {
+      allow create, update: if hasPhone()
+        && token.size() <= 500
+        && request.resource.data.keys().hasOnly(['phone', 'updatedAt'])
+        && request.resource.data.phone == myPhone()
+        && request.resource.data.updatedAt == request.time;
+
+      allow delete: if hasPhone() && resource.data.phone == myPhone();
+    }
+
     match /companies/{companyId} {
       allow read: if isActiveMemberOf(companyId);
 

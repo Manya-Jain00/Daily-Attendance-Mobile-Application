@@ -7,18 +7,26 @@ import 'package:firebase_auth/firebase_auth.dart';
 import '../../core/data/firestore_helpers.dart' show photoValue, plainData;
 import '../../core/models/app_user.dart';
 import '../../core/models/company.dart';
+import '../../core/notifications/push_registration.dart';
 import 'auth_service.dart';
 
 /// [AuthService] backed by Firebase phone login and the `users` collection.
 class FirebaseAuthService extends AuthService {
-  FirebaseAuthService({FirebaseAuth? auth, FirebaseFirestore? firestore})
-    : _auth = auth ?? FirebaseAuth.instance,
-      _db = firestore ?? FirebaseFirestore.instance {
+  FirebaseAuthService({
+    FirebaseAuth? auth,
+    FirebaseFirestore? firestore,
+    PushRegistration? push,
+  }) : _auth = auth ?? FirebaseAuth.instance,
+       _db = firestore ?? FirebaseFirestore.instance,
+       _push = push ?? PushRegistration() {
     _authSub = _auth.authStateChanges().listen(_onAuthUserChanged);
   }
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _db;
+
+  /// Phone notifications of Alerts, for director access.
+  final PushRegistration _push;
 
   late final StreamSubscription<User?> _authSub;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _profileSub;
@@ -97,6 +105,9 @@ class FirebaseAuthService extends AuthService {
               );
             } else {
               _setSession(SignedIn(profile));
+              if (profile.role == UserRole.director) {
+                _push.register(profile.phone).ignore();
+              }
             }
           },
           onError: (Object error) {
@@ -234,7 +245,10 @@ class FirebaseAuthService extends AuthService {
   }
 
   @override
-  Future<void> signOut() => _auth.signOut();
+  Future<void> signOut() async {
+    await _push.unregister();
+    await _auth.signOut();
+  }
 
   @override
   void dispose() {

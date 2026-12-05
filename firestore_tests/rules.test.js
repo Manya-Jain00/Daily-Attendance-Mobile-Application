@@ -2202,3 +2202,53 @@ describe("the director's notes (Phase 10)", () => {
     );
   });
 });
+
+describe('phone notifications (Phase 10)', () => {
+  beforeEach(seedCompany);
+
+  test('you save and remove your own phone', async () => {
+    const ref = doc(as(P.ceo1), 'devices', 'token-a');
+    await assertSucceeds(setDoc(ref, { phone: P.ceo1, updatedAt: serverTimestamp() }));
+    await assertSucceeds(deleteDoc(ref));
+  });
+
+  test('never under someone else\'s number, nor with other fields', async () => {
+    await assertFails(
+      setDoc(doc(as(P.sup1), 'devices', 'token-a'), {
+        phone: P.ceo1,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(as(P.ceo1), 'devices', 'token-a'), {
+        phone: P.ceo1,
+        updatedAt: serverTimestamp(),
+        companyId: 'c1',
+      }),
+    );
+    await assertFails(
+      setDoc(doc(env.unauthenticatedContext().firestore(), 'devices', 'token-a'), {
+        phone: P.ceo1,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+
+  test('the next login on the phone takes it over; nobody reads them', async () => {
+    await assertSucceeds(
+      setDoc(doc(as(P.ceo1), 'devices', 'token-a'), {
+        phone: P.ceo1,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(getDoc(doc(as(P.ceo1), 'devices', 'token-a')));
+    await assertFails(deleteDoc(doc(as(P.sup1), 'devices', 'token-a')));
+    await assertSucceeds(
+      setDoc(doc(as(P.sup1), 'devices', 'token-a'), {
+        phone: P.sup1,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(deleteDoc(doc(as(P.ceo1), 'devices', 'token-a')));
+  });
+});
