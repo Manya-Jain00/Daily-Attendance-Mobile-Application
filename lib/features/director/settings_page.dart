@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/data/company_repository.dart';
 import '../../core/data/employee_repository.dart';
 import '../../core/location/location_service.dart';
+import '../../core/models/access.dart';
 import '../../core/models/company.dart';
 import '../../core/models/geo.dart';
 import '../../core/models/role_names.dart';
@@ -19,15 +20,26 @@ import '../../shared/widgets/role_names_scope.dart';
 /// Director: the company name and office rules (office hours, late time,
 /// supervisor edit window), office location, personnel (designations) and
 /// the names used in the app. At the bottom, deleting the whole company.
+///
+/// Custom access sees it without Personnel or deleting the company, and
+/// changes it only with [canEdit].
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
     required this.repository,
     required this.location,
     this.attendance,
+    this.canEdit = true,
+    this.managesPersonnel = true,
   });
 
   final CompanyRepository repository;
+
+  /// Change the settings ([Perm.settingsEdit] for Custom access).
+  final bool canEdit;
+
+  /// Offer Personnel (designations): director access only.
+  final bool managesPersonnel;
 
   /// For the Excel file of all the attendance kept before the company is
   /// deleted. Without it, deleting the company isn't offered.
@@ -55,6 +67,10 @@ class _SettingsPageState extends State<SettingsPage> {
   CompanySettings? _draft;
   Object? _loadError;
   bool _busy = false;
+
+  /// Nothing can be changed: saving, or Custom access without
+  /// [Perm.settingsEdit].
+  bool get _locked => _busy || !widget.canEdit;
 
   @override
   void initState() {
@@ -202,7 +218,7 @@ class _SettingsPageState extends State<SettingsPage> {
               padding: const EdgeInsets.all(16),
               child: TextFormField(
                 controller: _nameController,
-                enabled: !_busy,
+                enabled: !_locked,
                 textCapitalization: TextCapitalization.words,
                 validator: validateName('Enter the company name'),
                 decoration: const InputDecoration(
@@ -221,7 +237,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: Icons.login,
                   title: 'Office starts',
                   value: draft.officeStart,
-                  onTap: _busy
+                  onTap: _locked
                       ? null
                       : () => _pickTime(
                           draft.officeStart,
@@ -234,7 +250,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: Icons.logout,
                   title: 'Office ends',
                   value: draft.officeEnd,
-                  onTap: _busy
+                  onTap: _locked
                       ? null
                       : () => _pickTime(
                           draft.officeEnd,
@@ -248,7 +264,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   title: 'Late after',
                   subtitle: 'Arriving after this is marked late',
                   value: draft.lateAfter,
-                  onTap: _busy
+                  onTap: _locked
                       ? null
                       : () => _pickTime(
                           draft.lateAfter,
@@ -271,7 +287,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       '${namesOf(context).supervisor.titles} can correct this many past days',
                   value: '${draft.supervisorEditDays} d',
                   semanticsLabel: 'edit window days',
-                  onMinus: _busy || draft.supervisorEditDays <= 0
+                  onMinus: _locked || draft.supervisorEditDays <= 0
                       ? null
                       : () => _edit(
                           (s) => s.copyWith(
@@ -279,7 +295,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ),
                   onPlus:
-                      _busy ||
+                      _locked ||
                           draft.supervisorEditDays >=
                               CompanySettings.maxSupervisorEditDays
                       ? null
@@ -292,25 +308,28 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-          const _SectionTitle('Personnel'),
-          Card(
-            margin: EdgeInsets.zero,
-            child: ListTile(
-              leading: const Icon(Icons.work_outline),
-              title: const Text('Designations and access'),
-              subtitle: const Text(
-                'The kinds of people who log in, such as Supervisor, '
-                'Accountant or HR, and what each can do and see. Add the '
-                'people themselves on the People tab.',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => PersonnelPage(repository: widget.repository),
+          if (widget.managesPersonnel) ...[
+            const _SectionTitle('Personnel'),
+            Card(
+              margin: EdgeInsets.zero,
+              child: ListTile(
+                leading: const Icon(Icons.work_outline),
+                title: const Text('Designations and access'),
+                subtitle: const Text(
+                  'The kinds of people who log in, such as Supervisor, '
+                  'Accountant or HR, and what each can do and see. Add the '
+                  'people themselves on the People tab.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        PersonnelPage(repository: widget.repository),
+                  ),
                 ),
               ),
             ),
-          ),
+          ],
           const _SectionTitle('Names in the app'),
           Card(
             margin: EdgeInsets.zero,
@@ -332,7 +351,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _roleControllers[key],
-                      enabled: !_busy,
+                      enabled: !_locked,
                       maxLength: RoleName.maxLength,
                       textCapitalization: TextCapitalization.words,
                       onChanged: (v) => _edit(
@@ -382,7 +401,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     runSpacing: 4,
                     children: [
                       OutlinedButton.icon(
-                        onPressed: _busy ? null : _useMyLocation,
+                        onPressed: _locked ? null : _useMyLocation,
                         icon: const Icon(Icons.my_location),
                         label: Text(
                           draft.office == null
@@ -391,13 +410,13 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       ),
                       OutlinedButton.icon(
-                        onPressed: _busy ? null : _enterLocation,
+                        onPressed: _locked ? null : _enterLocation,
                         icon: const Icon(Icons.edit_location_alt_outlined),
                         label: const Text('Enter location'),
                       ),
                       if (draft.office != null)
                         TextButton(
-                          onPressed: _busy
+                          onPressed: _locked
                               ? null
                               : () => _edit((s) => s.withOffice(null)),
                           child: const Text('Remove'),
@@ -413,7 +432,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   value: displayDistance(draft.officeRadiusM.toDouble()),
                   semanticsLabel: 'office distance',
                   onMinus:
-                      _busy ||
+                      _locked ||
                           draft.officeRadiusM <=
                               CompanySettings.minOfficeRadiusM
                       ? null
@@ -422,7 +441,7 @@ class _SettingsPageState extends State<SettingsPage> {
                               s.copyWith(officeRadiusM: s.officeRadiusM - 100),
                         ),
                   onPlus:
-                      _busy ||
+                      _locked ||
                           draft.officeRadiusM >=
                               CompanySettings.maxOfficeRadiusM
                       ? null
@@ -435,15 +454,16 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           const SizedBox(height: 24),
-          FilledButton(
-            onPressed: _busy || !_dirty ? null : _save,
-            child: _busy
-                ? const SizedBox.square(
-                    dimension: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2.5),
-                  )
-                : const Text('Save changes'),
-          ),
+          if (widget.canEdit)
+            FilledButton(
+              onPressed: _busy || !_dirty ? null : _save,
+              child: _busy
+                  ? const SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    )
+                  : const Text('Save changes'),
+            ),
           if (_dirty && !_busy) ...[
             const SizedBox(height: 8),
             TextButton(onPressed: _discard, child: const Text('Undo changes')),
@@ -466,7 +486,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   'download all the attendance as Excel.',
                 ),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: _busy
+                onTap: _locked
                     ? null
                     : () => Navigator.of(context).push(
                         MaterialPageRoute<void>(

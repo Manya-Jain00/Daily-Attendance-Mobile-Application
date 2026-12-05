@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/company_repository.dart';
+import '../../core/models/access.dart';
 import '../../core/models/app_user.dart';
 import '../../core/models/company.dart';
 import '../../core/models/designation.dart';
@@ -20,10 +21,30 @@ import 'person_form_page.dart';
 ///
 /// People who were deleted are listed last, in red: their past entries are
 /// kept. Tap one to add their number again.
+///
+/// Custom access gets only what its designation ticks ([canEdit],
+/// [canDeactivate], [canDelete]), never for people with Same as director
+/// access or themselves, and can't give anyone Same as director access.
 class PeoplePage extends StatefulWidget {
-  const PeoplePage({super.key, required this.repository});
+  const PeoplePage({
+    super.key,
+    required this.repository,
+    this.isDirector = true,
+    this.canEdit = true,
+    this.canDeactivate = true,
+    this.canDelete = true,
+  });
 
   final CompanyRepository repository;
+
+  /// Director access: everyone but the director who set up the company can
+  /// be changed, and Personnel is offered.
+  final bool isDirector;
+
+  /// Add people and change them ([Perm.peopleEdit]).
+  final bool canEdit;
+  final bool canDeactivate;
+  final bool canDelete;
 
   @override
   State<PeoplePage> createState() => _PeoplePageState();
@@ -46,6 +67,22 @@ class _PeoplePageState extends State<PeoplePage> {
     _ => null,
   };
 
+  /// The designations this person may give: Custom access can't give
+  /// Same as director.
+  List<Designation> _giveable(_Data data) => [
+    for (final d in data.designations)
+      if (widget.isDirector || d.access != UserRole.director) d,
+  ];
+
+  /// Whether [person] can be opened: director access opens everyone else;
+  /// Custom access with a right opens no one with director access, and not
+  /// themselves.
+  bool _canOpen(AppUser person) =>
+      widget.isDirector ||
+      ((widget.canEdit || widget.canDeactivate || widget.canDelete) &&
+          person.role != UserRole.director &&
+          person.phone != _myPhone);
+
   void _open(
     _Data data,
     Designation designation, {
@@ -57,11 +94,14 @@ class _PeoplePageState extends State<PeoplePage> {
         builder: (_) => PersonFormPage(
           repository: widget.repository,
           teams: data.teams,
-          designations: data.designations,
+          designations: _giveable(data),
           people: data.people,
           designation: designation,
           person: person,
-          canDelete: person != null && person.phone != _myPhone,
+          canEdit: widget.canEdit,
+          canDeactivate: widget.canDeactivate,
+          canDelete:
+              widget.canDelete && person != null && person.phone != _myPhone,
           initialName: again?.name,
           initialPhone: again?.phone,
         ),
@@ -78,6 +118,7 @@ class _PeoplePageState extends State<PeoplePage> {
   /// Asks which designation the new person has; [again] is someone deleted
   /// earlier, added back.
   Future<void> _add(_Data data, {DeletedPerson? again}) async {
+    final designations = _giveable(data);
     final picked = await showModalBottomSheet<Designation>(
       context: context,
       showDragHandle: true,
@@ -91,7 +132,7 @@ class _PeoplePageState extends State<PeoplePage> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
                 child: Text(
-                  data.designations.isEmpty
+                  designations.isEmpty
                       ? 'No designations yet'
                       : again != null
                       ? 'Add ${again.name} again as'
@@ -99,7 +140,7 @@ class _PeoplePageState extends State<PeoplePage> {
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-              if (data.designations.isEmpty)
+              if (designations.isEmpty && widget.isDirector)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
                   child: Text(
@@ -108,26 +149,27 @@ class _PeoplePageState extends State<PeoplePage> {
                     'Personnel.',
                   ),
                 ),
-              for (final d in data.designations)
+              for (final d in designations)
                 ListTile(
                   leading: const Icon(Icons.work_outline),
                   title: Text(d.name),
                   subtitle: Text(designationSummary(d)),
                   onTap: () => Navigator.pop(context, d),
                 ),
-              ListTile(
-                leading: const Icon(Icons.settings_outlined),
-                title: Text(
-                  data.designations.isEmpty
-                      ? 'Open Personnel'
-                      : 'Another designation…',
+              if (widget.isDirector)
+                ListTile(
+                  leading: const Icon(Icons.settings_outlined),
+                  title: Text(
+                    designations.isEmpty
+                        ? 'Open Personnel'
+                        : 'Another designation…',
+                  ),
+                  subtitle: const Text('Settings → Personnel'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _openPersonnel();
+                  },
                 ),
-                subtitle: const Text('Settings → Personnel'),
-                onTap: () {
-                  Navigator.pop(context);
-                  _openPersonnel();
-                },
-              ),
               const SizedBox(height: 8),
             ],
           ),
@@ -169,7 +211,7 @@ class _PeoplePageState extends State<PeoplePage> {
                           );
                     return Scaffold(
                       backgroundColor: Colors.transparent,
-                      floatingActionButton: data == null
+                      floatingActionButton: data == null || !widget.canEdit
                           ? null
                           : FloatingActionButton.extended(
                               heroTag: null,
@@ -205,7 +247,7 @@ class _PeoplePageState extends State<PeoplePage> {
               ? names.director.title
               : names.supervisor.title,
           access: person.role,
-          canSeePay: person.canSeePay,
+          perms: person.perms,
         );
   }
 
@@ -275,16 +317,23 @@ class _PeoplePageState extends State<PeoplePage> {
             person: person,
             detail: designation.access == UserRole.supervisor
                 ? teamsOf(person)
-                : accessLabel(designation.access),
-            onTap: () => _open(data, designation, person: person),
+                : designationSummary(designation),
+            onTap: _canOpen(person)
+                ? () => _open(data, designation, person: person)
+                : null,
           ),
       ],
       if (data.deleted.isNotEmpty) ...[
-        heading('Deleted', 'Their past entries are kept. Tap to add again.'),
+        heading(
+          'Deleted',
+          widget.canEdit
+              ? 'Their past entries are kept. Tap to add again.'
+              : 'Their past entries are kept.',
+        ),
         for (final gone in data.deleted)
           Card(
             child: ListTile(
-              onTap: () => _add(data, again: gone),
+              onTap: widget.canEdit ? () => _add(data, again: gone) : null,
               leading: Icon(
                 Icons.person_off_outlined,
                 color: theme.colorScheme.error,
@@ -294,7 +343,9 @@ class _PeoplePageState extends State<PeoplePage> {
                 style: TextStyle(color: theme.colorScheme.error),
               ),
               subtitle: Text(PhoneNumber.format(gone.phone)),
-              trailing: const Icon(Icons.person_add_alt_1_outlined),
+              trailing: widget.canEdit
+                  ? const Icon(Icons.person_add_alt_1_outlined)
+                  : null,
             ),
           ),
       ],

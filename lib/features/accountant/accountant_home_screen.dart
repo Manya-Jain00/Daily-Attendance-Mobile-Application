@@ -1,17 +1,26 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/company_repository.dart';
 import '../../core/data/employee_repository.dart';
+import '../../core/models/access.dart';
+import '../../core/models/app_user.dart';
+import '../../shared/widgets/load_state.dart';
+import '../../shared/widgets/role_names_scope.dart';
 import '../../shared/widgets/role_shell.dart';
 import '../auth/auth_scope.dart';
 import '../auth/auth_service.dart';
 import '../director/dashboard_page.dart';
+import '../director/people_page.dart';
 import '../director/reports_page.dart';
+import '../director/settings_page.dart';
 import '../director/teams_page.dart';
+import '../supervisor/employees_page.dart';
 
-/// Accountant: the director's Dashboard, Teams and Reports (with employee
-/// history and the Excel export), view only. There is nothing to save: the
-/// team sheets open locked, and the Teams tab has no add, rename or delete.
+/// Custom access (stored as the accountant role): the director's tabs, but
+/// only those their designation lets them see, and in each only the changes
+/// it ticks ([AppUser.perms]). The security rules check the same rights.
+/// Personnel and deleting the company stay with director access.
 class AccountantHomeScreen extends StatefulWidget {
   const AccountantHomeScreen({super.key});
 
@@ -23,14 +32,20 @@ class _AccountantHomeScreenState extends State<AccountantHomeScreen> {
   CompanyRepository? _repository;
   EmployeeRepository? _attendance;
   String? _openedFor;
+  Set<Perm> _openedPerms = const {};
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Kept while signing out, so the pages don't flash empty on the way out.
+    // Reopened when the director changes what their designation allows, so
+    // the tabs follow. Kept while signing out, so the pages don't flash
+    // empty on the way out.
     final session = AuthScope.of(context).session;
-    if (session is SignedIn && session.user.phone != _openedFor) {
+    if (session is SignedIn &&
+        (session.user.phone != _openedFor ||
+            !setEquals(session.user.perms, _openedPerms))) {
       _openedFor = session.user.phone;
+      _openedPerms = session.user.perms;
       _repository = CompanyDataScope.of(context)(session.user);
       _attendance = EmployeeDataScope.of(context)(session.user);
     }
@@ -43,29 +58,86 @@ class _AccountantHomeScreenState extends State<AccountantHomeScreen> {
     if (repository == null || attendance == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
+    bool can(Perm p) => attendance.can(p);
     return RoleShell(
+      // A new key when the rights change, so the tab pages start afresh.
+      key: ObjectKey(attendance),
+      empty: EmptyState(
+        icon: Icons.lock_outline,
+        title: 'Nothing to show yet',
+        message:
+            'Your designation does not let you see anything yet. Ask your '
+            '${namesOf(context).director.word} to change it in Settings, '
+            'then Personnel.',
+      ),
       tabs: [
-        ShellTab(
-          label: 'Dashboard',
-          icon: Icons.dashboard_outlined,
-          selectedIcon: Icons.dashboard,
-          page: DashboardPage(
-            key: ObjectKey(attendance),
-            repository: attendance,
+        if (can(Perm.attendanceSee))
+          ShellTab(
+            label: 'Dashboard',
+            icon: Icons.dashboard_outlined,
+            selectedIcon: Icons.dashboard,
+            page: DashboardPage(
+              key: ObjectKey(attendance),
+              repository: attendance,
+            ),
           ),
-        ),
-        ShellTab(
-          label: 'Teams',
-          icon: Icons.groups_outlined,
-          selectedIcon: Icons.groups,
-          page: TeamsPage(repository: repository, readOnly: true),
-        ),
-        ShellTab(
-          label: 'Reports',
-          icon: Icons.insert_chart_outlined,
-          selectedIcon: Icons.insert_chart,
-          page: ReportsPage(key: ObjectKey(attendance), repository: attendance),
-        ),
+        if (can(Perm.teamsSee))
+          ShellTab(
+            label: 'Teams',
+            icon: Icons.groups_outlined,
+            selectedIcon: Icons.groups,
+            page: TeamsPage(
+              repository: repository,
+              location: attendance.location,
+              canEdit: can(Perm.teamsEdit),
+              canDelete: can(Perm.teamsDelete),
+            ),
+          ),
+        if (can(Perm.employeesSee))
+          ShellTab(
+            label: namesOf(context).employee.titles,
+            icon: Icons.people_outline,
+            selectedIcon: Icons.people,
+            page: EmployeesPage(
+              key: ObjectKey(attendance),
+              repository: attendance,
+            ),
+          ),
+        if (can(Perm.peopleSee))
+          ShellTab(
+            label: 'People',
+            icon: Icons.badge_outlined,
+            selectedIcon: Icons.badge,
+            page: PeoplePage(
+              repository: repository,
+              isDirector: false,
+              canEdit: can(Perm.peopleEdit),
+              canDeactivate: can(Perm.peopleDeactivate),
+              canDelete: can(Perm.peopleDelete),
+            ),
+          ),
+        if (can(Perm.reportsSee))
+          ShellTab(
+            label: 'Reports',
+            icon: Icons.insert_chart_outlined,
+            selectedIcon: Icons.insert_chart,
+            page: ReportsPage(
+              key: ObjectKey(attendance),
+              repository: attendance,
+            ),
+          ),
+        if (can(Perm.settingsSee))
+          ShellTab(
+            label: 'Settings',
+            icon: Icons.settings_outlined,
+            selectedIcon: Icons.settings,
+            page: SettingsPage(
+              repository: repository,
+              location: attendance.location,
+              canEdit: can(Perm.settingsEdit),
+              managesPersonnel: false,
+            ),
+          ),
       ],
     );
   }

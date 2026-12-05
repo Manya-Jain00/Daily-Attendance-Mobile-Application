@@ -290,9 +290,9 @@ class _AttendancePageState extends State<AttendancePage> {
     setState(() => _saving = true);
     try {
       // A supervisor's entries carry where the phone was. The director's
-      // corrections don't need it.
+      // corrections (and Custom access that corrects any day) don't need it.
       EntryLocation? location;
-      if (!_repo.isDirector) {
+      if (!_repo.correctsAnyDay) {
         location = await askLocation(
           context,
           _repo.location,
@@ -422,7 +422,7 @@ class _AttendancePageState extends State<AttendancePage> {
   }) {
     final isDirector = _repo.isDirector;
     final isAccountant = _repo.isAccountant;
-    final seesAllTeams = isDirector || isAccountant;
+    final seesAllTeams = _repo.seesAllTeams;
     final mine = _repo.myTeamIds;
     final myTeams = seesAllTeams
         ? teams
@@ -444,10 +444,10 @@ class _AttendancePageState extends State<AttendancePage> {
     final team = myTeams.firstWhere((t) => t.id == teamId);
     final teamNames = {for (final t in teams) t.id: t.name};
     final today = Day.today();
-    final editable = isAccountant
-        ? false
-        : isDirector
+    final editable = _repo.correctsAnyDay
         ? !(_date > today)
+        : isAccountant
+        ? false
         : supervisorMayEdit(_date, today, settings);
 
     _rules = settings;

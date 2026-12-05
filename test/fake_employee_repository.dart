@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:daily_attendance/core/data/company_repository.dart';
 import 'package:daily_attendance/core/data/employee_repository.dart';
 import 'package:daily_attendance/core/location/location_service.dart';
+import 'package:daily_attendance/core/models/access.dart';
 import 'package:daily_attendance/core/models/attendance.dart';
 import 'package:daily_attendance/core/models/company.dart';
 import 'package:daily_attendance/core/models/day.dart';
@@ -28,11 +29,18 @@ class FakeEmployeeRepository implements EmployeeRepository {
   @override
   bool isAccountant = false;
 
-  /// Who sees pay; by default director and view-only access do.
-  bool? seesPay;
+  /// What Custom access ([isAccountant]) may do; See only by default.
+  Set<Perm> perms = Perm.seeOnly;
 
   @override
-  bool get canSeePay => seesPay ?? (isDirector || isAccountant);
+  bool can(Perm perm) => isDirector || (isAccountant && perms.contains(perm));
+
+  @override
+  bool get seesAllTeams => isDirector || isAccountant;
+
+  @override
+  bool get correctsAnyDay =>
+      isDirector || (isAccountant && can(Perm.attendanceEdit));
 
   @override
   final FakeLocationService location = FakeLocationService();

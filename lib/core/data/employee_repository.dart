@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/access.dart';
 import '../models/app_user.dart';
 import '../location/location_service.dart';
 import '../models/attendance.dart';
@@ -29,13 +30,24 @@ abstract class EmployeeRepository {
   /// be corrected (no edit window).
   bool get isDirector;
 
-  /// Opened for an accountant: every team is shown, like the director's, but
-  /// nothing can be changed.
+  /// Opened for Custom access (stored as the accountant role): every team is
+  /// shown, like the director's, and what can be changed depends on [can].
   bool get isAccountant;
 
-  /// Whether daily rates and pay may be read ([watchRates]): director access
-  /// always, others when their designation allows it.
-  bool get canSeePay;
+  /// Whether the person may do [perm]: director access always, Custom access
+  /// when their designation ticks it, supervisors never (their own teams'
+  /// attendance and lists are theirs anyway).
+  bool can(Perm perm);
+
+  /// Every team is shown (director and Custom access), not only
+  /// [myTeamIds].
+  bool get seesAllTeams => isDirector || isAccountant;
+
+  /// Marks and corrects any team's attendance on any day up to today, with
+  /// no edit window: director access, and Custom access with
+  /// [Perm.attendanceEdit].
+  bool get correctsAnyDay =>
+      isDirector || (isAccountant && can(Perm.attendanceEdit));
 
   /// Every team in the company, sorted by name.
   Stream<List<Team>> watchTeams();
@@ -92,10 +104,10 @@ abstract class EmployeeRepository {
   Future<void> setEmployeePhoto(String empId, Uint8List? photo);
 
   /// Each employee's daily rate (₹ for 1 Dihadi), by Emp ID; anyone without
-  /// one is left out. Only when [canSeePay]; otherwise the server refuses.
+  /// one is left out. Everyone in the company may read them.
   Stream<Map<String, double>> watchRates();
 
-  /// Sets or (with null) removes [empId]'s daily rate. Director only.
+  /// Sets or (with null) removes [empId]'s daily rate ([Perm.ratesEdit]).
   Future<void> setRate(String empId, double? rate);
 
   /// Saves [teamId]'s list for [month].

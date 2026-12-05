@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/company_repository.dart';
 import '../../core/data/employee_repository.dart';
+import '../../core/models/access.dart';
 import '../../core/models/employee.dart';
 import '../../shared/widgets/brand_app_bar.dart';
 import '../../shared/widgets/error_banner.dart';
@@ -63,26 +64,42 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
   /// The rate saved before this page opened.
   double? _savedRate;
 
-  /// The director sets the rate; others whose designation shows pay see it.
-  bool get _showRate => _canEdit || widget.repository.canSeePay;
-
-  /// False until the saved rate has been read (editing someone, when the
-  /// rate is shown).
-  late bool _rateLoaded = _adding || !_showRate;
+  /// False until the saved rate has been read (editing someone). Everyone
+  /// sees rates.
+  late bool _rateLoaded = _adding;
 
   bool _busy = false;
   String? _error;
 
   bool get _adding => widget.employee == null;
 
-  /// Only the director adds employees, changes their details, deletes or
-  /// restores them.
-  bool get _isDirector => widget.repository.isDirector;
-
   bool get _isDeleted => widget.employee?.deleted ?? false;
 
-  /// Someone deleted is restored first, then changed.
-  bool get _canEdit => _isDirector && !_isDeleted;
+  bool _can(Perm perm) => widget.repository.can(perm);
+
+  /// Details and photo: director access, and Custom access with
+  /// [Perm.employeesEdit]. Someone deleted is restored first, then changed.
+  bool get _canEdit => _can(Perm.employeesEdit) && !_isDeleted;
+
+  /// The daily rate ([Perm.ratesEdit]); when adding, only with
+  /// [_canEdit] too.
+  bool get _canEditRate =>
+      _can(Perm.ratesEdit) && !_isDeleted && (!_adding || _canEdit);
+
+  /// The Active switch ([Perm.employeesDeactivate]).
+  bool get _canDeactivate =>
+      _can(Perm.employeesDeactivate) && !_isDeleted && !_adding;
+
+  /// Delete and restore ([Perm.employeesDelete]).
+  bool get _canDelete => _can(Perm.employeesDelete);
+
+  /// Anything on the form can be saved.
+  bool get _canSave => _canEdit || _canEditRate || _canDeactivate;
+
+  /// Taking someone off a list: supervisors (their own teams) and anyone
+  /// who adds employees.
+  bool get _changesLists =>
+      !widget.repository.isAccountant || _can(Perm.employeesEdit);
 
   @override
   void initState() {
@@ -142,7 +159,7 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
       (value ?? '').trim().length > 100 ? 'Keep it under 100 characters' : null;
 
   Future<void> _save() async {
-    if (_busy || !_canEdit || !_formKey.currentState!.validate()) return;
+    if (_busy || !_canSave || !_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     final employee = widget.employee;
     final name = _nameController.text.trim();
@@ -151,7 +168,7 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
     final photo = _photo;
     final photoChanged = !listEquals(photo, employee?.photo);
     final rate = _typedRate;
-    final rateChanged = _rateLoaded && rate != _savedRate;
+    final rateChanged = _canEditRate && _rateLoaded && rate != _savedRate;
     if (employee != null) {
       final detailsChanged =
           name != employee.name ||
@@ -177,7 +194,7 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
           listEmpIds: widget.list.empIds,
         );
         if (photo != null) await repo.setEmployeePhoto(empId, photo);
-        if (rate != null) await repo.setRate(empId, rate);
+        if (rate != null && _canEditRate) await repo.setRate(empId, rate);
       } else {
         if (name != employee.name ||
             designation != employee.designation ||
@@ -337,8 +354,10 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
         employee != null &&
         !_isDeleted &&
         list.editable &&
+        _changesLists &&
         list.contains(employee.empId);
     final canEdit = _canEdit;
+    final canEditRate = _canEditRate;
     return Scaffold(
       appBar: BrandAppBar(
         title: _adding
@@ -431,12 +450,12 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
                 prefixIcon: Icon(Icons.work_outline),
               ),
             ),
-            if (canEdit || (_showRate && employee != null)) ...[
+            if (canEditRate || employee != null) ...[
               const SizedBox(height: 16),
               TextFormField(
                 controller: _rateController,
                 enabled: !_busy && _rateLoaded,
-                readOnly: !canEdit,
+                readOnly: !canEditRate,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
@@ -447,14 +466,11 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
                 validator: validateRate,
                 onFieldSubmitted: (_) => _save(),
                 decoration: InputDecoration(
-                  labelText: canEdit
+                  labelText: canEditRate
                       ? 'Daily rate (₹) (optional)'
                       : 'Daily rate (₹)',
-                  hintText: canEdit ? 'e.g. 550' : 'Not set',
-                  helperText: canEdit
-                      ? 'Pay for 1 Dihadi (8 hours). Only people whose '
-                            'designation shows pay see it.'
-                      : 'Pay for 1 Dihadi (8 hours).',
+                  hintText: canEditRate ? 'e.g. 550' : 'Not set',
+                  helperText: 'Pay for 1 Dihadi (8 hours).',
                   helperMaxLines: 2,
                   prefixIcon: const Icon(Icons.currency_rupee),
                   suffixIcon: _rateLoaded
@@ -469,7 +485,7 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
                 ),
               ),
             ],
-            if (employee != null && canEdit) ...[
+            if (_canDeactivate) ...[
               const SizedBox(height: 16),
               Card(
                 margin: EdgeInsets.zero,
@@ -493,7 +509,7 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
                   color: theme.colorScheme.error,
                 ),
               ),
-            ] else if (employee != null && !canEdit) ...[
+            ] else if (employee != null && !_canSave) ...[
               const SizedBox(height: 16),
               Text(
                 [
@@ -511,7 +527,7 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
               ErrorBanner(message: _error!),
               const SizedBox(height: 16),
             ],
-            if (canEdit)
+            if (_canSave)
               FilledButton(
                 onPressed: _busy ? null : _save,
                 child: _busy
@@ -528,7 +544,7 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
                             : 'Save changes',
                       ),
               ),
-            if (_isDeleted && _isDirector)
+            if (_isDeleted && _canDelete)
               FilledButton.icon(
                 onPressed: _busy ? null : _restore,
                 icon: const Icon(Icons.restore),
@@ -555,7 +571,7 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
                 ),
               ),
             ],
-            if (employee != null && canEdit) ...[
+            if (employee != null && !_isDeleted && _canDelete) ...[
               const SizedBox(height: 24),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _delete,

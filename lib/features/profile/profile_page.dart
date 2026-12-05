@@ -156,5 +156,5 @@ String designationLabel(
 String roleLabel(UserRole role, RoleNames names) => switch (role) {
   UserRole.director => names.director.title,
   UserRole.supervisor => names.supervisor.title,
-  UserRole.accountant => 'View only',
+  UserRole.accountant => 'Custom',
 };

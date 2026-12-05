@@ -1,12 +1,15 @@
 import 'dart:typed_data';
 
+import 'access.dart';
+import 'designation.dart';
+
 /// What a signed-in person is allowed to do.
 enum UserRole {
   director,
   supervisor,
 
-  /// Sees what the director sees (dashboard, teams, reports, Excel), but
-  /// can't change anything.
+  /// Custom access: what their designation ticks ([AppUser.perms]). Kept
+  /// as "accountant" in the saved data, from when this was View only.
   accountant;
 
   static UserRole? tryParse(Object? value) {
@@ -34,7 +37,7 @@ class AppUser {
     this.active = true,
     this.photo,
     this.designationId,
-    this.payAccess,
+    this.perms = const {},
   });
 
   /// Mobile number in E.164 form, e.g. `+919876543210`. Also the document id.
@@ -54,17 +57,22 @@ class AppUser {
   final Uint8List? photo;
 
   /// Their designation (Settings → Personnel), which sets [role] and
-  /// [canSeePay]. Null for the director who set up the company, and for
+  /// [perms]. Null for the director who set up the company, and for
   /// people added before designations existed.
   final String? designationId;
 
-  /// As stored ("canSeePay"); null when never set.
-  final bool? payAccess;
+  /// What Custom access lets them do, copied from their designation.
+  /// Empty for the other roles.
+  final Set<Perm> perms;
 
-  /// Whether they see daily rates and pay. The director always does; before
-  /// designations, accountants did and supervisors didn't.
-  bool get canSeePay =>
-      role == UserRole.director || (payAccess ?? role == UserRole.accountant);
+  /// Whether they may do [perm]: director access always, Custom access when
+  /// their designation ticks it. Supervisors have their own fixed rights
+  /// (their teams' attendance and lists), so never.
+  bool can(Perm perm) => switch (role) {
+    UserRole.director => true,
+    UserRole.accountant => perms.contains(perm),
+    UserRole.supervisor => false,
+  };
 
   /// The same person with [photo] (null removes it).
   AppUser withPhoto(Uint8List? photo) => AppUser(
@@ -76,7 +84,7 @@ class AppUser {
     active: active,
     photo: photo,
     designationId: designationId,
-    payAccess: payAccess,
+    perms: perms,
   );
 
   /// Returns null when the document is missing a required field or has an
@@ -99,7 +107,7 @@ class AppUser {
       designationId: data['designationId'] is String
           ? data['designationId'] as String
           : null,
-      payAccess: data['canSeePay'] is bool ? data['canSeePay'] as bool : null,
+      perms: Designation.permsFrom(role, data['perms']),
     );
   }
 }

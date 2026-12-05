@@ -12,21 +12,26 @@ import '../auth/form_validators.dart';
 import '../../shared/widgets/role_names_scope.dart';
 
 /// Director: create, rename and delete teams, set where each one works, and
-/// see who supervises each one. With [readOnly] (the accountant's) the teams
-/// are only listed.
+/// see who supervises each one. Custom access gets only what its designation
+/// ticks: [canEdit] (add, rename, set location) and [canDelete]; without
+/// either the teams are only listed.
 class TeamsPage extends StatefulWidget {
   const TeamsPage({
     super.key,
     required this.repository,
     this.location,
-    this.readOnly = false,
+    this.canEdit = true,
+    this.canDelete = true,
   });
 
   final CompanyRepository repository;
 
   /// To set a team's site to where the director is. Not needed read-only.
   final LocationService? location;
-  final bool readOnly;
+  final bool canEdit;
+  final bool canDelete;
+
+  bool get readOnly => !canEdit && !canDelete;
 
   @override
   State<TeamsPage> createState() => _TeamsPageState();
@@ -205,7 +210,7 @@ class _TeamsPageState extends State<TeamsPage> {
             final teams = teamsSnap.data;
             return Scaffold(
               backgroundColor: Colors.transparent,
-              floatingActionButton: teams == null || widget.readOnly
+              floatingActionButton: teams == null || !widget.canEdit
                   ? null
                   : FloatingActionButton.extended(
                       heroTag: null,
@@ -286,28 +291,31 @@ class _TeamsPageState extends State<TeamsPage> {
                       _TeamAction.location => _setLocation(team),
                       _TeamAction.delete => _delete(team, supervisors),
                     },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: _TeamAction.rename,
-                        child: ListTile(
-                          leading: Icon(Icons.edit_outlined),
-                          title: Text('Rename'),
+                    itemBuilder: (_) => [
+                      if (widget.canEdit) ...const [
+                        PopupMenuItem(
+                          value: _TeamAction.rename,
+                          child: ListTile(
+                            leading: Icon(Icons.edit_outlined),
+                            title: Text('Rename'),
+                          ),
                         ),
-                      ),
-                      PopupMenuItem(
-                        value: _TeamAction.location,
-                        child: ListTile(
-                          leading: Icon(Icons.place_outlined),
-                          title: Text('Set location'),
+                        PopupMenuItem(
+                          value: _TeamAction.location,
+                          child: ListTile(
+                            leading: Icon(Icons.place_outlined),
+                            title: Text('Set location'),
+                          ),
                         ),
-                      ),
-                      PopupMenuItem(
-                        value: _TeamAction.delete,
-                        child: ListTile(
-                          leading: Icon(Icons.delete_outline),
-                          title: Text('Delete'),
+                      ],
+                      if (widget.canDelete)
+                        const PopupMenuItem(
+                          value: _TeamAction.delete,
+                          child: ListTile(
+                            leading: Icon(Icons.delete_outline),
+                            title: Text('Delete'),
+                          ),
                         ),
-                      ),
                     ],
                   ),
           ),

@@ -4,7 +4,7 @@ A mobile app that replaces the paper attendance register in a firm. Supervisors 
 
 - **Platform:** Android app, shared directly as an APK (no Play Store needed)
 - **Tech stack:** Flutter (app) + Firebase (login and online database)
-- **Users:** Director / top-level admins, supervisors and accountants (view only). Employees do not log in.
+- **Users:** Director / top-level admins, supervisors, and others (e.g. an accountant) with Custom access: what the director ticks for their designation. Employees do not log in.
 
 
 ## Running it yourself
@@ -21,19 +21,19 @@ flutter run
 
 ## Roles
 
-Everyone who logs in, besides the director who set up the company, is added on the **People** tab under a **designation** the director creates in **Settings → Personnel** (e.g. Supervisor, Accountant, HR, Partner). Each designation has one of three accesses, and a **Can see pay** switch:
+Everyone who logs in, besides the director who set up the company, is added on the **People** tab under a **designation** the director creates in **Settings → Personnel** (e.g. Supervisor, Accountant, HR, Partner). Each designation has one of three accesses. **Everyone who logs in sees workers' daily rates and pay** (director, 2026-12-05); supervisors see their own teams' in a Reports tab.
 
-| Access | Can do | Pay |
-|---|---|---|
-| **Same as director** | Everything the director does, except change the director who set up the company or delete the company | Always |
-| **View only** | What the Accountant row below describes | Switch |
-| **Supervisor** | What the Supervisor row below describes | Switch: daily rates, and a Reports tab for their own teams |
+| Access | Can do |
+|---|---|
+| **Same as director** | Everything the director does, except change the director who set up the company or delete the company |
+| **Supervisor** | What the Supervisor row below describes |
+| **Custom** | What the director ticks, area by area: attendance, employees, daily rates, teams, people, settings, reports (see Phase 10). Ready-made sets: **See only** (sees everything, changes nothing) and **Accountant** (the row below). Personnel and deleting the company stay with Same as director |
 
 | Role | Can do |
 |---|---|
 | **Director (Super Admin)** | See and edit all teams' attendance, create teams, add supervisors, **add, edit and deactivate employees** (only the director can), change settings, export monthly reports. Logs in with their **mobile number + SMS code**. |
 | **Supervisor (Team Admin)** | Put existing employees on or off their teams' monthly lists, and mark daily attendance, for **their own teams only**. Can't add new employees, change their details or deactivate them. One supervisor can handle **several teams**, and one team can have several supervisors. Logs in with their **mobile number + SMS code**, the number the director added them with. |
-| **Accountant (View only)** | The link between the supervisors and the director. Sees what the director sees: the dashboard, every team's sheets, the teams, employee history and the monthly reports (and can share the Excel file). **Can't change anything**: there are no save, add, edit or delete buttons, and the security rules refuse any change. Added, edited and deactivated by the director by **mobile number**, like a supervisor; logs in with **mobile number + SMS code**. |
+| **Accountant (Custom)** | The link between the supervisors and the director. Sees what the director sees: the dashboard, every team's sheets, the teams, employees, people, settings, employee history and the monthly reports (and can share the Excel file). With the **Accountant** set: adds workers and changes their details and daily wage, deactivates and turns them back on; doesn't mark attendance and can't delete anything. Added, edited and deactivated by the director by **mobile number**, like a supervisor; logs in with **mobile number + SMS code**. |
 | **Employee** | No login. A record (Emp ID, name, designation) that supervisors mark attendance for. Which team someone works in is set **month by month**: each team has a monthly list of people (see below). Someone can be on more than one team's list. |
 
 ## Company structure
@@ -56,7 +56,7 @@ Install app → Log in with mobile number + SMS code
      (company name + your name) and becomes its director
    → Create teams (Marketing, Finance, Legal…)
    → Settings → Personnel: create designations (e.g. Supervisor with
-     Supervisor access, Accountant with View only access)
+     Supervisor access, Accountant with Custom access)
    → People tab: add people under a designation (name + mobile number),
      and give supervisors one or more teams
    → Set office rules (office hours, late cutoff, edit window)
@@ -140,7 +140,7 @@ Each day's hours earn a share of a day's pay, the **Dihadi**. Pay = total Dihadi
 2. Project settings → your Android app → add the **SHA-1 and SHA-256** fingerprints of both the debug key and the release key (`keytool -list -v -keystore <keystore>`, or `./gradlew signingReport` in `android/`). Without them Android can't send codes.
 3. For testing without real SMS: Authentication → Sign-in method → Phone → **Phone numbers for testing** (e.g. `+91 90000 00001`, code `123456`). Real SMS need the Blaze (pay-as-you-go) plan: without a billing account Firebase refuses with `BILLING_NOT_ENABLED`.
 
-**Security rules:** supervisors can change only the teams on their list (they can read the whole company's staff lists and sheets, to see who works where). The director can read and write everything. An accountant can read everything in their company and write nothing. Nobody can access anything without logging in.
+**Security rules:** supervisors can change only the teams on their list (they can read the whole company's staff lists and sheets, to see who works where). The director can read and write everything. Custom access can read everything in their company and write only what its designation's rights allow (checked on the server). Nobody can access anything without logging in.
 The rules live in [firestore.rules](firestore.rules). To test and publish them (Java is needed; Android Studio's copy works: `D:\Android studio\Android studio\jbr`):
 ```
 cd firestore_tests
@@ -162,7 +162,7 @@ The app starts with one firm but is meant to be offered to other firms later. So
 1. **Login**
 2. **Director:** Dashboard · Teams · Employees · People (supervisors and accountants) · Reports · Settings
 3. **Supervisor:** Today's Attendance · My Employees · Past Days
-4. **Accountant (view only):** Dashboard (with employee history) · Teams · Reports (with the Excel file)
+4. **Custom access (e.g. Accountant):** the director's tabs that their designation lets them see (Dashboard with employee history · Teams · Employees · People · Reports · Settings), with only the changes it ticks
 
 ---
 
@@ -391,19 +391,30 @@ The director set up a company with one number, then had to start again with anot
 **Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
 
 ### Expanded scope (director's requests, 2026-12-05)
-Planned only, nothing built yet. More requests are still to come, so the order and contents may change before work starts. Each phase lists the questions to settle with the director first.
+Phase 10's access levels are built (2026-12-05); the rest is planned. More requests are still to come, so the order and contents may change before work starts. Each phase lists the questions to settle with the director first.
 
 ### Phase 10: Access levels and worker details
-Today a designation's access is Same as director, View only or Supervisor, with a "Can see pay" switch. The director wants:
-- [ ] **Same as director:** unchanged
-- [ ] **Supervisor:** unchanged
-- [ ] **Custom:** the director ticks what this designation can do, area by area
-  - Areas to cover: attendance entries, employees, daily rates and pay, advance payments (Phase 12), teams, people, settings, reports and Excel
-  - For each area: See · Add and change · Deactivate · Delete
-- [ ] **View only** becomes a ready-made Custom preset (See only)
-- [ ] **"Can see pay" removed completely:** everyone in the app can see workers' daily rates and pay (director, 2026-12-05). The switch goes from Personnel, `canSeePay` from the profiles and the rules, and supervisors get pay in Reports for their teams
-- [ ] Security rules check each permission on the server, not only in the app, with tests
-- [ ] Existing designations move over by themselves, keeping the access they have now
+Before Phase 10 a designation's access was Same as director, View only or Supervisor, with a "Can see pay" switch. The director wants:
+- [x] **Same as director:** unchanged
+- [x] **Supervisor:** unchanged, except that supervisors now always have a Reports tab with their own teams' pay
+- [x] **Custom:** the director ticks what this designation can do, area by area (Settings → Personnel). Stored as a list of rights (`perms`, e.g. `employees.edit`) on the designation, and copied onto each person who has it
+  - **Attendance:** See (Dashboard and history) · Mark and correct, any team, any day (like the director, without a location)
+  - **Employees:** See · Add and change (with their team lists) · Deactivate and turn back on · Delete and restore
+  - **Daily rates and pay:** Set and change daily rates (everyone sees them)
+  - **Teams:** See · Add and change · Delete
+  - **People who log in:** See · Add and change · Deactivate and turn back on · Delete. Never anyone with Same as director access, never giving it, and never themselves
+  - **Settings:** See · Change (not Personnel, and never deleting the company)
+  - **Reports and Excel:** See and share
+  - Ticking a right ticks its area's See; unticking See unticks the area. Each See shows that tab; with nothing ticked the app says to ask the director
+  - Advance payments are added as an area in Phase 12, and machinery in Phase 13
+- [x] **View only** is now a ready-made Custom set, **See only**. A second ready-made set, **Accountant**, is the director's accountant below
+- [x] **"Can see pay" removed completely:** everyone in the app sees workers' daily rates and pay (director, 2026-12-05). The switch is gone from Personnel; the rules let everyone in the company read rates; `canSeePay` is removed from a profile the next time it's saved
+- [x] Security rules check each right on the server, not only in the app: every write needs the right (`rightsIn`/`can` in [firestore.rules](firestore.rules)), and a profile's access and rights must be its designation's, so nobody can give themselves or others rights no designation has (8 new rules tests; all 90 pass)
+- [x] Existing designations move over by themselves: a View only designation without a saved list counts as See only, in the app and the rules, so nobody's access changes
+- [x] App tests: Custom access sees only its ticked tabs, the Accountant set changes workers, wages and Active but can't delete, attendance rights mark like the director and See only marks nothing, ticking a right ticks See (all 147 pass)
+- [ ] **Publish the rules together with the new APK.** The old app still writes the pay switch, so a director on the old app couldn't change people's designations under the new rules (everything else keeps working)
+- [ ] Check on the phone: give the Accountant designation the **Accountant** set; log in as the accountant, add a worker with a daily wage, deactivate and reactivate them, and check there's no Delete and attendance can't be marked. Then try a designation with only Attendance ticked
+- [ ] Ask the director: the existing Accountant designation stays **See only** until they pick the Accountant set in Personnel (one tap). Should the app switch it over itself instead?
 
 **The Accountant (a Custom preset, director, 2026-12-05):**
 - Adds workers and their details (Emp ID, photo, name, designation, daily wage, and the new Aadhaar and phone number below), and changes them

@@ -1,5 +1,7 @@
 import 'package:daily_attendance/app.dart';
 import 'package:daily_attendance/core/models/company.dart';
+import 'package:daily_attendance/core/models/access.dart';
+import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/models/employee.dart';
 import 'package:daily_attendance/core/models/month.dart';
 import 'package:daily_attendance/core/models/roster.dart';
@@ -19,6 +21,7 @@ void main() {
   Future<void> openEmployees(
     WidgetTester tester, {
     bool asDirector = false,
+    AppUser? user,
   }) async {
     tester.view
       ..physicalSize = const Size(400, 1200)
@@ -28,7 +31,9 @@ void main() {
     await tester.pumpWidget(
       DailyAttendanceApp(
         auth: FakeAuthService(
-          initial: SignedIn(asDirector ? directorUser : supervisorUser),
+          initial: SignedIn(
+            user ?? (asDirector ? directorUser : supervisorUser),
+          ),
         ),
         openCompany: (_) => FakeCompanyRepository(),
         openEmployees: (_) => repo,
@@ -449,12 +454,11 @@ void main() {
       expect(repo.rates, isEmpty);
     });
 
-    testWidgets('a supervisor whose designation shows pay sees rates', (
+    testWidgets('a supervisor sees rates, read only (Phase 10)', (
       tester,
     ) async {
       seedTeams();
       repo
-        ..seesPay = true
         ..employees.add(const Employee(empId: 'A1', name: 'Bilal'))
         ..rates['A1'] = 500;
       onList('team-2', thisMonth, ['A1']);
@@ -481,26 +485,43 @@ void main() {
       expect(find.text('Save changes'), findsNothing);
     });
 
-    testWidgets('a supervisor never sees or reads rates', (tester) async {
+    testWidgets('Custom access changes only what its designation ticks', (
+      tester,
+    ) async {
       seedTeams();
-      repo.employees.add(const Employee(empId: 'A1', name: 'Bilal'));
-      repo.rates['A1'] = 500;
+      repo
+        ..isAccountant = true
+        ..perms = Perm.accountant
+        ..employees.add(const Employee(empId: 'A1', name: 'Bilal'))
+        ..rates['A1'] = 500;
+      // Every team is shown; Accounts comes first.
       onList('team-2', thisMonth, ['A1']);
-      await openEmployees(tester);
+      await openEmployees(
+        tester,
+        user: const AppUser(
+          phone: '+919000000021',
+          companyId: 'company-1',
+          role: UserRole.accountant,
+          name: 'Meena',
+          perms: Perm.accountant,
+        ),
+      );
+      // Adds new people, like the director.
+      expect(find.text('Add employee'), findsOneWidget);
 
       await tester.tap(find.text('Bilal'));
       await tester.pumpAndSettle();
-      expect(find.text(rateField), findsNothing);
-      expect(find.textContaining('500'), findsNothing);
-      expect(repo.rateReads, 0);
-      // No Reports tab either.
-      expect(
-        find.descendant(
-          of: find.byType(NavigationBar),
-          matching: find.text('Reports'),
-        ),
-        findsNothing,
-      );
+      // Details, wage and the Active switch, but no delete.
+      expect(find.widgetWithText(TextFormField, 'Name'), findsOneWidget);
+      expect(find.text('Active'), findsOneWidget);
+      expect(find.text('Delete Bilal'), findsNothing);
+      await fill(tester, rateField, '650');
+      await tester.tap(find.byType(Switch));
+      await tester.pumpAndSettle();
+      await tapButton(tester, 'Save changes');
+      await tapButton(tester, 'Deactivate');
+      expect(repo.rates['A1'], 650);
+      expect(repo.employees.single.active, isFalse);
     });
   });
 

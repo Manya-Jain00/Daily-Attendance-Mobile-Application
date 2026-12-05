@@ -10,13 +10,13 @@ rules_version = '2';
 //                                   role, ...
 //   companies/{companyId}           company name, createdBy, office settings
 //   companies/{companyId}/designations kinds of people (Settings >
-//                                   Personnel): a name, an access and
-//                                   whether they see pay
+//                                   Personnel): a name, an access and, for
+//                                   Custom access, what it may do (perms)
 //   companies/{companyId}/teams     team names (who supervises a team is on the
 //                                   supervisor's profile: users/{uid}.teamIds)
 //   companies/{companyId}/employees employees, keyed by Emp ID
-//   companies/{companyId}/rates     each employee's daily rate (director and
-//                                   accountants only), keyed by Emp ID
+//   companies/{companyId}/rates     each employee's daily rate, keyed by
+//                                   Emp ID; everyone in the company reads it
 //   companies/{companyId}/rosters   who works in a team each month
 //   companies/{companyId}/attendance one sheet per team per day
 //   companies/{companyId}/deletedPeople people who logged in and were
@@ -92,20 +92,50 @@ service cloud.firestore {
       return isDirectorOf(companyId) && isClosing(companyId);
     }
 
-    // "View only" access is stored as the role 'accountant'. They see what
-    // the director sees, but no rule lets them write: every write below
-    // needs director access or a supervisor.
+    // Custom access is stored as the role 'accountant' (it was View only
+    // before Phase 10). They see what the director sees; what they may
+    // change is listed in their profile's perms, copied from their
+    // designation (a profile without perms changes nothing).
     function isAccountantOf(companyId) {
       return isActiveMemberOf(companyId) && me().role == 'accountant';
     }
 
-    // Daily rates and pay: director access always; others when their
-    // designation allows it. Profiles from before designations have no
-    // canSeePay: accountants saw pay then, supervisors didn't.
-    function canSeePayIn(companyId) {
-      return isDirectorOf(companyId)
-        || (isActiveMemberOf(companyId)
-            && me().get('canSeePay', me().role == 'accountant') == true);
+    // The caller's rights in the company: every right for director access,
+    // the perms of Custom access, none otherwise (supervisors have their own
+    // rules). Rules with several checks work this out once.
+    function rightsIn(companyId) {
+      return !isActiveMemberOf(companyId) ? []
+        : me().role == 'director' ? knownPerms()
+        : me().role == 'accountant' ? me().get('perms', [])
+        : [];
+    }
+
+    // Whether the caller may do perm (e.g. 'employees.edit') in the company:
+    // director access always, Custom access when its perms list it.
+    function can(companyId, perm) {
+      return perm in rightsIn(companyId);
+    }
+
+    // The rights Custom access can be given (lib/core/models/access.dart).
+    function knownPerms() {
+      return ['attendance.see', 'attendance.edit', 'employees.see',
+              'employees.edit', 'employees.deactivate', 'employees.delete',
+              'rates.edit', 'teams.see', 'teams.edit', 'teams.delete',
+              'people.see', 'people.edit', 'people.deactivate',
+              'people.delete', 'settings.see', 'settings.edit',
+              'reports.see'];
+    }
+
+    // Only Custom access has rights listed; the others have none.
+    function validPerms(data, access) {
+      return !('perms' in data) || validPermList(data.perms, access);
+    }
+
+    function validPermList(perms, access) {
+      return perms is list
+        && perms.size() <= 30
+        && perms.toSet().difference(knownPerms().toSet()).size() == 0
+        && (access == 'accountant' || perms.size() == 0);
     }
 
     // Only call after checking hasProfile() (e.g. via isActiveMemberOf).
@@ -187,10 +217,13 @@ service cloud.firestore {
         || (data.photo is bytes && data.photo.size() <= 100 * 1024);
     }
 
+    // canSeePay is from before Phase 10 (everyone sees pay now): still
+    // allowed on old profiles, and removed when they are next changed.
     function validUserFields(data) {
       return data.keys().hasOnly(
                ['companyId', 'role', 'name', 'phone', 'teamIds', 'active',
-                'createdAt', 'photo', 'designationId', 'canSeePay'])
+                'createdAt', 'photo', 'designationId', 'canSeePay', 'perms'])
+        && validPerms(data, data.role)
         && validPhoto(data)
         && (!('designationId' in data)
             || (data.designationId is string
@@ -204,6 +237,62 @@ service cloud.firestore {
         && validName(data.name)
         && data.teamIds is list
         && data.active is bool;
+    }
+
+    function designationPath(companyId, designationId) {
+      return /databases/$(database)/documents/companies/$(companyId)/designations/$(designationId);
+    }
+
+    // What View only access saw, in the app's order: a Custom designation
+    // from before Phase 10 has no perms and means this.
+    function seeOnlyPerms() {
+      return ['attendance.see', 'employees.see', 'teams.see', 'people.see',
+              'settings.see', 'reports.see'];
+    }
+
+    // A profile's role and perms are those of its designation (as it is
+    // after this write, so a designation and everyone with it can change in
+    // one batch). Nobody can give themselves or others rights no
+    // designation has.
+    function matchesDesignation(data) {
+      return data.designationId is string
+        && existsAfter(designationPath(data.companyId, data.designationId))
+        && sameRights(data,
+             getAfter(designationPath(data.companyId, data.designationId)).data);
+    }
+
+    function sameRights(person, designation) {
+      return designation.access == person.role
+        && person.get('perms', [])
+             == (person.role == 'accountant'
+                 ? designation.get('perms', seeOnlyPerms())
+                 : []);
+    }
+
+    // Changing someone in the company (not their own photo, see below).
+    // Director access changes anyone but the director who set up the
+    // company. Custom access changes only what its rights allow, never
+    // someone with director access (or making someone that), and never
+    // itself.
+    function personChangeAllowed(phone, before, after) {
+      let companyId = before.companyId;
+      let keys = after.diff(before).affectedKeys();
+      let rights = rightsIn(companyId);
+      return phone != ownerOf(companyId)
+        && (me().role == 'director'
+            || (phone != myPhone()
+                && before.role != 'director'
+                && after.role != 'director'))
+        && (!keys.hasAny(['name', 'teamIds', 'photo', 'role',
+                          'designationId', 'perms', 'canSeePay'])
+            || 'people.edit' in rights
+            // Deleting a team takes it off its supervisors.
+            || (keys.hasOnly(['teamIds'])
+                && before.teamIds.hasAll(after.teamIds)
+                && 'teams.delete' in rights))
+        && (!keys.hasAny(['active']) || 'people.deactivate' in rights)
+        && (!keys.hasAny(['role', 'designationId', 'perms'])
+            || matchesDesignation(after));
     }
 
     // ---- Users -------------------------------------------------------------
@@ -234,28 +323,32 @@ service cloud.firestore {
         && getAfter(companyPath(request.resource.data.companyId))
              .data.createdBy == phone;
 
-      // Director access adds people to their own company by mobile number,
-      // under a designation (which sets their role). They can log in with it
-      // straight away. A number that is already in the app (any company)
-      // would be an update, not a create, so it is refused.
+      // Director access (and Custom access with people.edit) adds people to
+      // their own company by mobile number, under a designation (which sets
+      // their role and rights). They can log in with it straight away. A
+      // number that is already in the app (any company) would be an update,
+      // not a create, so it is refused. Custom access can't add anyone with
+      // director access.
       allow create: if validUserFields(request.resource.data)
         && validPhone(phone)
         && request.resource.data.phone == phone
         && request.resource.data.designationId is string
         && request.resource.data.active == true
         && request.resource.data.createdAt == request.time
-        && isDirectorOf(request.resource.data.companyId);
+        && can(request.resource.data.companyId, 'people.edit')
+        && (isDirectorOf(request.resource.data.companyId)
+            || request.resource.data.role != 'director')
+        && matchesDesignation(request.resource.data);
 
-      // Director access edits anyone in their company (name, designation and
-      // the role and pay it gives, teams, active), except the director who
-      // set up the company. The company, number and creation time can't
-      // change.
-      allow update: if isDirectorOf(resource.data.companyId)
-        && phone != ownerOf(resource.data.companyId)
+      // Editing someone in the company (name, designation and the role and
+      // rights it gives, teams, photo, active): see personChangeAllowed. The
+      // company, number and creation time can't change.
+      allow update: if isActiveMemberOf(resource.data.companyId)
         && validUserFields(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['name', 'teamIds', 'active', 'photo', 'role',
-                       'designationId', 'canSeePay']);
+                       'designationId', 'canSeePay', 'perms'])
+        && personChangeAllowed(phone, resource.data, request.resource.data);
 
       // Anyone still active changes their own photo (My profile), and
       // nothing else.
@@ -266,11 +359,14 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['photo']);
 
-      // Director access deletes someone in their company (not the director
+      // Director access (and Custom access with people.delete, but not for
+      // director access) deletes someone in their company (not the director
       // who set it up, and not themselves), which frees the number for
       // another company. Their name and number go to deletedPeople in the
       // same batch, so their past entries still show who they were.
-      allow delete: if isDirectorOf(resource.data.companyId)
+      allow delete: if can(resource.data.companyId, 'people.delete')
+        && (isDirectorOf(resource.data.companyId)
+            || resource.data.role != 'director')
         && phone != ownerOf(resource.data.companyId)
         && phone != myPhone()
         && existsAfter(/databases/$(database)/documents/companies/$(resource.data.companyId)/deletedPeople/$(phone));
@@ -305,11 +401,15 @@ service cloud.firestore {
         && getAfter(userPath(myPhone())).data.companyId == companyId
         && getAfter(userPath(myPhone())).data.role == 'director';
 
-      // The director can rename the company and change its settings, and
-      // mark it closing before deleting it.
-      allow update: if isDirectorOf(companyId)
+      // The director (and Custom access with settings.edit) can rename the
+      // company and change its settings. Only director access marks it
+      // closing before deleting it.
+      allow update: if can(companyId, 'settings.edit')
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['name', 'settings', 'closing'])
+        && (isDirectorOf(companyId)
+            || !request.resource.data.diff(resource.data).affectedKeys()
+                  .hasAny(['closing']))
         && validName(request.resource.data.name)
         && validSettings(request.resource.data.settings)
         && request.resource.data.get('closing', false) is bool;
@@ -323,25 +423,29 @@ service cloud.firestore {
       // is added back.
       match /deletedPeople/{phone} {
         allow read: if isActiveMemberOf(companyId);
-        allow create, update: if isDirectorOf(companyId)
+        allow create, update: if can(companyId, 'people.delete')
           && request.resource.data.keys().hasOnly(['name', 'phone', 'deletedAt'])
           && request.resource.data.phone == phone
           && validName(request.resource.data.name)
           && request.resource.data.deletedAt == request.time;
-        allow delete: if isDirectorOf(companyId);
+        // When the number is added back.
+        allow delete: if rightsIn(companyId)
+          .hasAny(['people.edit', 'people.delete']);
       }
 
       // Designations (Settings > Personnel): what a kind of person is called
-      // and what they can do. Everyone in the company reads them (to see
-      // their own); director access adds, changes and deletes them.
+      // and what they can do (for Custom access, its perms). Everyone in the
+      // company reads them (to see their own); only director access adds,
+      // changes and deletes them. canSeePay is from before Phase 10.
       match /designations/{designationId} {
         function validDesignation(data) {
-          return data.keys().hasOnly(['name', 'access', 'canSeePay'])
+          return data.keys().hasOnly(['name', 'access', 'canSeePay', 'perms'])
             && data.name is string
             && data.name.trim().size() > 0
             && data.name.size() <= 40
             && data.access in ['director', 'accountant', 'supervisor']
-            && data.canSeePay is bool;
+            && (!('canSeePay' in data) || data.canSeePay is bool)
+            && validPerms(data, data.access);
         }
 
         allow read: if isActiveMemberOf(companyId);
@@ -356,12 +460,12 @@ service cloud.firestore {
       // colleague works in).
       match /teams/{teamId} {
         allow read: if isActiveMemberOf(companyId);
-        allow delete: if isDirectorOf(companyId);
-        allow create: if isDirectorOf(companyId)
+        allow delete: if can(companyId, 'teams.delete');
+        allow create: if can(companyId, 'teams.edit')
           && request.resource.data.keys().hasOnly(['name', 'createdAt'])
           && validName(request.resource.data.name)
           && request.resource.data.createdAt == request.time;
-        allow update: if isDirectorOf(companyId)
+        allow update: if can(companyId, 'teams.edit')
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['name', 'location'])
           && validName(request.resource.data.name)
@@ -372,10 +476,10 @@ service cloud.firestore {
       // Employees. The document id is the Emp ID, so Emp IDs are unique in
       // the company. Every active member can see the staff list (supervisors
       // put people from it on their teams' monthly lists, below), but only
-      // the director adds employees, changes their details, deactivates or
-      // deletes them. A deleted employee is only marked deleted (and
-      // inactive), so their past attendance keeps a name; they can be
-      // restored.
+      // director access adds employees, changes their details, deactivates or
+      // deletes them, and Custom access as far as its rights go. A deleted
+      // employee is only marked deleted (and inactive), so their past
+      // attendance keeps a name; they can be restored.
       match /employees/{empId} {
         function validEmployee(data) {
           return data.keys().hasOnly(
@@ -392,18 +496,34 @@ service cloud.firestore {
                     && (data.deleted == false || data.active == false)));
         }
 
+        // Details and photo need employees.edit, the Active switch
+        // employees.deactivate, deleting and restoring employees.delete
+        // (which also turns them off and on).
+        function employeeChangeAllowed(keys, rights) {
+          return (!keys.hasAny(['name', 'designation', 'photo'])
+                  || 'employees.edit' in rights)
+            && (!keys.hasAny(['deleted']) || 'employees.delete' in rights)
+            && (!keys.hasAny(['active'])
+                || 'employees.deactivate' in rights
+                || (keys.hasAny(['deleted'])
+                    && 'employees.delete' in rights));
+        }
+
         allow read: if isActiveMemberOf(companyId);
 
-        allow create: if isDirectorOf(companyId)
+        allow create: if can(companyId, 'employees.edit')
           && validEmployee(request.resource.data)
           && request.resource.data.empId.matches('^[A-Z0-9][A-Z0-9-]{0,19}$')
           && request.resource.data.active == true
           && request.resource.data.createdAt == request.time;
 
-        allow update: if isDirectorOf(companyId)
+        allow update: if isActiveMemberOf(companyId)
           && validEmployee(request.resource.data)
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['name', 'designation', 'active', 'photo', 'deleted']);
+               .hasOnly(['name', 'designation', 'active', 'photo', 'deleted'])
+          && employeeChangeAllowed(
+               request.resource.data.diff(resource.data).affectedKeys(),
+               rightsIn(companyId));
 
         // Removed only with the whole company: otherwise people who leave
         // are deactivated or marked deleted, so their past attendance keeps
@@ -412,13 +532,13 @@ service cloud.firestore {
       }
 
       // Daily rates: what a full day (1 Dihadi) pays each employee, keyed by
-      // Emp ID. Kept apart from the employee record, which supervisors read,
-      // so only people whose designation allows it see pay. Only director
-      // access sets or removes one.
+      // Emp ID. Everyone in the company sees them (director, 2026-12-05).
+      // Director access, and Custom access with rates.edit, sets or removes
+      // one.
       match /rates/{empId} {
-        allow read: if canSeePayIn(companyId);
+        allow read: if isActiveMemberOf(companyId);
 
-        allow create, update: if isDirectorOf(companyId)
+        allow create, update: if can(companyId, 'rates.edit')
           && request.resource.data.keys().hasOnly(['rate', 'updatedAt'])
           && request.resource.data.rate is number
           && request.resource.data.rate > 0
@@ -426,14 +546,15 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           && exists(/databases/$(database)/documents/companies/$(companyId)/employees/$(empId));
 
-        allow delete: if isDirectorOf(companyId);
+        allow delete: if can(companyId, 'rates.edit');
       }
 
       // Rosters: who works in a team for a month (rosters/{teamId}_{yyyy-MM}).
       // A month without one uses the latest earlier month's list. Supervisors
       // change only their own teams' lists, and only around this month (one
       // month either side, which also covers the time-zone gap at month
-      // ends); older lists are the director's to correct.
+      // ends); older lists are the director's to correct. Custom access that
+      // adds or deletes employees changes any list.
       match /rosters/{rosterId} {
         function monthNumber(month) {
           return int(month.split('-')[0]) * 12 + int(month.split('-')[1]);
@@ -463,7 +584,8 @@ service cloud.firestore {
 
         allow read: if isActiveMemberOf(companyId);
         allow create, update: if validRoster(request.resource.data)
-          && (isDirectorOf(companyId) || supervisorMayEdit(request.resource.data));
+          && (rightsIn(companyId).hasAny(['employees.edit', 'employees.delete'])
+              || supervisorMayEdit(request.resource.data));
         allow delete: if closedBy(companyId);
       }
 
@@ -472,7 +594,8 @@ service cloud.firestore {
       // Every member can read all sheets: a supervisor needs the other teams'
       // sheets to see who was lent to them for the day. Supervisors save only
       // their own teams' sheets, for today and the company's edit window
-      // before it; older days are the director's to correct.
+      // before it; older days are the director's to correct (and Custom
+      // access's with attendance.edit).
       match /attendance/{sheetId} {
         function dayOf(date) {
           return timestamp.date(
@@ -509,7 +632,8 @@ service cloud.firestore {
 
         allow read: if isActiveMemberOf(companyId);
         allow create, update: if validSheet(request.resource.data)
-          && (isDirectorOf(companyId) || supervisorMayEdit(request.resource.data));
+          && (can(companyId, 'attendance.edit')
+              || supervisorMayEdit(request.resource.data));
         // Kept for the monthly report; a sheet is corrected, not deleted,
         // except with the whole company.
         allow delete: if closedBy(companyId);

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/company_repository.dart';
+import '../../core/models/access.dart';
 import '../../core/models/app_user.dart';
 import '../../core/models/company.dart';
 import '../../core/models/designation.dart';
@@ -28,6 +29,8 @@ class PersonFormPage extends StatefulWidget {
     required this.people,
     required this.designation,
     this.person,
+    this.canEdit = true,
+    this.canDeactivate = true,
     this.canDelete = false,
     this.initialName,
     this.initialPhone,
@@ -48,6 +51,13 @@ class PersonFormPage extends StatefulWidget {
 
   /// The person being edited, or null when adding one.
   final AppUser? person;
+
+  /// Change their name, designation, teams and photo (Custom access needs
+  /// [Perm.peopleEdit]).
+  final bool canEdit;
+
+  /// The Active switch ([Perm.peopleDeactivate] for Custom access).
+  final bool canDeactivate;
 
   /// Offer to delete [person] (not for yourself).
   final bool canDelete;
@@ -159,7 +169,7 @@ class _PersonFormPageState extends State<PersonFormPage> {
         setState(() => _busy = false);
         await _showLoginDetails();
       } else {
-        if (detailsChanged) {
+        if (detailsChanged && widget.canEdit) {
           await widget.repository.updatePerson(
             person.phone,
             name: name,
@@ -167,6 +177,9 @@ class _PersonFormPageState extends State<PersonFormPage> {
             teamIds: _orderedTeamIds,
             active: _active,
           );
+        } else if (_active != person.active) {
+          // Only the Active switch: all a deactivate right allows.
+          await widget.repository.setPersonActive(person.phone, _active);
         }
         if (photoChanged) {
           await widget.repository.setPersonPhoto(person.phone, _photo);
@@ -300,6 +313,7 @@ class _PersonFormPageState extends State<PersonFormPage> {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final person = widget.person;
+    final locked = _busy || !widget.canEdit;
     final designations = [
       ...widget.designations,
       if (!widget.designations.any((d) => d.id == _designation.id))
@@ -317,7 +331,7 @@ class _PersonFormPageState extends State<PersonFormPage> {
             PhotoField(
               name: _nameController.text,
               photo: _photo,
-              onChanged: _busy ? null : (p) => setState(() => _photo = p),
+              onChanged: locked ? null : (p) => setState(() => _photo = p),
               hint: 'Shown on their profile. They can also add it themselves.',
             ),
             const SizedBox(height: 16),
@@ -332,7 +346,7 @@ class _PersonFormPageState extends State<PersonFormPage> {
                 for (final d in designations)
                   DropdownMenuItem(value: d.id, child: Text(d.name)),
               ],
-              onChanged: _busy
+              onChanged: locked
                   ? null
                   : (id) => setState(
                       () => _designation = designations.firstWhere(
@@ -349,7 +363,7 @@ class _PersonFormPageState extends State<PersonFormPage> {
             const SizedBox(height: 16),
             TextFormField(
               controller: _nameController,
-              enabled: !_busy,
+              enabled: !locked,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
               validator: validateName('Enter their name'),
@@ -406,7 +420,7 @@ class _PersonFormPageState extends State<PersonFormPage> {
                     FilterChip(
                       label: Text(team.name),
                       selected: _teamIds.contains(team.id),
-                      onSelected: _busy
+                      onSelected: locked
                           ? null
                           : (on) => setState(
                               () => on
@@ -417,7 +431,7 @@ class _PersonFormPageState extends State<PersonFormPage> {
                 ],
               ),
             ],
-            if (person != null) ...[
+            if (person != null && widget.canDeactivate) ...[
               const SizedBox(height: 16),
               Card(
                 margin: EdgeInsets.zero,
@@ -434,15 +448,18 @@ class _PersonFormPageState extends State<PersonFormPage> {
               ErrorBanner(message: _error!),
               const SizedBox(height: 16),
             ],
-            FilledButton(
-              onPressed: _busy ? null : _save,
-              child: _busy
-                  ? const SizedBox.square(
-                      dimension: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2.5),
-                    )
-                  : Text(_adding ? 'Add ${_designation.name}' : 'Save changes'),
-            ),
+            if (widget.canEdit || widget.canDeactivate)
+              FilledButton(
+                onPressed: _busy ? null : _save,
+                child: _busy
+                    ? const SizedBox.square(
+                        dimension: 24,
+                        child: CircularProgressIndicator(strokeWidth: 2.5),
+                      )
+                    : Text(
+                        _adding ? 'Add ${_designation.name}' : 'Save changes',
+                      ),
+              ),
             if (person != null && widget.canDelete) ...[
               const SizedBox(height: 24),
               OutlinedButton.icon(

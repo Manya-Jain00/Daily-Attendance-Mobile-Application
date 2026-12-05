@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/employee_repository.dart';
+import '../../core/models/access.dart';
 import '../../core/models/company.dart';
 import '../../core/models/employee.dart';
 import '../../core/models/month.dart';
@@ -20,8 +21,9 @@ export '../../shared/widgets/person_avatar.dart' show initialOf;
 /// The daily attendance sheet lists these people.
 ///
 /// A supervisor sees their own teams and puts people already in the company on
-/// or off their lists. The director sees every team, and is the only one who
-/// adds new employees, changes their details or deactivates them.
+/// or off their lists. The director sees every team, and adds new employees,
+/// changes their details or deactivates them; so does Custom access, as far as
+/// its designation allows ([Perm.employeesEdit] and the rest).
 class EmployeesPage extends StatefulWidget {
   const EmployeesPage({super.key, required this.repository});
 
@@ -48,7 +50,15 @@ class _EmployeesPageState extends State<EmployeesPage> {
 
   bool get _editable => _month == _thisMonth || _month == _thisMonth.next;
 
-  bool get _isDirector => widget.repository.isDirector;
+  bool get _seesAll => widget.repository.seesAllTeams;
+
+  /// Adds new employees and changes details: director access, and Custom
+  /// access with [Perm.employeesEdit].
+  bool get _addsNew => widget.repository.can(Perm.employeesEdit);
+
+  /// Puts people on and off the lists: supervisors (their own teams), and
+  /// anyone who adds employees.
+  bool get _changesLists => !widget.repository.isAccountant || _addsNew;
 
   void _showMonth(Month month) => setState(() {
     _month = month;
@@ -64,7 +74,7 @@ class _EmployeesPageState extends State<EmployeesPage> {
 
   Future<void> _add(_View view) async {
     // Supervisors can only put existing staff on their list.
-    final choice = !_isDirector
+    final choice = !_addsNew
         ? _AddChoice.fromAnotherTeam
         : await showModalBottomSheet<_AddChoice>(
             context: context,
@@ -180,14 +190,14 @@ class _EmployeesPageState extends State<EmployeesPage> {
             if (loading != null) return loading;
             final teams = teamsSnap.data!;
             final mine = widget.repository.myTeamIds;
-            final myTeams = _isDirector
+            final myTeams = _seesAll
                 ? teams
                 : teams.where((t) => mine.contains(t.id)).toList();
             if (myTeams.isEmpty) {
               return EmptyState(
                 icon: Icons.groups_outlined,
                 title: 'No teams yet',
-                message: _isDirector
+                message: _seesAll
                     ? 'Add a team in the Teams tab first, then add its '
                           '${namesOf(context).employee.words} here.'
                     : 'You have not been given a team yet. Ask your '
@@ -208,13 +218,13 @@ class _EmployeesPageState extends State<EmployeesPage> {
                   );
             return Scaffold(
               backgroundColor: Colors.transparent,
-              floatingActionButton: view != null && _editable
+              floatingActionButton: view != null && _editable && _changesLists
                   ? FloatingActionButton.extended(
                       heroTag: null,
                       onPressed: () => _add(view),
                       icon: const Icon(Icons.person_add_alt_1_outlined),
                       label: Text(
-                        _isDirector
+                        _addsNew
                             ? 'Add ${namesOf(context).employee.word}'
                             : 'Add to team',
                       ),
@@ -254,7 +264,7 @@ class _EmployeesPageState extends State<EmployeesPage> {
       if (!_editable)
         _Note(
           icon: Icons.lock_outline,
-          text: _isDirector
+          text: _seesAll
               ? 'A past month: view only.'
               : 'A past month: view only. Ask your ${namesOf(context).director.word} to correct '
                     'it.',
@@ -270,7 +280,9 @@ class _EmployeesPageState extends State<EmployeesPage> {
     ];
 
     final showDeleted =
-        _isDirector && _editable && view.employees.any((e) => e.deleted);
+        widget.repository.can(Perm.employeesDelete) &&
+        _editable &&
+        view.employees.any((e) => e.deleted);
     final people = view.people;
     if (people.isEmpty) {
       return Column(
@@ -285,7 +297,7 @@ class _EmployeesPageState extends State<EmployeesPage> {
             child: EmptyState(
               icon: Icons.people_outline,
               title: 'Nobody on the list',
-              message: _editable && _isDirector
+              message: _editable && _addsNew
                   ? 'Add the people who work in ${list.team.name} in '
                         '${_month.name}. Next month starts with the same '
                         'people.'

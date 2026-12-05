@@ -22,10 +22,20 @@ class ShellTab {
 
 /// Home layout shared by the director and supervisor areas: gradient app bar,
 /// bottom navigation, and a log-out button.
+///
+/// With one tab there's no bottom navigation; with none (Custom access with
+/// nothing ticked) [empty] is shown under [emptyTitle].
 class RoleShell extends StatefulWidget {
-  const RoleShell({super.key, required this.tabs});
+  const RoleShell({
+    super.key,
+    required this.tabs,
+    this.emptyTitle = 'Daily Attendance',
+    this.empty = const SizedBox.shrink(),
+  });
 
   final List<ShellTab> tabs;
+  final String emptyTitle;
+  final Widget empty;
 
   @override
   State<RoleShell> createState() => _RoleShellState();
@@ -37,11 +47,13 @@ class _RoleShellState extends State<RoleShell> {
   @override
   Widget build(BuildContext context) {
     final tabs = widget.tabs;
+    // The tabs can change (Custom access rights changed while open).
+    if (_index >= tabs.length) _index = 0;
     final session = AuthScope.of(context).session;
     final me = session is SignedIn ? session.user : null;
     return Scaffold(
       appBar: BrandAppBar(
-        title: tabs[_index].label,
+        title: tabs.isEmpty ? widget.emptyTitle : tabs[_index].label,
         actions: [
           IconButton(
             tooltip: 'My profile',
@@ -65,22 +77,26 @@ class _RoleShellState extends State<RoleShell> {
           ),
         ],
       ),
-      body: IndexedStack(
-        index: _index,
-        children: [for (final tab in tabs) tab.page],
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: [
-          for (final tab in tabs)
-            NavigationDestination(
-              icon: Icon(tab.icon),
-              selectedIcon: Icon(tab.selectedIcon),
-              label: tab.label,
+      body: tabs.isEmpty
+          ? widget.empty
+          : IndexedStack(
+              index: _index,
+              children: [for (final tab in tabs) tab.page],
             ),
-        ],
-      ),
+      bottomNavigationBar: tabs.length < 2
+          ? null
+          : NavigationBar(
+              selectedIndex: _index,
+              onDestinationSelected: (i) => setState(() => _index = i),
+              destinations: [
+                for (final tab in tabs)
+                  NavigationDestination(
+                    icon: Icon(tab.icon),
+                    selectedIcon: Icon(tab.selectedIcon),
+                    label: tab.label,
+                  ),
+              ],
+            ),
     );
   }
 }

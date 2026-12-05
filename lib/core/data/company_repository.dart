@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/access.dart';
 import '../models/app_user.dart';
 import '../models/company.dart';
 import '../models/designation.dart';
@@ -48,7 +49,7 @@ abstract class CompanyRepository {
   Future<void> addDesignation({
     required String name,
     required UserRole access,
-    required bool canSeePay,
+    required Set<Perm> perms,
   });
 
   /// Renames a designation or changes its access, for everyone who has it.
@@ -82,6 +83,9 @@ abstract class CompanyRepository {
     required bool active,
   });
 
+  /// Turns someone on or off, and changes nothing else.
+  Future<void> setPersonActive(String phone, bool active);
+
   /// Deletes [person]'s profile, so they're logged out and the number can
   /// be added again, here or in another company. Their past entries are
   /// kept: their name and number go on [watchDeletedPeople]. Not for the
@@ -96,8 +100,8 @@ abstract class CompanyRepository {
   Future<void> deleteCompany();
 
   /// Once per company: people added before designations get "Supervisor" or
-  /// "Accountant" (named as in Settings), with the access and pay they
-  /// already had. Does nothing when everyone has a designation.
+  /// "Accountant" (named as in Settings), with the access they already had
+  /// (the accountant's is Custom, See only). Does nothing when everyone has a designation.
   Future<void> setUpDesignations();
 
   /// Sets or (with null) removes someone's photo.

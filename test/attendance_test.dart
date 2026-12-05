@@ -1,4 +1,5 @@
 import 'package:daily_attendance/app.dart';
+import 'package:daily_attendance/core/models/access.dart';
 import 'package:daily_attendance/core/models/attendance.dart';
 import 'package:daily_attendance/core/models/company.dart';
 import 'package:daily_attendance/core/models/day.dart';
@@ -546,6 +547,27 @@ void main() {
 
         expect(repo.savedLocations, [null]);
         expect(find.textContaining('no location'), findsNWidgets(2));
+      });
+
+      testWidgets('Custom access with attendance rights marks like the '
+          'director; See only does not', (tester) async {
+        repo
+          ..isAccountant = true
+          ..perms = {Perm.attendanceSee, Perm.attendanceEdit}
+          ..location.result = const LocationOff();
+        await openAsDirector(tester);
+        await tap(tester, find.text('Mark everyone present'));
+        await save(tester);
+        expect(repo.savedLocations, [null]);
+      });
+
+      testWidgets('See only access marks nothing', (tester) async {
+        repo
+          ..isAccountant = true
+          ..perms = Perm.seeOnly;
+        await openAsDirector(tester);
+        expect(find.text('Mark everyone present'), findsNothing);
+        expect(find.text('View only.'), findsOneWidget);
       });
 
       testWidgets('the director sees entries far from the office flagged', (

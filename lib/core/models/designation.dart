@@ -1,35 +1,32 @@
-// Named parameters can't be private, so the constructor can't use an
-// initializing formal.
-// ignore_for_file: prefer_initializing_formals
-
+import 'access.dart';
 import 'app_user.dart';
 
 /// A kind of person the director adds in Settings → Personnel, e.g.
 /// "Supervisor", "Accountant", "HR" or "Partner", stored in
 /// `companies/{id}/designations/{designationId}`.
 ///
-/// It sets what everyone with it can do ([access]) and whether they see daily
-/// rates and pay ([canSeePay]). People are then added under it on the People
-/// tab, and several people can share one.
+/// It sets what everyone with it can do: an [access], and for Custom access
+/// the rights ticked area by area ([perms]). People are then added under it
+/// on the People tab, and several people can share one.
 class Designation {
   const Designation({
     required this.id,
     required this.name,
     required this.access,
-    bool canSeePay = false,
-  }) : _canSeePay = canSeePay;
+    this.perms = const {},
+  });
 
   final String id;
   final String name;
 
-  /// [UserRole.director] (same as the director), [UserRole.accountant] (view
-  /// only) or [UserRole.supervisor] (marks attendance for their teams).
+  /// [UserRole.director] (same as the director), [UserRole.accountant]
+  /// (Custom: what [perms] allow) or [UserRole.supervisor] (marks
+  /// attendance for their teams).
   final UserRole access;
 
-  final bool _canSeePay;
-
-  /// Director access always sees pay.
-  bool get canSeePay => access == UserRole.director || _canSeePay;
+  /// For Custom access only; empty for the others. A designation from
+  /// before Phase 10 (View only) has none saved and gets [Perm.seeOnly].
+  final Set<Perm> perms;
 
   static const maxNameLength = 40;
 
@@ -45,32 +42,41 @@ class Designation {
       id: id,
       name: name.trim(),
       access: access,
-      canSeePay: data['canSeePay'] == true,
+      perms: permsFrom(access, data['perms']),
     );
+  }
+
+  /// The rights stored for [access]: only Custom has any, and Custom saved
+  /// before Phase 10 (View only, no list) sees everything.
+  static Set<Perm> permsFrom(UserRole access, Object? raw) {
+    if (access != UserRole.accountant) return const {};
+    return raw is List ? Perm.setFrom(raw) : Perm.seeOnly;
   }
 
   Map<String, Object> toMap() => {
     'name': name.trim(),
     'access': access.name,
-    'canSeePay': canSeePay,
+    'perms': access == UserRole.accountant
+        ? Perm.keysOf(perms)
+        : const <String>[],
   };
 
-  Designation copyWith({String? name, UserRole? access, bool? canSeePay}) =>
+  Designation copyWith({String? name, UserRole? access, Set<Perm>? perms}) =>
       Designation(
         id: id,
         name: name ?? this.name,
         access: access ?? this.access,
-        canSeePay: canSeePay ?? _canSeePay,
+        perms: perms ?? this.perms,
       );
 
   static int compareByName(Designation a, Designation b) =>
       a.name.toLowerCase().compareTo(b.name.toLowerCase());
 }
 
-/// "Same as director", "View only" or "Supervisor".
+/// "Same as director", "Custom" or "Supervisor".
 String accessLabel(UserRole access) => switch (access) {
   UserRole.director => 'Same as director',
-  UserRole.accountant => 'View only',
+  UserRole.accountant => 'Custom',
   UserRole.supervisor => 'Supervisor',
 };
 
@@ -78,15 +84,27 @@ String accessLabel(UserRole access) => switch (access) {
 String accessDescription(UserRole access) => switch (access) {
   UserRole.director =>
     'Sees and changes everything, like the director: teams, people, '
-        'personnel, settings and pay. Cannot change the director who set up '
+        'personnel and settings. Cannot change the director who set up '
         'the company.',
   UserRole.accountant =>
-    'Sees the dashboard, every team, history and reports, with the Excel '
-        "file. Can't change anything.",
+    'You tick what they can do, area by area: attendance, employees, '
+        'daily rates, teams, people, settings and reports.',
   UserRole.supervisor =>
-    'Marks attendance for the teams they are given on the People tab.',
+    'Marks attendance for the teams they are given on the People tab, and '
+        "sees their teams' pay in Reports.",
 };
 
-/// "Same as director · Sees pay".
-String designationSummary(Designation d) =>
-    [accessLabel(d.access), d.canSeePay ? 'Sees pay' : 'No pay'].join(' · ');
+/// "See only", "Accountant" or "Custom" for a set of rights.
+String permsLabel(Set<Perm> perms) {
+  bool same(Set<Perm> other) =>
+      perms.length == other.length && perms.containsAll(other);
+  if (same(Perm.seeOnly)) return 'See only';
+  if (same(Perm.accountant)) return 'Accountant';
+  if (perms.isEmpty) return 'Nothing ticked';
+  return 'Custom';
+}
+
+/// "Same as director", "Supervisor", or for Custom "See only" etc.
+String designationSummary(Designation d) => d.access == UserRole.accountant
+    ? permsLabel(d.perms)
+    : accessLabel(d.access);

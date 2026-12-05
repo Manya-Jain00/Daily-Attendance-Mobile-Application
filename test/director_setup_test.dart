@@ -1,4 +1,5 @@
 import 'package:daily_attendance/app.dart';
+import 'package:daily_attendance/core/models/access.dart';
 import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/location/maps_link.dart';
 import 'package:daily_attendance/core/models/company.dart';
@@ -205,7 +206,6 @@ void main() {
       expect(added.phone, '+919876543210');
       expect(added.role, UserRole.supervisor);
       expect(added.designationId, Designation.supervisorId);
-      expect(added.canSeePay, isFalse);
       expect(added.teamIds, ['t2', 't1']);
       // Back on the list, under their designation, with their teams.
       expect(find.text('+91 98765 43210 · Legal, Sales'), findsOneWidget);
@@ -299,9 +299,9 @@ void main() {
       await openTab(tester, 'People');
 
       await startAdding(tester, 'Accountant');
-      // View only access sees every team, so there are none to pick.
+      // Custom access sees every team, so there are none to pick.
       expect(find.byType(FilterChip), findsNothing);
-      expect(find.textContaining('View only · Sees pay'), findsWidgets);
+      expect(find.textContaining('See only'), findsWidgets);
       await fill(tester, 'Name', 'Meena');
       await fill(tester, 'Mobile number', '98111 22233');
       await tapButton(tester, 'Add Accountant');
@@ -310,9 +310,9 @@ void main() {
 
       final added = repo.people.single;
       expect(added.role, UserRole.accountant);
-      expect(added.canSeePay, isTrue);
+      expect(added.perms, Perm.seeOnly);
       expect(added.teamIds, isEmpty);
-      expect(find.text('+91 98111 22233 · View only'), findsOneWidget);
+      expect(find.text('+91 98111 22233 · See only'), findsOneWidget);
     });
 
     testWidgets('moving someone to another designation changes their access', (
@@ -328,7 +328,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Accountant').last);
       await tester.pumpAndSettle();
-      // No teams for View only access.
+      // No teams for Custom access.
       expect(find.byType(FilterChip), findsNothing);
       await tapButton(tester, 'Save changes');
 
@@ -336,7 +336,7 @@ void main() {
       expect(moved.role, UserRole.accountant);
       expect(moved.designationId, Designation.accountantId);
       expect(moved.teamIds, isEmpty);
-      expect(moved.canSeePay, isTrue);
+      expect(moved.perms, Perm.seeOnly);
     });
 
     testWidgets('without designations, Add points to Personnel', (
@@ -393,11 +393,11 @@ void main() {
         _supervisor('m1', 'Ravi').withDesignation(supervisorDesignation),
       );
       await openPersonnel(tester);
-      expect(find.text('Supervisor · No pay · 1 person'), findsOneWidget);
-      expect(find.text('View only · Sees pay · 0 people'), findsOneWidget);
+      expect(find.text('Supervisor · 1 person'), findsOneWidget);
+      expect(find.text('See only · 0 people'), findsOneWidget);
     });
 
-    testWidgets('the director adds a designation with access and pay', (
+    testWidgets('the director adds a designation with Custom access', (
       tester,
     ) async {
       await openPersonnel(tester);
@@ -410,42 +410,60 @@ void main() {
       );
 
       await fill(tester, 'Designation', ' HR ');
-      await tester.tap(find.text('View only'));
-      await tester.pump();
-      // Pay is off unless switched on.
+      await tester.tap(find.text('Custom'));
+      await tester.pumpAndSettle();
+      // Starts as See only; the Accountant set is one tap away.
+      expect(
+        find.text('Everyone who logs in sees daily rates and pay.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Accountant'));
+      await tester.pumpAndSettle();
       await tapButton(tester, 'Add designation');
       final hr = repo.designations.last;
       expect(hr.name, 'HR');
       expect(hr.access, UserRole.accountant);
-      expect(hr.canSeePay, isFalse);
-      expect(find.text('View only · No pay · 0 people'), findsOneWidget);
+      expect(hr.perms, Perm.accountant);
+      expect(find.text('Accountant · 0 people'), findsOneWidget);
     });
 
-    testWidgets('director access always sees pay', (tester) async {
+    testWidgets('director access has no list of rights', (tester) async {
       await openPersonnel(tester);
       await tapButton(tester, 'Add designation');
       await fill(tester, 'Designation', 'Partner');
       await tester.tap(find.text('Same as director'));
-      await tester.pump();
-      expect(find.text('Always on for Same as director.'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.byType(CheckboxListTile), findsNothing);
       await tapButton(tester, 'Add designation');
-      expect(repo.designations.last.canSeePay, isTrue);
+      expect(repo.designations.last.perms, isEmpty);
       expect(repo.designations.last.access, UserRole.director);
     });
 
-    testWidgets('a supervisor designation can be given pay', (tester) async {
+    testWidgets('ticking a right ticks See, and everyone with it follows', (
+      tester,
+    ) async {
       repo.people.add(
-        _supervisor('m1', 'Ravi').withDesignation(supervisorDesignation),
+        _supervisor('m1', 'Meena').withDesignation(accountantDesignation),
       );
       await openPersonnel(tester);
-      await tester.tap(find.text('Supervisor'));
+      await tester.tap(find.text('Accountant'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch));
+      // Untick Teams' See, then tick Teams' Delete: See comes back.
+      final teamsSee = find.byType(CheckboxListTile).at(7);
+      await tester.ensureVisible(teamsSee);
+      await tester.tap(teamsSee);
+      await tester.pump();
+      final delete = find.widgetWithText(CheckboxListTile, 'Delete').first;
+      await tester.ensureVisible(delete);
+      await tester.tap(delete);
       await tester.pump();
       await tapButton(tester, 'Save changes');
-      expect(repo.designations.first.canSeePay, isTrue);
-      // Everyone with it follows.
-      expect(repo.people.single.canSeePay, isTrue);
+      final perms = repo.designations
+          .firstWhere((d) => d.id == Designation.accountantId)
+          .perms;
+      expect(perms, containsAll([Perm.teamsSee, Perm.teamsDelete]));
+      expect(perms, isNot(contains(Perm.employeesDelete)));
+      expect(repo.people.single.perms, perms);
     });
 
     testWidgets("a designation someone has can't be deleted", (tester) async {
@@ -692,6 +710,6 @@ extension on AppUser {
     teamIds: teamIds,
     active: active,
     designationId: d.id,
-    payAccess: d.canSeePay,
+    perms: d.perms,
   );
 }

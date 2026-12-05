@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart' hide GeoPoint;
 
+import '../models/access.dart';
 import '../models/app_user.dart';
 import '../models/company.dart';
 import '../models/designation.dart';
@@ -97,26 +98,25 @@ class FirestoreCompanyRepository implements CompanyRepository {
   Future<void> addDesignation({
     required String name,
     required UserRole access,
-    required bool canSeePay,
+    required Set<Perm> perms,
   }) => guardFirestore(
     () => _designations.add(
-      Designation(
-        id: '',
-        name: name,
-        access: access,
-        canSeePay: canSeePay,
-      ).toMap(),
+      Designation(id: '', name: name, access: access, perms: perms).toMap(),
     ),
   );
 
-  /// The profile fields a designation sets.
+  /// The profile fields a designation sets. The security rules check they
+  /// match the designation. The pay switch from before Phase 10 goes when a
+  /// profile is updated ([update]); everyone sees pay now.
   static Map<String, Object> _accessFields(
     Designation d, {
     List<String>? teamIds,
+    bool update = false,
   }) => {
     'designationId': d.id,
     'role': d.access.name,
-    'canSeePay': d.canSeePay,
+    'perms': d.toMap()['perms']!,
+    if (update) 'canSeePay': FieldValue.delete(),
     if (d.access != UserRole.supervisor) 'teamIds': const <String>[],
     if (d.access == UserRole.supervisor && teamIds != null) 'teamIds': teamIds,
   };
@@ -131,7 +131,10 @@ class FirestoreCompanyRepository implements CompanyRepository {
           ..set(_designations.doc(designation.id), designation.toMap());
         for (final person in people.docs) {
           if (person.id == await _ownerPhone()) continue;
-          batch.update(person.reference, _accessFields(designation));
+          batch.update(
+            person.reference,
+            _accessFields(designation, update: true),
+          );
         }
         await batch.commit();
       });
@@ -182,7 +185,7 @@ class FirestoreCompanyRepository implements CompanyRepository {
         id: Designation.accountantId,
         name: names.accountant.title,
         access: UserRole.accountant,
-        canSeePay: true,
+        perms: Perm.seeOnly,
       ),
     };
     final existing = await _designations.get();
@@ -194,12 +197,10 @@ class FirestoreCompanyRepository implements CompanyRepository {
       final designation = made[role];
       if (designation == null) continue;
       needed.add(role!);
-      batch.update(p.reference, {
-        'designationId': designation.id,
-        'canSeePay': p.data()['canSeePay'] is bool
-            ? p.data()['canSeePay'] as bool
-            : designation.canSeePay,
-      });
+      batch.update(
+        p.reference,
+        _accessFields(designation, update: true)..remove('teamIds'),
+      );
     }
     for (final role in needed) {
       final d = made[role]!;
@@ -326,10 +327,14 @@ class FirestoreCompanyRepository implements CompanyRepository {
   }) => guardFirestore(
     () => _users.doc(phone).update({
       'name': name.trim(),
-      ..._accessFields(designation, teamIds: teamIds),
+      ..._accessFields(designation, teamIds: teamIds, update: true),
       'active': active,
     }),
   );
+
+  @override
+  Future<void> setPersonActive(String phone, bool active) =>
+      guardFirestore(() => _users.doc(phone).update({'active': active}));
 
   @override
   Future<void> deletePerson(AppUser person) => guardFirestore(

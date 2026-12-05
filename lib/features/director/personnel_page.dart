@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/company_repository.dart';
+import '../../core/models/access.dart';
 import '../../core/models/app_user.dart';
 import '../../core/models/designation.dart';
 import '../../shared/widgets/brand_app_bar.dart';
@@ -8,8 +9,8 @@ import '../../shared/widgets/error_banner.dart';
 import '../../shared/widgets/load_state.dart';
 
 /// Settings → Personnel: the kinds of people who log in (designations), each
-/// with an access and whether they see pay. People are then added under a
-/// designation on the People tab.
+/// with an access (for Custom, what it can do area by area). People are then
+/// added under a designation on the People tab.
 class PersonnelPage extends StatefulWidget {
   const PersonnelPage({super.key, required this.repository});
 
@@ -85,7 +86,7 @@ class _PersonnelPageState extends State<PersonnelPage> {
               title: 'No designations yet',
               message:
                   'Add one, e.g. "Supervisor" with Supervisor access, or '
-                  '"Accountant" with View only access.',
+                  '"Accountant" with Custom access.',
             ),
           ),
         ],
@@ -123,7 +124,7 @@ String _peopleCount(int n) => n == 1 ? '1 person' : '$n people';
 
 IconData _accessIcon(UserRole access) => switch (access) {
   UserRole.director => Icons.workspace_premium_outlined,
-  UserRole.accountant => Icons.visibility_outlined,
+  UserRole.accountant => Icons.tune,
   UserRole.supervisor => Icons.badge_outlined,
 };
 
@@ -154,7 +155,12 @@ class _DesignationFormPageState extends State<DesignationFormPage> {
     text: widget.designation?.name,
   );
   late UserRole _access = widget.designation?.access ?? UserRole.supervisor;
-  late bool _canSeePay = widget.designation?.canSeePay ?? false;
+
+  /// Custom access's rights; kept while another access is picked, so
+  /// switching back doesn't lose them.
+  late Set<Perm> _perms = widget.designation?.access == UserRole.accountant
+      ? widget.designation!.perms
+      : Perm.seeOnly;
   bool _busy = false;
   String? _error;
 
@@ -184,12 +190,13 @@ class _DesignationFormPageState extends State<DesignationFormPage> {
     if (_busy || !_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     final name = _nameController.text.trim();
-    final canSeePay = _access == UserRole.director || _canSeePay;
+    final perms = _access == UserRole.accountant ? _perms : const <Perm>{};
     final old = widget.designation;
     if (old != null &&
         old.name == name &&
         old.access == _access &&
-        old.canSeePay == canSeePay) {
+        old.perms.length == perms.length &&
+        old.perms.containsAll(perms)) {
       Navigator.pop(context);
       return;
     }
@@ -209,10 +216,10 @@ class _DesignationFormPageState extends State<DesignationFormPage> {
           ? widget.repository.addDesignation(
               name: name,
               access: _access,
-              canSeePay: canSeePay,
+              perms: perms,
             )
           : widget.repository.updateDesignation(
-              old.copyWith(name: name, access: _access, canSeePay: canSeePay),
+              old.copyWith(name: name, access: _access, perms: perms),
             ),
       old == null ? '$name added' : 'Saved',
     );
@@ -276,7 +283,6 @@ class _DesignationFormPageState extends State<DesignationFormPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
-    final director = _access == UserRole.director;
     return Scaffold(
       appBar: BrandAppBar(
         title: _adding ? 'Add designation' : 'Edit designation',
@@ -314,8 +320,8 @@ class _DesignationFormPageState extends State<DesignationFormPage> {
                   children: [
                     for (final access in const [
                       UserRole.director,
-                      UserRole.accountant,
                       UserRole.supervisor,
+                      UserRole.accountant,
                     ])
                       RadioListTile<UserRole>(
                         value: access,
@@ -326,25 +332,17 @@ class _DesignationFormPageState extends State<DesignationFormPage> {
                 ),
               ),
             ),
-            const SizedBox(height: 16),
-            Card(
-              margin: EdgeInsets.zero,
-              child: SwitchListTile(
-                title: const Text('Can see pay'),
-                subtitle: Text(
-                  director
-                      ? 'Always on for Same as director.'
-                      : _access == UserRole.supervisor
-                      ? "Daily rates, and Dihadi and pay for their own teams' "
-                            'people in a Reports tab.'
-                      : 'Daily rates and pay in the reports and the Excel '
-                            'file.',
-                ),
-                value: director || _canSeePay,
-                onChanged: _busy || director
-                    ? null
-                    : (v) => setState(() => _canSeePay = v),
+            if (_access == UserRole.accountant) ...[
+              const SizedBox(height: 24),
+              PermsEditor(
+                perms: _perms,
+                onChanged: _busy ? null : (p) => setState(() => _perms = p),
               ),
+            ],
+            const SizedBox(height: 12),
+            Text(
+              'Everyone who logs in sees daily rates and pay.',
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
             ),
             if (!_adding) ...[
               const SizedBox(height: 12),
@@ -378,6 +376,76 @@ class _DesignationFormPageState extends State<DesignationFormPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Custom access: ready-made sets ("See only", "Accountant"), then each
+/// area's rights to tick. Ticking a right ticks the area's See; unticking
+/// See unticks the area.
+class PermsEditor extends StatelessWidget {
+  const PermsEditor({super.key, required this.perms, required this.onChanged});
+
+  final Set<Perm> perms;
+
+  /// Null while saving.
+  final ValueChanged<Set<Perm>>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final change = onChanged;
+    final label = permsLabel(perms);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('What they can do', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 4),
+        Text(
+          'Start from a ready-made set, then tick or untick anything. '
+          'Deleting the company and Personnel stay with Same as director.',
+          style: theme.textTheme.bodySmall?.copyWith(color: muted),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final (name, preset) in const [
+              ('See only', Perm.seeOnly),
+              ('Accountant', Perm.accountant),
+            ])
+              ChoiceChip(
+                label: Text(name),
+                selected: label == name,
+                onSelected: change == null ? null : (_) => change({...preset}),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        for (final area in PermArea.all)
+          Card(
+            margin: const EdgeInsets.only(top: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Text(area.label, style: theme.textTheme.titleSmall),
+                ),
+                for (final (perm, text) in area.perms)
+                  CheckboxListTile(
+                    dense: true,
+                    title: Text(text),
+                    value: perms.contains(perm),
+                    onChanged: change == null
+                        ? null
+                        : (on) => change(togglePerm(perms, perm, on ?? false)),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

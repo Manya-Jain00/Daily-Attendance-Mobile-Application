@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/company_repository.dart';
 import '../../core/data/employee_repository.dart';
+import '../../core/models/access.dart';
 import '../../core/models/employee.dart';
 import '../../shared/widgets/brand_app_bar.dart';
 import '../../shared/widgets/load_state.dart';
@@ -121,7 +122,7 @@ class _PickEmployeePageState extends State<PickEmployeePage> {
                     title: query.isEmpty ? 'Nobody to add' : 'No match',
                     message: switch ((
                       query.isEmpty,
-                      widget.repository.isDirector,
+                      widget.repository.can(Perm.employeesEdit),
                     )) {
                       (true, true) =>
                         'Everyone in the company is already on this list.',

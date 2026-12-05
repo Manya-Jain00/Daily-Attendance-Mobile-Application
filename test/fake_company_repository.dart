@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:daily_attendance/core/data/company_repository.dart';
+import 'package:daily_attendance/core/models/access.dart';
 import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/models/company.dart';
 import 'package:daily_attendance/core/models/designation.dart';
@@ -17,7 +18,7 @@ const accountantDesignation = Designation(
   id: Designation.accountantId,
   name: 'Accountant',
   access: UserRole.accountant,
-  canSeePay: true,
+  perms: Perm.seeOnly,
 );
 
 /// In-memory [CompanyRepository] for tests.
@@ -109,14 +110,14 @@ class FakeCompanyRepository implements CompanyRepository {
   Future<void> addDesignation({
     required String name,
     required UserRole access,
-    required bool canSeePay,
+    required Set<Perm> perms,
   }) async {
     designations.add(
       Designation(
         id: 'des-${_nextId++}',
         name: name.trim(),
         access: access,
-        canSeePay: canSeePay,
+        perms: access == UserRole.accountant ? perms : const {},
       ),
     );
     _changed();
@@ -205,7 +206,7 @@ class FakeCompanyRepository implements CompanyRepository {
         name: name.trim(),
         teamIds: designation.access == UserRole.supervisor ? teamIds : const [],
         designationId: designation.id,
-        payAccess: designation.canSeePay,
+        perms: designation.perms,
       ),
     );
     _changed();
@@ -227,6 +228,13 @@ class FakeCompanyRepository implements CompanyRepository {
       teamIds: teamIds,
       active: active,
     );
+    _changed();
+  }
+
+  @override
+  Future<void> setPersonActive(String phone, bool active) async {
+    final i = people.indexWhere((m) => m.phone == phone);
+    people[i] = _copy(people[i], active: active);
     _changed();
   }
 
@@ -260,7 +268,7 @@ class FakeCompanyRepository implements CompanyRepository {
       active: active ?? m.active,
       photo: m.photo,
       designationId: designation?.id ?? m.designationId,
-      payAccess: designation?.canSeePay ?? m.payAccess,
+      perms: designation?.perms ?? m.perms,
     );
   }
 

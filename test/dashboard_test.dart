@@ -1,4 +1,5 @@
 import 'package:daily_attendance/app.dart';
+import 'package:daily_attendance/core/models/access.dart';
 import 'package:daily_attendance/core/models/attendance.dart';
 import 'package:daily_attendance/core/models/company.dart';
 import 'package:daily_attendance/core/models/day.dart';
@@ -259,21 +260,41 @@ void main() {
       matching: find.text(label),
     );
 
-    testWidgets("has the director's Dashboard, Teams and Reports only", (
+    testWidgets('See only (Phase 10): every tab, nothing to change', (
       tester,
     ) async {
       await start(tester);
-      expect(tab('Dashboard'), findsOneWidget);
-      expect(tab('Teams'), findsOneWidget);
-      expect(tab('Reports'), findsOneWidget);
-      expect(tab('Employees'), findsNothing);
-      expect(tab('People'), findsNothing);
-      expect(tab('Settings'), findsNothing);
+      for (final name in [
+        'Dashboard',
+        'Teams',
+        'Employees',
+        'People',
+        'Reports',
+        'Settings',
+      ]) {
+        expect(tab(name), findsOneWidget);
+      }
 
       // Teams are listed, with nothing to add, rename or delete.
       await tap(tester, tab('Teams'));
       expect(find.text('Add team'), findsNothing);
       expect(find.byTooltip('Options for Sales'), findsNothing);
+
+      // Settings without Personnel, deleting the company or saving.
+      await tap(tester, tab('Settings'));
+      expect(find.text('Designations and access'), findsNothing);
+      expect(find.text('Save changes'), findsNothing);
+      expect(find.textContaining('Delete '), findsNothing);
+    });
+
+    testWidgets('only the tabs its designation ticks', (tester) async {
+      repo.perms = {Perm.attendanceSee, Perm.reportsSee};
+      await start(tester);
+      expect(tab('Dashboard'), findsOneWidget);
+      expect(tab('Reports'), findsOneWidget);
+      for (final name in ['Teams', 'Employees', 'People', 'Settings']) {
+        expect(tab(name), findsNothing);
+      }
     });
 
     testWidgets('sees any team sheet, view only, with nothing to save', (

@@ -496,13 +496,12 @@ void main() {
       expect(find.text('Dihadi 2.5 · Pay ₹1,375'), findsOneWidget);
     });
 
-    testWidgets('a supervisor who sees pay gets only their own teams', (
+    testWidgets('a supervisor gets pay for their own teams only', (
       tester,
     ) async {
       repo
         ..isDirector = false
         ..myTeamIds = ['team-1']
-        ..seesPay = true
         ..rates['E10'] = 550;
       tester.view
         ..physicalSize = const Size(400, 2000)
@@ -519,52 +518,6 @@ void main() {
       expect(find.text('3 employees'), findsOneWidget);
       expect(find.text('Dihadi 2.5 · Pay ₹1,375'), findsOneWidget);
       expect(find.textContaining('Only your teams are shown.'), findsOneWidget);
-    });
-
-    testWidgets('without pay access, no rates are read or shown', (
-      tester,
-    ) async {
-      repo
-        ..isDirector = false
-        ..isAccountant = true
-        ..seesPay = false
-        ..rates['E10'] = 550;
-      tester.view
-        ..physicalSize = const Size(400, 2000)
-        ..devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      Uint8List? sharedBytes;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ReportsPage(
-              repository: repo,
-              share: ({
-                required fileName,
-                required bytes,
-                required mimeType,
-                required subject,
-                origin,
-              }) async => sharedBytes = bytes,
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(repo.rateReads, 0);
-      expect(find.text('Dihadi 2.5'), findsOneWidget);
-      expect(find.text('Total pay'), findsNothing);
-      expect(find.textContaining('₹'), findsNothing);
-      expect(find.textContaining('daily rate'), findsNothing);
-
-      await tester.tap(find.text('Share as Excel file'));
-      await tester.pumpAndSettle();
-      final sheet = unzip(sharedBytes!)['xl/worksheets/sheet1.xml']!;
-      for (final heading in ['Amount', 'D*A', '(550)']) {
-        expect(sheet, isNot(contains(heading)));
-      }
-      expect(sheet, contains('>Note<'));
-      expect(sheet, contains('>Dihadi<'));
     });
   });
 }

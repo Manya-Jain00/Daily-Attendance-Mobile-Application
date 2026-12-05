@@ -76,9 +76,7 @@ class _DeleteCompanyPageState extends State<DeleteCompanyPage> {
     final employees = await repo.watchEmployees().first;
     final teams = await repo.watchTeams().first;
     final rosters = await repo.watchRosters(Month.now()).first;
-    final rates = repo.canSeePay
-        ? await repo.watchRates().first
-        : const <String, double>{};
+    final rates = await repo.watchRates().first;
     final teamIds = {
       for (final t in teams) t.id,
       for (final s in sheets) s.teamId,
@@ -115,12 +113,9 @@ class _DeleteCompanyPageState extends State<DeleteCompanyPage> {
       if (!mounted) return;
       await widget.share(
         fileName: 'attendance-all-months.xlsx',
-        bytes: attendanceArchive(
-          reports,
-          {for (final t in teams) t.id: t.name},
-          names: namesOf(context),
-          withPay: widget.attendance.canSeePay,
-        ),
+        bytes: attendanceArchive(reports, {
+          for (final t in teams) t.id: t.name,
+        }, names: namesOf(context)),
         mimeType: xlsxMimeType,
         subject: 'Attendance, all months, ${widget.companyName}',
         origin: origin,

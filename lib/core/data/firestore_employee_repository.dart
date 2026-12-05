@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../location/location_service.dart';
+import '../models/access.dart';
 import '../models/app_user.dart';
 import '../models/attendance.dart';
 import '../models/company.dart';
@@ -55,7 +56,14 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
   bool get isAccountant => supervisor.role == UserRole.accountant;
 
   @override
-  bool get canSeePay => supervisor.canSeePay;
+  bool can(Perm perm) => supervisor.can(perm);
+
+  @override
+  bool get seesAllTeams => isDirector || isAccountant;
+
+  @override
+  bool get correctsAnyDay =>
+      isDirector || (isAccountant && can(Perm.attendanceEdit));
 
   @override
   Stream<List<Team>> watchTeams() => friendlyErrors(
