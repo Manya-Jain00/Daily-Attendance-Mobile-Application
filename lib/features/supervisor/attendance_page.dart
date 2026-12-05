@@ -1096,7 +1096,10 @@ class _StatusButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = statusColor(status);
+    // View only: what was marked keeps its colour, the rest fades, so
+    // buttons that do nothing don't look tappable.
+    final faded = onPressed == null && !selected;
+    final color = statusColor(status).withValues(alpha: faded ? 0.4 : 1);
     final style = ButtonStyle(
       minimumSize: const WidgetStatePropertyAll(Size(0, 40)),
       padding: const WidgetStatePropertyAll(
@@ -1114,11 +1117,14 @@ class _StatusButton extends StatelessWidget {
       ),
       foregroundColor: WidgetStatePropertyAll(selected ? Colors.white : color),
       side: WidgetStatePropertyAll(
-        BorderSide(color: color.withValues(alpha: selected ? 1 : 0.5)),
+        BorderSide(
+          color: statusColor(status)
+              .withValues(alpha: selected ? 1 : (faded ? 0.2 : 0.5)),
+        ),
       ),
     );
-    // The colours ignore the disabled state, so a view-only sheet still
-    // shows what was marked.
+    // The colours are set for every state (disabled included), so a
+    // view-only sheet still shows what was marked.
     return Semantics(
       selected: selected,
       child: OutlinedButton(
