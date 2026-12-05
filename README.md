@@ -445,7 +445,7 @@ Before Phase 10 a designation's access was Same as director, View only or Superv
   - Cost: inside the free allowances at this size (about 2 million function runs a month free; messages are free). Budget set by the director: ₹200 a month, which this won't come near; the SMS login codes are the only real cost
   - Rules tests: saving, taking over and removing a phone (3 new; all 101 pass). Function tests: the wording and who gets it (4, `cd functions; npm test`). App tests all 155 pass
 - [ ] **Deploy** (needs a yes first): `firebase deploy --only firestore:rules,functions --project daily-attendance-b1b1e`, together with the new APK. The first functions deploy may ask to turn on Cloud Functions, Cloud Build, Artifact Registry and Eventarc for the project, and to set how long old builds are kept (answer 1 day)
-- [ ] Set a **budget alert** of ₹200 a month in Google Cloud Console → Billing → Budgets & alerts (emails at 50%, 90%, 100%; it warns, it doesn't stop anything)
+- [ ] Check the **budget alert** (set 2026-11-29) is ₹200 a month in Google Cloud Console → Billing → Budgets & alerts (emails at 50%, 90%, 100%; it warns, it doesn't stop anything)
 - [ ] Check on the phone: as the director, allow notifications; close the app; as the accountant on another phone, deactivate a worker; the director's phone shows the notification
 
 ### Phase 11: Supervisor's own attendance
