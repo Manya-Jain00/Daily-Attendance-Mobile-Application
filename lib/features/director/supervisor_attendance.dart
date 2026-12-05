@@ -1,0 +1,605 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/data/company_repository.dart';
+import '../../core/data/employee_repository.dart';
+import '../../core/models/app_user.dart';
+import '../../core/models/attendance.dart';
+import '../../core/models/company.dart';
+import '../../core/models/day.dart';
+import '../../core/models/supervisor_day.dart';
+import '../../core/theme/app_colors.dart';
+import '../../shared/widgets/brand_app_bar.dart';
+import '../../shared/widgets/load_state.dart';
+import '../../shared/widgets/role_names_scope.dart';
+import '../supervisor/attendance_page.dart'
+    show PlaceLine, StampLine, statusColor;
+
+/// One supervisor on one day: who they are (if still in the company) and
+/// what they marked (if anything).
+class SupervisorRow {
+  const SupervisorRow({required this.phone, this.user, this.day});
+
+  final String phone;
+  final AppUser? user;
+  final SupervisorDay? day;
+
+  String get name {
+    final n = user?.name ?? day?.name ?? '';
+    return n.isEmpty ? phone : n;
+  }
+
+  /// Active supervisors, plus anyone else with an entry on the day (since
+  /// deactivated, moved off Supervisor access or deleted), sorted by name.
+  static List<SupervisorRow> of(
+    List<AppUser> supervisors,
+    List<SupervisorDay> days,
+  ) {
+    final byPhone = {for (final d in days) d.phone: d};
+    final users = {for (final u in supervisors) u.phone: u};
+    final rows = [
+      for (final u in supervisors)
+        if (u.active || byPhone.containsKey(u.phone))
+          SupervisorRow(phone: u.phone, user: u, day: byPhone[u.phone]),
+      for (final d in days)
+        if (!users.containsKey(d.phone)) SupervisorRow(phone: d.phone, day: d),
+    ];
+    rows.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return rows;
+  }
+}
+
+/// "Present · 9:00 AM – 6:00 PM · 9 h", or "Absent".
+String supervisorEntryText(AttendanceEntry entry) => [
+  entry.status.label,
+  if (entry.status.worked)
+    '${entry.inTime == null ? '--:--' : displayTime(entry.inTime!)} – '
+        '${entry.outTime == null ? '--:--' : displayTime(entry.outTime!)}',
+  if (entry.minutes != null) displayDuration(entry.minutes!),
+].join(' · ');
+
+/// The Dashboard's Supervisors section: each supervisor's own attendance on
+/// the day shown, with where it was marked.
+class SupervisorsSection extends StatelessWidget {
+  const SupervisorsSection({
+    super.key,
+    required this.rows,
+    required this.teams,
+    required this.settings,
+    required this.onOpen,
+    this.onCorrect,
+  });
+
+  final List<SupervisorRow> rows;
+  final List<Team> teams;
+  final CompanySettings settings;
+  final ValueChanged<SupervisorRow> onOpen;
+
+  /// Director access: correct (or fill in) a supervisor's day.
+  final ValueChanged<SupervisorRow>? onCorrect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final names = namesOf(context);
+    final marked = rows.where((r) => r.day != null).length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        Text(
+          rows.isEmpty
+              ? names.supervisor.titles
+              : '${names.supervisor.titles} · $marked of ${rows.length} marked',
+          style: theme.textTheme.titleMedium,
+        ),
+        const SizedBox(height: 4),
+        if (rows.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'No ${names.supervisor.words} yet.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        for (final row in rows)
+          SupervisorDayCard(
+            name: row.name,
+            supervisor: row.user,
+            day: row.day,
+            teams: teams,
+            settings: settings,
+            onTap: () => onOpen(row),
+            onCorrect: onCorrect == null ? null : () => onCorrect!(row),
+          ),
+      ],
+    );
+  }
+}
+
+/// One supervisor's own entry for a day (or "Not marked"), with who marked
+/// it, when, and how far from their nearest team's site.
+class SupervisorDayCard extends StatelessWidget {
+  const SupervisorDayCard({
+    super.key,
+    required this.name,
+    required this.supervisor,
+    required this.day,
+    required this.teams,
+    required this.settings,
+    this.title,
+    this.onTap,
+    this.onCorrect,
+  });
+
+  final String name;
+  final AppUser? supervisor;
+  final SupervisorDay? day;
+  final List<Team> teams;
+  final CompanySettings settings;
+
+  /// Shown instead of [name] (the history page shows the date).
+  final String? title;
+  final VoidCallback? onTap;
+  final VoidCallback? onCorrect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final entry = day?.entry;
+    final stamp = entry?.stamp;
+    final site = nearestSiteOf(
+      supervisor,
+      teams,
+      settings,
+      stamp?.location?.point,
+    );
+    final color = entry == null ? AppColors.pending : statusColor(entry.status);
+    final hasPlaces = day?.inPlace != null || day?.outPlace != null;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: color.withValues(alpha: 0.15),
+                  foregroundColor: color,
+                  child: entry == null
+                      ? const Icon(Icons.schedule, size: 20)
+                      : Text(
+                          entry.status.letter,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title ?? name,
+                      style: supervisor == null && title == null
+                          ? theme.textTheme.titleMedium?.copyWith(
+                              color: theme.colorScheme.error,
+                            )
+                          : theme.textTheme.titleMedium,
+                    ),
+                    Text(
+                      [
+                        entry == null
+                            ? 'Not marked'
+                            : supervisorEntryText(entry),
+                        if (entry != null && entry.late) 'Late',
+                      ].join(' · '),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: entry == null ? muted : null,
+                      ),
+                    ),
+                    if (stamp != null)
+                      // With in and out places, those say where; the stamp
+                      // just says who saved it last, and when.
+                      StampLine(
+                        stamp: stamp,
+                        showWhere: !hasPlaces,
+                        settings: settings,
+                        site: site?.site,
+                        siteIsOwn: site?.own ?? false,
+                      ),
+                    for (final (label, place) in [
+                      ('In', day?.inPlace),
+                      ('Out', day?.outPlace),
+                    ])
+                      if (place != null) _placeLine(label, place),
+                  ],
+                ),
+              ),
+              if (onCorrect != null)
+                IconButton(
+                  tooltip: 'Correct $name',
+                  icon: const Icon(Icons.edit_outlined),
+                  onPressed: onCorrect,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+extension on SupervisorDayCard {
+  Widget _placeLine(String label, Place place) {
+    final site = nearestSiteOf(
+      supervisor,
+      teams,
+      settings,
+      place.location.point,
+    );
+    return PlaceLine(
+      label: label,
+      at: place.at,
+      location: place.location,
+      settings: settings,
+      site: site?.site,
+      siteIsOwn: site?.own ?? false,
+    );
+  }
+}
+
+/// Director access: sets (or corrects) [name]'s own entry for [date].
+/// Returns the new entry, or null when cancelled.
+Future<AttendanceEntry?> askSupervisorEntry(
+  BuildContext context, {
+  required String name,
+  required Day date,
+  required AttendanceEntry? current,
+  required CompanySettings settings,
+}) => showDialog<AttendanceEntry>(
+  context: context,
+  builder: (_) => _SupervisorEntryDialog(
+    name: name,
+    date: date,
+    current: current,
+    settings: settings,
+  ),
+);
+
+class _SupervisorEntryDialog extends StatefulWidget {
+  const _SupervisorEntryDialog({
+    required this.name,
+    required this.date,
+    required this.current,
+    required this.settings,
+  });
+
+  final String name;
+  final Day date;
+  final AttendanceEntry? current;
+  final CompanySettings settings;
+
+  @override
+  State<_SupervisorEntryDialog> createState() => _SupervisorEntryDialogState();
+}
+
+class _SupervisorEntryDialogState extends State<_SupervisorEntryDialog> {
+  late AttendanceStatus _status =
+      widget.current?.status ?? AttendanceStatus.present;
+  late String? _in = widget.current?.inTime ?? widget.settings.officeStart;
+  late String? _out = widget.current?.outTime;
+  String? _error;
+
+  Future<void> _pick({required bool isIn}) async {
+    final fallback = isIn
+        ? widget.settings.officeStart
+        : widget.settings.officeEnd;
+    final initial = minutesOf(isIn ? _in : _out) ?? minutesOf(fallback)!;
+    final picked = await showTimePicker(
+      context: context,
+      helpText: '${isIn ? 'In' : 'Out'} time · ${widget.name}',
+      initialTime: TimeOfDay(hour: initial ~/ 60, minute: initial % 60),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      final value = timeOf(picked.hour * 60 + picked.minute);
+      if (isIn) {
+        _in = value;
+      } else {
+        _out = value;
+      }
+      _error = null;
+    });
+  }
+
+  void _save() {
+    final start = minutesOf(_in);
+    final end = minutesOf(_out);
+    if (_status.worked && start != null && end != null && end <= start) {
+      setState(() => _error = 'The out time must be after the in time.');
+      return;
+    }
+    Navigator.pop(
+      context,
+      AttendanceEntry.mark(
+        _status,
+        inTime: _in,
+        outTime: _out,
+        settings: widget.settings,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    String show(String? t) => t == null ? '--:--' : displayTime(t);
+    return AlertDialog(
+      title: Text('${widget.name} · ${widget.date.label}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SegmentedButton<AttendanceStatus>(
+            segments: [
+              for (final s in AttendanceStatus.values)
+                ButtonSegment(value: s, label: Text(s.label)),
+            ],
+            selected: {_status},
+            onSelectionChanged: (s) => setState(() => _status = s.first),
+          ),
+          if (_status.worked) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton.icon(
+                  onPressed: () => _pick(isIn: true),
+                  icon: const Icon(Icons.login, size: 18),
+                  label: Text('In ${show(_in)}'),
+                ),
+                TextButton.icon(
+                  onPressed: () => _pick(isIn: false),
+                  icon: const Icon(Icons.logout, size: 18),
+                  label: Text('Out ${show(_out)}'),
+                ),
+              ],
+            ),
+          ],
+          if (_error != null)
+            Text(
+              _error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('Save')),
+      ],
+    );
+  }
+}
+
+/// Saves a director's correction of [row]'s day, and says how it went.
+Future<void> correctSupervisorDay(
+  BuildContext context,
+  EmployeeRepository repo, {
+  required String phone,
+  required String name,
+  required Day date,
+  required SupervisorDay? current,
+  required CompanySettings settings,
+}) async {
+  final entry = await askSupervisorEntry(
+    context,
+    name: name,
+    date: date,
+    current: current?.entry,
+    settings: settings,
+  );
+  if (entry == null || !context.mounted) return;
+  // Where the supervisor marked in and out stays as it was; Absent has
+  // neither.
+  final worked = entry.status.worked;
+  try {
+    await repo.saveSupervisorDay(
+      phone: phone,
+      name: name,
+      date: date,
+      entry: entry,
+      inPlace: worked ? current?.inPlace : null,
+      outPlace: worked ? current?.outPlace : null,
+    );
+    if (context.mounted) showMessage(context, '$name saved for ${date.label}');
+  } on DataFailure catch (e) {
+    if (context.mounted) showMessage(context, e.message);
+  }
+}
+
+/// One supervisor's own attendance over any dates (Phase 11).
+class SupervisorHistoryPage extends StatefulWidget {
+  const SupervisorHistoryPage({
+    super.key,
+    required this.repository,
+    required this.phone,
+    required this.name,
+    this.supervisor,
+  });
+
+  final EmployeeRepository repository;
+  final String phone;
+  final String name;
+
+  /// Their profile, while they're still in the company.
+  final AppUser? supervisor;
+
+  static const maxDays = 366;
+
+  @override
+  State<SupervisorHistoryPage> createState() => _SupervisorHistoryPageState();
+}
+
+class _SupervisorHistoryPageState extends State<SupervisorHistoryPage> {
+  EmployeeRepository get _repo => widget.repository;
+
+  late final _teams = _repo.watchTeams();
+  late final _settings = _repo.watchSettings();
+
+  late Day _from = Day(Day.today().year, Day.today().month, 1);
+  late Day _to = Day.today();
+  late Stream<List<SupervisorDay>> _days = _repo.watchSupervisorDays(
+    _from,
+    _to,
+  );
+
+  void _setRange(Day from, Day to) {
+    if (to.daysSince(from) >= SupervisorHistoryPage.maxDays) {
+      showMessage(
+        context,
+        'Pick at most ${SupervisorHistoryPage.maxDays} days at a time.',
+      );
+      return;
+    }
+    setState(() {
+      _from = from;
+      _to = to;
+      _days = _repo.watchSupervisorDays(from, to);
+    });
+  }
+
+  Future<void> _pickRange() async {
+    DateTime asDate(Day d) => DateTime(d.year, d.month, d.day);
+    final picked = await showDateRangePicker(
+      context: context,
+      initialDateRange: DateTimeRange(start: asDate(_from), end: asDate(_to)),
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      helpText: 'Show attendance from … to',
+    );
+    if (picked != null && mounted) {
+      _setRange(Day.of(picked.start), Day.of(picked.end));
+    }
+  }
+
+  String get _rangeLabel {
+    if (_from == _to) return _from.longLabel;
+    final from = _from.year == _to.year ? _from.label : _from.longLabel;
+    return '$from – ${_to.longLabel}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final today = Day.today();
+    return Scaffold(
+      appBar: BrandAppBar(title: widget.name),
+      body: StreamBuilder<List<Team>>(
+        stream: _teams,
+        builder: (context, teamsSnap) => StreamBuilder<CompanySettings>(
+          stream: _settings,
+          builder: (context, settingsSnap) => StreamBuilder<List<SupervisorDay>>(
+            stream: _days,
+            builder: (context, daysSnap) {
+              final loading = loadStateFor([teamsSnap, settingsSnap, daysSnap]);
+              final days = loading == null
+                  ? [
+                      for (final d in daysSnap.data!)
+                        if (d.phone == widget.phone) d,
+                    ]
+                  : const <SupervisorDay>[];
+              final present = days.where((d) => d.entry.status.worked).length;
+              final late = days.where((d) => d.entry.late).length;
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: _pickRange,
+                    icon: const Icon(Icons.date_range_outlined),
+                    label: Text(_rangeLabel),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ActionChip(
+                        label: const Text('This month'),
+                        onPressed: () =>
+                            _setRange(Day(today.year, today.month, 1), today),
+                      ),
+                      ActionChip(
+                        label: const Text('Last month'),
+                        onPressed: () {
+                          final m = today.monthOf.previous;
+                          _setRange(
+                            Day(m.year, m.month, 1),
+                            Day(m.next.year, m.next.month, 1).previous,
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (loading != null)
+                    SizedBox(height: 240, child: loading)
+                  else if (days.isEmpty)
+                    const SizedBox(
+                      height: 240,
+                      child: EmptyState(
+                        icon: Icons.event_busy_outlined,
+                        title: 'Nothing recorded',
+                        message: 'They did not mark themselves on these dates.',
+                      ),
+                    )
+                  else ...[
+                    Text(
+                      [
+                        '${days.length} ${days.length == 1 ? 'day' : 'days'} '
+                            'recorded',
+                        '$present present',
+                        '${days.length - present} absent',
+                        if (late > 0) '$late late',
+                      ].join(' · '),
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 8),
+                    for (final d in days)
+                      SupervisorDayCard(
+                        name: widget.name,
+                        title: d.date.longLabel,
+                        supervisor: widget.supervisor,
+                        day: d,
+                        teams: teamsSnap.data!,
+                        settings: settingsSnap.data!,
+                        onCorrect: _repo.isDirector
+                            ? () => correctSupervisorDay(
+                                context,
+                                _repo,
+                                phone: widget.phone,
+                                name: widget.name,
+                                date: d.date,
+                                current: d,
+                                settings: settingsSnap.data!,
+                              )
+                            : null,
+                      ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -12,6 +12,7 @@ import '../models/employee.dart';
 import '../models/geo.dart';
 import '../models/month.dart';
 import '../models/roster.dart';
+import '../models/supervisor_day.dart';
 import '../models/worker_ids.dart';
 import '../models/worker_note.dart';
 import 'company_repository.dart';
@@ -417,6 +418,112 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
       if (supervisor.name.isNotEmpty) 'markedByName': supervisor.name,
       'markedAt': FieldValue.serverTimestamp(),
       if (location != null) 'location': location.toMap(),
+    };
+  }
+
+  // ---- Supervisors' own attendance (Phase 11) ----------------------------
+
+  CollectionReference<Map<String, dynamic>> get _supervisorDays =>
+      _company.collection('supervisorDays');
+
+  @override
+  String get myPhone => supervisor.phone;
+
+  @override
+  String get myName => supervisor.name;
+
+  /// One document, read by its id: the rules let a supervisor read only
+  /// their own.
+  @override
+  Stream<SupervisorDay?> watchMyDay(Day date) => friendlyErrors(
+    _supervisorDays
+        .doc(SupervisorDay.docId(supervisor.phone, date))
+        .snapshots()
+        .map((s) {
+          final data = s.data();
+          return data == null ? null : SupervisorDay.fromMap(plainData(data));
+        }),
+  );
+
+  /// A range on one field only, so no extra index is needed.
+  @override
+  Stream<List<SupervisorDay>> watchSupervisorDays(Day from, Day to) =>
+      friendlyErrors(
+        _supervisorDays
+            .where('date', isGreaterThanOrEqualTo: from.key)
+            .where('date', isLessThanOrEqualTo: to.key)
+            .snapshots()
+            .map(
+              (q) =>
+                  q.docs
+                      .map((d) => SupervisorDay.fromMap(plainData(d.data())))
+                      .nonNulls
+                      .toList()
+                    ..sort(SupervisorDay.newestFirst),
+            ),
+      );
+
+  /// Two equality filters, so no extra index is needed. The rules let
+  /// director and Custom access list their own company's profiles.
+  @override
+  Stream<List<AppUser>> watchSupervisors() => friendlyErrors(
+    _db
+        .collection('users')
+        .where('companyId', isEqualTo: supervisor.companyId)
+        .where('role', isEqualTo: UserRole.supervisor.name)
+        .snapshots()
+        .map(
+          (q) =>
+              q.docs
+                  .map((d) => AppUser.fromMap(d.id, plainData(d.data())))
+                  .nonNulls
+                  .toList()
+                ..sort((a, b) => compareByName(a.name, b.name)),
+        ),
+  );
+
+  @override
+  Future<void> saveSupervisorDay({
+    required String phone,
+    required String name,
+    required Day date,
+    required AttendanceEntry entry,
+    EntryLocation? location,
+    bool markIn = false,
+    bool markOut = false,
+    Place? inPlace,
+    Place? outPlace,
+  }) => guardFirestore(
+    () => _supervisorDays.doc(SupervisorDay.docId(phone, date)).set({
+      'phone': phone,
+      'name': name.trim().isEmpty ? phone : name.trim(),
+      'date': date.key,
+      'entry': {...entry.toMap(), ..._stampData(null, location)},
+      ..._placeData('in', markIn ? location : null, inPlace),
+      ..._placeData('out', markOut ? location : null, outPlace),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }),
+  );
+
+  /// `inAt` and `inLocation` (or `out...`): a new place at the server time,
+  /// or a kept one exactly as it was (the rules check it's unchanged).
+  Map<String, Object> _placeData(
+    String prefix,
+    EntryLocation? fresh,
+    Place? kept,
+  ) {
+    if (fresh != null) {
+      return {
+        '${prefix}At': FieldValue.serverTimestamp(),
+        '${prefix}Location': fresh.toMap(),
+      };
+    }
+    if (kept == null) return const {};
+    return {
+      '${prefix}At': kept.at == null
+          ? FieldValue.serverTimestamp()
+          : Timestamp.fromDate(kept.at!),
+      '${prefix}Location': kept.location.toMap(),
     };
   }
 

@@ -166,6 +166,9 @@ void main() {
           ),
         )
         ..add(Roster(teamId: 'team-9', month: today.monthOf, empIds: ['E3']));
+      // Supervisors mark themselves before their team (Phase 11); the own
+      // attendance tests below start without it.
+      repo.markMyselfToday();
     });
 
     Future<void> start(WidgetTester tester) async {

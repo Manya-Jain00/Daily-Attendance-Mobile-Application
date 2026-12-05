@@ -84,7 +84,8 @@ Install app → Log in with the mobile number the director added + the SMS code
 
 ### 3. Daily attendance (supervisor)
 ```
-Open app → Today's Attendance → pick a team from the selector
+Open app → Today's Attendance → "You": mark yourself Present (in / out time) or Absent
+   → pick a team from the selector
    For each employee:
       Status: Present (with in / out time) or Absent
       In time / Out time
@@ -101,6 +102,7 @@ Open app → Today's Attendance → pick a team from the selector
 Dashboard
  ├── Today: present / absent / pending per team
  ├── Team view → that day's full log
+ ├── Supervisors: each one's own day, where it was marked → their history
  ├── Employee view → history for any date range
  └── Reports → export to Excel
 ```
@@ -147,6 +149,7 @@ Each day's hours earn a share of a day's pay, the **Dihadi**. Pay = total Dihadi
 | **companies/{companyId}/employees** | Keyed by Emp ID (so IDs are unique in the company): Emp ID, name, designation (optional), active/inactive, `deleted` (kept for past attendance, shown in red). Every supervisor can read the staff list; only director access changes it |
 | **companies/{companyId}/deletedPeople** | People who logged in and were deleted, keyed by their number: name, number, when. Their profile is gone (the number is free), but entries they marked still show their name, in red |
 | **companies/{companyId}/rosters** | Each team's monthly list of people, keyed `{teamId}_{yyyy-MM}`: team, month, Emp IDs. A month with no list of its own uses the latest earlier month's, so a new month automatically starts with last month's people. Supervisors change their own teams' lists for this month or next; older ones only the director |
+| **companies/{companyId}/supervisorDays** | A supervisor's own attendance, one per supervisor per day, keyed `{phone}_{yyyy-MM-dd}`: number, name, date, and one entry like a worker's (status, in/out time, minutes, late flag, who saved it, when and where), plus where and when they marked in (`inAt`, `inLocation`) and out (`outAt`, `outLocation`). No pay. A supervisor saves only their own, for today; director access corrects any day. Read by director access, Custom access with Attendance: See, and each supervisor (their own only) |
 | **companies/{companyId}/attendance** | One sheet per team per day, keyed `{teamId}_{yyyy-MM-dd}`: team, date, an entry per employee (status, in/out time, minutes worked, late flag; `guest` for someone lent from another team for the day; `workingIn` for someone absent because they worked in another team), who saved it last and when. One document per sheet, so a team's day is saved in one go. Every member can read all sheets (to see who was lent where); supervisors save their own teams' sheets within the edit window. The monthly report adds an employee's teams together |
 
 **Phone login setup** (Firebase console, once per project):
@@ -463,15 +466,21 @@ Before Phase 10 a designation's access was Same as director, View only or Superv
 - [x] Emulator, 2026-12-05: the app asks for notifications right after the director logs in (not for a supervisor); logging out removes the phone; with the app closed, an alert arrived as "Deleted · Sunita (E16) deleted by Meena" (sent through real Firebase Cloud Messaging from the local function). Still worth one look on a real phone after the release, for battery-saving phones
 
 ### Phase 11: Supervisor's own attendance
-- [ ] A supervisor marks their own attendance (Present with in and out time, or Absent), with the time, location and distance from the site saved, like workers' entries
-- [ ] **Before marking workers each day, the supervisor marks themselves.** A supervisor who is absent marks themselves Absent and can still mark their workers (director, 2026-12-05)
-- [ ] The director sees **where** each entry was made, for the supervisor's own entry and the workers' entries (distance from the site and Map link, as now)
-- [ ] The director (and anyone allowed in Phase 10) sees supervisors' attendance on the Dashboard and in their history
-- [ ] **Record keeping only:** supervisors are paid differently from daily-wage workers, so their attendance gets no Dihadi or pay, and they don't appear in the workers' Reports or Excel file (director, 2026-12-05)
-- [ ] **Today only:** a supervisor can't correct their own past days (director, 2026-12-05). The director and "Same as director" access can, as with workers' entries
-- [ ] **Only supervisors** mark their own attendance; accountants and other staff don't (director, 2026-12-05)
-- [ ] Security rules: a supervisor writes only their own entry, for today only; tests
-- [ ] **Where:** a card at the **top of Today's Attendance** ("You: Present / Absent"). The workers' list can't be saved until it's filled, so it's never forgotten (2026-12-05)
+Built 2026-12-05, to be tested on the emulator and released together with Phases 10–13.
+- [x] A supervisor marks their own attendance (Present with in and out time, or Absent), with the time, location and distance from the site saved, like workers' entries. Each tap saves straight away, with where the phone is (the in time starts at office time, like workers'; the out time is set later the same day)
+- [x] **Both places are kept** (director, 2026-12-05): where the phone was when the supervisor marked **in** (tapping Present, or changing the in time) and where it was when they marked **out** (setting the out time). Setting the out time no longer replaces the morning's location. The director sees two lines: "In marked 9:04 AM · 20 m from site · Map" and "Out marked 6:02 PM · 1.2 km from site · Map", each measured from the nearest of the supervisor's teams' sites. Absent has neither. A director's correction keeps both as they were
+- [x] **Before marking workers each day, the supervisor marks themselves.** A supervisor who is absent marks themselves Absent and can still mark their workers (director, 2026-12-05)
+- [x] **Where:** a card at the **top of Today's Attendance** ("You: not marked yet", outlined in amber, then "You: Present / Absent"). Until it's filled, the workers' Save button says **Mark yourself first** and saves nothing; the marks already made are kept. Past days don't ask (2026-12-05)
+- [x] The director sees **where** each entry was made, for the supervisor's own entry and the workers' entries (distance and Map link, as now). A supervisor's own entry is measured from the **nearest of their teams' sites** (a team without its own uses the main office)
+- [x] The director (and Custom access with Attendance: See) sees supervisors' attendance on the **Dashboard**, below the teams ("Supervisors · 2 of 3 marked", each with Present 9:00 AM – 6:00 PM, Not marked, or Absent), for any day picked there. Tapping a supervisor opens **their history** for any dates (this month, last month or a range)
+- [x] **Record keeping only:** supervisors are paid differently from daily-wage workers, so their attendance gets no Dihadi or pay, and they don't appear in the workers' Reports or Excel file (director, 2026-12-05). It's kept apart (`companies/{id}/supervisorDays`), so Reports and Excel are unchanged
+- [x] **Today only:** a supervisor can't correct their own past days (director, 2026-12-05). The director and "Same as director" access can (the pencil on the Dashboard or in the history), any day up to today, without a location. A supervisor who forgot can be filled in this way
+- [x] **Only supervisors** mark their own attendance; accountants and other staff don't (director, 2026-12-05). Custom access, even with Attendance: Mark and correct, only sees supervisors' days; correcting them stays with director access
+- [x] Security rules: a supervisor writes only their own entry, for today only (a day either side for time zones, as with sheets), always with a location, stamped with their number and the server time; no other fields (so no pay). An in or out place is either new (the location saved now, at the server's time) or exactly as before, so it can't be moved or back-dated later, and only when Present; director corrections keep or drop them, never make new ones; never deleted except with the company. Director access corrects any supervisor's day in its own company. Read: director access and Attendance: See all, a supervisor only their own. Deleting the company deletes these too. 7 new rules tests (all 108 pass)
+- [x] App tests: the save waits for the supervisor's own mark, Absent still lets them save the team, past days don't ask, changing their own mark the same day, the director sees the section with distance and Map, corrects a day without a location, opens the history, See only access has no pencil, the nearest site, in and out places kept apart, a correction keeps them (12 new; all 169 pass)
+- [ ] Emulator: a supervisor marks themselves Present, then the team, then sets their out time from another spot; the director sees the In and Out lines with their distances and Maps, corrects another supervisor to Absent, and opens a history
+- [ ] **Publish the rules together with the new APK** (with Phase 10's): the old app never writes supervisors' days, so nothing breaks before then
+- [ ] Ask the director: should a supervisor who has **no team** still mark themselves? (They can now: the card shows above "No teams yet")
 
 ### Phase 12: Advance payments
 The director sometimes pays workers part of their wages in the middle of the 15-day pay period and wants to keep track of these payments:
@@ -516,7 +525,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                          → 6 → 7   ← director dashboard + payroll ready
                               → 8   ← live in the firm
                                    → 9   ← director's changes after the demo
-                                        → 10 → 11 → 12   ← expanded scope (planned)
+                                        → 10 → 11 → 12   ← expanded scope (10 and 11 built)
                                         → 13   ← machinery register (planned)
 ```
 

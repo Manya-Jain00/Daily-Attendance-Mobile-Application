@@ -352,6 +352,7 @@ class FirestoreCompanyRepository implements CompanyRepository {
   /// Everything kept under a company, deleted before the company itself.
   static const _collections = [
     'attendance',
+    'supervisorDays',
     'rosters',
     'rates',
     'aadhaar',

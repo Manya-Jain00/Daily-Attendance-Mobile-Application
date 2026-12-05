@@ -10,6 +10,7 @@ import '../../core/models/day.dart';
 import '../../core/models/employee.dart';
 import '../../core/models/geo.dart';
 import '../../core/models/roster.dart';
+import '../../core/models/supervisor_day.dart';
 import '../../core/models/team_day.dart';
 import '../../core/theme/app_colors.dart';
 import '../../shared/widgets/brand_app_bar.dart';
@@ -78,6 +79,21 @@ class _AttendancePageState extends State<AttendancePage> {
   Set<String> _deletedPhones = const {};
   StreamSubscription<Set<String>>? _deletedSub;
 
+  /// Supervisors mark their own attendance (Phase 11), today only, before
+  /// their team's: director and Custom access don't.
+  bool get _marksSelf => !_repo.seesAllTeams;
+
+  /// Whether the "You" card shows: a supervisor, on today's sheet.
+  bool get _selfApplies => _marksSelf && _date == Day.today();
+
+  /// The supervisor's own entry for [_date], once read ([_myDayRead]). If it
+  /// can't be read the workers' sheet isn't held back.
+  SupervisorDay? _myDay;
+  bool _myDayRead = false;
+  String? _myDayError;
+  bool _savingSelf = false;
+  StreamSubscription<SupervisorDay?>? _myDaySub;
+
   @override
   void initState() {
     super.initState();
@@ -91,13 +107,133 @@ class _AttendancePageState extends State<AttendancePage> {
   @override
   void dispose() {
     _deletedSub?.cancel();
+    _myDaySub?.cancel();
     super.dispose();
   }
 
   void _watchDate() {
     _rosters = _repo.watchRosters(_date.monthOf);
     _sheets = _repo.watchAttendance(_date, _date);
+    _myDaySub?.cancel();
+    _myDaySub = null;
+    _myDay = null;
+    _myDayRead = false;
+    _myDayError = null;
+    if (_selfApplies) {
+      _myDaySub = _repo
+          .watchMyDay(_date)
+          .listen(
+            (day) => setState(() {
+              _myDay = day;
+              _myDayRead = true;
+              _myDayError = null;
+            }),
+            onError: (Object e) => setState(() {
+              _myDayRead = true;
+              _myDayError = e is DataFailure ? e.message : '$e';
+            }),
+          );
+    }
   }
+
+  /// The workers' sheet waits until the supervisor has marked themselves.
+  bool get _needsSelf =>
+      _selfApplies && _myDayRead && _myDayError == null && _myDay == null;
+
+  // ---- Own attendance (supervisors) ---------------------------------------
+
+  /// Saves the supervisor's own entry, with where the phone is. [markIn]
+  /// (or [markOut]) records it as where they marked their in (or out) time;
+  /// the other place is kept. Absent keeps neither.
+  Future<void> _saveSelf(
+    AttendanceEntry entry, {
+    bool markIn = false,
+    bool markOut = false,
+  }) async {
+    if (_savingSelf) return;
+    setState(() => _savingSelf = true);
+    try {
+      final location = await askLocation(
+        context,
+        _repo.location,
+        why:
+            'Your attendance is saved with where your phone is, so the '
+            '${namesOf(context).director.word} can see you were at work.',
+      );
+      if (location == null || !mounted) return;
+      final worked = entry.status.worked;
+      final before = _myDay;
+      await _repo.saveSupervisorDay(
+        phone: _repo.myPhone,
+        name: _repo.myName,
+        date: _date,
+        entry: entry,
+        location: location,
+        markIn: worked && markIn,
+        markOut: worked && markOut,
+        inPlace: worked ? before?.inPlace : null,
+        outPlace: worked ? before?.outPlace : null,
+      );
+      if (mounted) showMessage(context, 'Your attendance is saved');
+    } on DataFailure catch (e) {
+      if (mounted) showMessage(context, e.message);
+    } finally {
+      if (mounted) setState(() => _savingSelf = false);
+    }
+  }
+
+  void _markSelf(AttendanceStatus status) {
+    final old = _myDay?.entry;
+    if (old?.status == status) return;
+    // Coming in: where they are now is where they marked in.
+    _saveSelf(
+      AttendanceEntry.mark(
+        status,
+        inTime: old?.inTime ?? _rules.officeStart,
+        outTime: old?.outTime,
+        settings: _rules,
+      ),
+      markIn: status.worked,
+    );
+  }
+
+  Future<void> _pickSelfTime({required bool isIn}) async {
+    final entry = _myDay?.entry;
+    if (entry == null || !entry.status.worked) return;
+    final value = await _askTime(
+      '${isIn ? 'In' : 'Out'} time · You',
+      isIn ? entry.inTime : entry.outTime,
+      isIn ? _rules.officeStart : _rules.officeEnd,
+    );
+    if (value == null || !mounted) return;
+    final current = _myDay?.entry;
+    if (current == null || !current.status.worked) return;
+    final inTime = isIn ? value : current.inTime;
+    final outTime = isIn ? current.outTime : value;
+    final start = minutesOf(inTime);
+    final end = minutesOf(outTime);
+    if (start != null && end != null && end <= start) {
+      showMessage(context, 'The out time must be after the in time.');
+      return;
+    }
+    await _saveSelf(
+      current.withTimes(inTime, outTime, _rules),
+      markIn: isIn,
+      markOut: !isIn,
+    );
+  }
+
+  Widget _selfCard(CompanySettings settings) => _SelfCard(
+    day: _myDay,
+    read: _myDayRead,
+    error: _myDayError,
+    saving: _savingSelf,
+    settings: settings,
+    deletedPhones: _deletedPhones,
+    onStatus: _markSelf,
+    onInTime: () => _pickSelfTime(isIn: true),
+    onOutTime: () => _pickSelfTime(isIn: false),
+  );
 
   /// Keeps the chosen team if it's still one of mine. Otherwise starts with
   /// the first team still to be marked.
@@ -287,6 +423,14 @@ class _AttendancePageState extends State<AttendancePage> {
 
   Future<void> _save(Team team) async {
     if (_draft == null || _saving) return;
+    if (_needsSelf) {
+      showMessage(
+        context,
+        'Mark your own attendance first, at the top of the page. If you are '
+        'away today, mark yourself Absent.',
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
       // A supervisor's entries carry where the phone was. The director's
@@ -427,8 +571,9 @@ class _AttendancePageState extends State<AttendancePage> {
     final myTeams = seesAllTeams
         ? teams
         : teams.where((t) => mine.contains(t.id)).toList();
+    _rules = settings;
     if (myTeams.isEmpty) {
-      return EmptyState(
+      final empty = EmptyState(
         icon: Icons.groups_outlined,
         title: 'No teams yet',
         message: isDirector
@@ -438,6 +583,14 @@ class _AttendancePageState extends State<AttendancePage> {
             : 'You have not been given a team yet. Ask your ${namesOf(context).director.word} to '
                   'assign '
                   'you one.',
+      );
+      if (!_selfApplies) return empty;
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          _selfCard(settings),
+          SizedBox(height: 320, child: empty),
+        ],
       );
     }
     final teamId = _selectedFrom(myTeams, data);
@@ -450,7 +603,6 @@ class _AttendancePageState extends State<AttendancePage> {
         ? false
         : supervisorMayEdit(_date, today, settings);
 
-    _rules = settings;
     _rows = data.rows(teamId, _draft);
     final rows = _rows;
     final progress = progressOf(rows);
@@ -468,6 +620,7 @@ class _AttendancePageState extends State<AttendancePage> {
           'Today · ${_date.longLabel}',
           style: theme.textTheme.titleSmall?.copyWith(color: muted),
         ),
+      if (_selfApplies) _selfCard(settings),
       _TeamStatusSelector(
         title: seesAllTeams ? 'All teams' : 'All my teams',
         teams: myTeams,
@@ -580,6 +733,7 @@ class _AttendancePageState extends State<AttendancePage> {
           : _SaveBar(
               saving: _saving,
               progress: progress,
+              needsSelf: _needsSelf,
               onSave: () => _save(team),
               onDiscard: _saving ? null : _confirmDiscard,
             ),
@@ -935,7 +1089,7 @@ class _RowCard extends StatelessWidget {
               ],
             ],
             if (entry?.stamp case final stamp? when lentToName == null)
-              _StampLine(
+              StampLine(
                 stamp: stamp,
                 showWhere: showWhere,
                 settings: settings,
@@ -953,8 +1107,9 @@ class _RowCard extends StatelessWidget {
 /// "Marked 9:42 AM by Sunita", and for the director where the phone was:
 /// "35 m from office · Map" (or "from site" for a team with its own),
 /// flagged red when far away or faked.
-class _StampLine extends StatelessWidget {
-  const _StampLine({
+class StampLine extends StatelessWidget {
+  const StampLine({
+    super.key,
     required this.stamp,
     required this.showWhere,
     required this.settings,
@@ -982,21 +1137,9 @@ class _StampLine extends StatelessWidget {
     final when = at == null ? 'just now' : markedTimeText(at.toLocal());
 
     final location = stamp.location;
-    String? where;
-    var warn = false;
-    if (showWhere && location != null) {
-      final site = this.site;
-      if (site != null) {
-        where =
-            '${displayDistance(site.distanceTo(location.point))} from '
-            '${siteIsOwn ? 'site' : 'office'}';
-        warn = settings.isFarFrom(site, location.point);
-      }
-      if (location.mocked) {
-        where = [?where, 'location may be faked'].join(' · ');
-        warn = true;
-      }
-    }
+    final (where, warn) = showWhere && location != null
+        ? whereOf(location, site, siteIsOwn, settings)
+        : (null, false);
     final warnColor = theme.colorScheme.error;
 
     return Padding(
@@ -1025,30 +1168,117 @@ class _StampLine extends StatelessWidget {
               ),
             ),
           if (showWhere && location != null)
-            InkWell(
-              onTap: () => openMap(context, location.point),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.place_outlined,
-                      size: 14,
-                      color: warn ? warnColor : theme.colorScheme.primary,
-                    ),
-                    Text(
-                      'Map',
-                      style: style?.copyWith(
-                        color: warn ? warnColor : theme.colorScheme.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
+            _MapLink(point: location.point, warn: warn, style: style),
+        ],
+      ),
+    );
+  }
+}
+
+/// "35 m from site" (or "from office"), and whether to flag it red: too far
+/// from [site], or the location may be faked.
+(String?, bool) whereOf(
+  EntryLocation location,
+  GeoPoint? site,
+  bool siteIsOwn,
+  CompanySettings settings,
+) {
+  String? where;
+  var warn = false;
+  if (site != null) {
+    where =
+        '${displayDistance(site.distanceTo(location.point))} from '
+        '${siteIsOwn ? 'site' : 'office'}';
+    warn = settings.isFarFrom(site, location.point);
+  }
+  if (location.mocked) {
+    where = [?where, 'location may be faked'].join(' · ');
+    warn = true;
+  }
+  return (where, warn);
+}
+
+/// "In 9:04 AM · 35 m from site · Map": where a supervisor's phone was when
+/// they marked their in (or out) time.
+class PlaceLine extends StatelessWidget {
+  const PlaceLine({
+    super.key,
+    required this.label,
+    required this.at,
+    required this.location,
+    required this.settings,
+    required this.site,
+    required this.siteIsOwn,
+  });
+
+  /// "In" or "Out".
+  final String label;
+  final DateTime? at;
+  final EntryLocation location;
+  final CompanySettings settings;
+  final GeoPoint? site;
+  final bool siteIsOwn;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final style = theme.textTheme.bodySmall?.copyWith(color: muted);
+    final when = at == null ? 'just now' : markedTimeText(at!.toLocal());
+    final (where, warn) = whereOf(location, site, siteIsOwn, settings);
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 4,
+        children: [
+          Icon(
+            label == 'In' ? Icons.login : Icons.logout,
+            size: 14,
+            color: muted,
+          ),
+          Text('$label marked $when', style: style),
+          if (where != null)
+            Text(
+              '· $where',
+              style: style?.copyWith(
+                color: warn ? theme.colorScheme.error : muted,
+                fontWeight: warn ? FontWeight.w700 : null,
               ),
             ),
+          _MapLink(point: location.point, warn: warn, style: style),
         ],
+      ),
+    );
+  }
+}
+
+/// "Map", opening [point] in a maps app.
+class _MapLink extends StatelessWidget {
+  const _MapLink({required this.point, required this.warn, this.style});
+
+  final GeoPoint point;
+  final bool warn;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = warn ? theme.colorScheme.error : theme.colorScheme.primary;
+    return InkWell(
+      onTap: () => openMap(context, point),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.place_outlined, size: 14, color: color),
+            Text(
+              'Map',
+              style: style?.copyWith(color: color, fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1082,6 +1312,154 @@ Color statusColor(AttendanceStatus status) => switch (status) {
   AttendanceStatus.present => AppColors.present,
   AttendanceStatus.absent => AppColors.absent,
 };
+
+/// The supervisor's own attendance, at the top of Today's sheet: "You:
+/// Present", with in and out times. Each change is saved straight away,
+/// with where the phone is.
+class _SelfCard extends StatelessWidget {
+  const _SelfCard({
+    required this.day,
+    required this.read,
+    required this.error,
+    required this.saving,
+    required this.settings,
+    required this.deletedPhones,
+    required this.onStatus,
+    required this.onInTime,
+    required this.onOutTime,
+  });
+
+  final SupervisorDay? day;
+
+  /// False until the saved entry (or that there is none) is known.
+  final bool read;
+  final String? error;
+  final bool saving;
+  final CompanySettings settings;
+  final Set<String> deletedPhones;
+  final ValueChanged<AttendanceStatus> onStatus;
+  final VoidCallback onInTime;
+  final VoidCallback onOutTime;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final entry = day?.entry;
+    final editable = read && error == null && !saving;
+    final missing = read && error == null && entry == null;
+
+    return Card(
+      margin: const EdgeInsets.only(top: 8),
+      shape: missing
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: AppColors.pending, width: 2),
+            )
+          : null,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  entry == null ? Icons.person_outline : Icons.person,
+                  color: entry == null
+                      ? AppColors.pending
+                      : statusColor(entry.status),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'You: ${entry?.status.label ?? 'not marked yet'}',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
+                if (entry != null && entry.late)
+                  const _Tag(text: 'Late', color: AppColors.late),
+                if (saving || !read)
+                  const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+              ],
+            ),
+            if (error != null)
+              Text(error!, style: TextStyle(color: theme.colorScheme.error))
+            else if (missing)
+              Text(
+                'Mark yourself before your team. Away today? Mark yourself '
+                'Absent; you can still mark your team.',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final status in AttendanceStatus.values)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: _StatusButton(
+                        status: status,
+                        selected: entry?.status == status,
+                        onPressed: editable ? () => onStatus(status) : null,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            if (entry != null && entry.status.worked) ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Flexible(
+                    child: _TimeButton(
+                      label: 'In',
+                      time: entry.inTime,
+                      onPressed: editable ? onInTime : null,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: _TimeButton(
+                      label: 'Out',
+                      time: entry.outTime,
+                      onPressed: editable ? onOutTime : null,
+                    ),
+                  ),
+                  if (entry.minutes != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Text(
+                        displayDuration(entry.minutes!),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+            if (entry?.stamp case final stamp?)
+              StampLine(
+                stamp: stamp,
+                showWhere: false,
+                settings: settings,
+                site: null,
+                siteIsOwn: false,
+                byDeleted: deletedPhones.contains(stamp.byPhone),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 class _StatusButton extends StatelessWidget {
   const _StatusButton({
@@ -1195,12 +1573,16 @@ class _SaveBar extends StatelessWidget {
   const _SaveBar({
     required this.saving,
     required this.progress,
+    this.needsSelf = false,
     required this.onSave,
     required this.onDiscard,
   });
 
   final bool saving;
   final SheetProgress progress;
+
+  /// The supervisor hasn't marked themselves yet: saving says so.
+  final bool needsSelf;
   final VoidCallback onSave;
   final VoidCallback? onDiscard;
 
@@ -1227,7 +1609,9 @@ class _SaveBar extends StatelessWidget {
                         )
                       : const Icon(Icons.cloud_upload_outlined),
                   label: Text(
-                    progress.done
+                    needsSelf
+                        ? 'Mark yourself first'
+                        : progress.done
                         ? 'Save'
                         : 'Save (${progress.pending} not marked)',
                   ),

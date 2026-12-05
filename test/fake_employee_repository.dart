@@ -5,6 +5,7 @@ import 'package:daily_attendance/core/data/company_repository.dart';
 import 'package:daily_attendance/core/data/employee_repository.dart';
 import 'package:daily_attendance/core/location/location_service.dart';
 import 'package:daily_attendance/core/models/access.dart';
+import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/models/attendance.dart';
 import 'package:daily_attendance/core/models/company.dart';
 import 'package:daily_attendance/core/models/day.dart';
@@ -12,6 +13,7 @@ import 'package:daily_attendance/core/models/employee.dart';
 import 'package:daily_attendance/core/models/geo.dart';
 import 'package:daily_attendance/core/models/month.dart';
 import 'package:daily_attendance/core/models/roster.dart';
+import 'package:daily_attendance/core/models/supervisor_day.dart';
 import 'package:daily_attendance/core/models/worker_note.dart';
 
 /// In-memory [EmployeeRepository] for tests. [teams] are the whole
@@ -313,6 +315,104 @@ class FakeEmployeeRepository implements EmployeeRepository {
           date: date,
           entries: {...entries},
           markedBy: 'supervisor-1',
+        ),
+      );
+    _changed();
+  }
+
+  // ---- Supervisors' own attendance ----------------------------------------
+
+  @override
+  String get myPhone => phone;
+
+  @override
+  String get myName => name;
+
+  final supervisorDays = <SupervisorDay>[];
+
+  /// The company's supervisors, for the Dashboard.
+  final supervisors = <AppUser>[];
+
+  /// The time own-entry saves are stamped with.
+  DateTime savedAt = DateTime(2026, 11, 27, 9, 5);
+
+  /// The location each own-entry save was given, in order.
+  final savedSelfLocations = <EntryLocation?>[];
+
+  /// [phone]'s saved entry for [date], or null.
+  SupervisorDay? savedDay(String phone, Day date) => supervisorDays
+      .where((d) => d.phone == phone && d.date == date)
+      .firstOrNull;
+
+  /// Marks the signed-in supervisor present today, as a test's starting
+  /// point (so their team's sheet can be saved).
+  void markMyselfToday() => supervisorDays.add(
+    SupervisorDay(
+      phone: phone,
+      name: name,
+      date: Day.today(),
+      entry: AttendanceEntry.mark(
+        AttendanceStatus.present,
+        inTime: '09:00',
+        settings: settings,
+      ).withStamp(EntryStamp(byPhone: phone, byName: name)),
+    ),
+  );
+
+  @override
+  Stream<SupervisorDay?> watchMyDay(Day date) =>
+      _watch(() => savedDay(phone, date));
+
+  @override
+  Stream<List<SupervisorDay>> watchSupervisorDays(Day from, Day to) => _watch(
+    () => [
+      for (final d in supervisorDays)
+        if (!(d.date < from) && !(d.date > to)) d,
+    ]..sort(SupervisorDay.newestFirst),
+  );
+
+  @override
+  Stream<List<AppUser>> watchSupervisors() =>
+      _watch(() => [...supervisors]..sort((a, b) => a.name.compareTo(b.name)));
+
+  @override
+  Future<void> saveSupervisorDay({
+    required String phone,
+    required String name,
+    required Day date,
+    required AttendanceEntry entry,
+    EntryLocation? location,
+    bool markIn = false,
+    bool markOut = false,
+    Place? inPlace,
+    Place? outPlace,
+  }) async {
+    if (failNextSave case final message?) {
+      failNextSave = null;
+      throw DataFailure(message);
+    }
+    savedSelfLocations.add(location);
+    supervisorDays
+      ..removeWhere((d) => d.phone == phone && d.date == date)
+      ..add(
+        SupervisorDay(
+          phone: phone,
+          name: name,
+          date: date,
+          entry: entry.withStamp(
+            EntryStamp(
+              byPhone: this.phone,
+              byName: this.name,
+              at: savedAt,
+              location: location,
+            ),
+          ),
+          inPlace: markIn && location != null
+              ? Place(location: location, at: savedAt)
+              : inPlace,
+          outPlace: markOut && location != null
+              ? Place(location: location, at: savedAt)
+              : outPlace,
         ),
       );
     _changed();

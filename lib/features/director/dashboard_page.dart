@@ -8,6 +8,7 @@ import '../../core/models/day.dart';
 import '../../core/models/employee.dart';
 import '../../core/models/overview.dart';
 import '../../core/models/roster.dart';
+import '../../core/models/supervisor_day.dart';
 import '../../core/models/team_day.dart';
 import '../../core/models/worker_note.dart';
 import '../../core/theme/app_colors.dart';
@@ -16,6 +17,7 @@ import '../auth/auth_scope.dart';
 import '../auth/auth_service.dart';
 import '../supervisor/attendance_page.dart';
 import 'notes_page.dart';
+import 'supervisor_attendance.dart';
 import 'employee_history_page.dart';
 import '../../shared/widgets/role_names_scope.dart';
 
@@ -37,6 +39,11 @@ class _DashboardPageState extends State<DashboardPage> {
 
   late final _teams = _repo.watchTeams();
   late final _employees = _repo.watchEmployees();
+  late final _settings = _repo.watchSettings();
+
+  /// Supervisors' own attendance (Phase 11). If it can't be read, the rest
+  /// of the Dashboard still works.
+  late final _supervisors = _repo.watchSupervisors();
 
   /// Director access only (nobody else may read notes). If they can't be
   /// read, the Dashboard works without them.
@@ -50,6 +57,7 @@ class _DashboardPageState extends State<DashboardPage> {
   late Day _date;
   late Stream<List<Roster>> _rosters;
   late Stream<List<AttendanceSheet>> _sheets;
+  late Stream<List<SupervisorDay>> _supervisorDays;
 
   @override
   void initState() {
@@ -61,6 +69,7 @@ class _DashboardPageState extends State<DashboardPage> {
     _date = date;
     _rosters = _repo.watchRosters(date.monthOf);
     _sheets = _repo.watchAttendance(date, date);
+    _supervisorDays = _repo.watchSupervisorDays(date, date);
   }
 
   void _show(Day date) {
@@ -130,6 +139,59 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  void _openSupervisor(SupervisorRow row) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SupervisorHistoryPage(
+          repository: _repo,
+          phone: row.phone,
+          name: row.name,
+          supervisor: row.user,
+        ),
+      ),
+    );
+  }
+
+  /// The supervisors' own day, below the teams.
+  Widget _supervisorsSection(
+    List<Team> teams,
+  ) => StreamBuilder<CompanySettings>(
+    stream: _settings,
+    builder: (context, settingsSnap) => StreamBuilder<List<AppUser>>(
+      stream: _supervisors,
+      builder: (context, supervisorsSnap) => StreamBuilder<List<SupervisorDay>>(
+        stream: _supervisorDays,
+        builder: (context, daysSnap) {
+          final loading = loadStateFor([
+            settingsSnap,
+            supervisorsSnap,
+            daysSnap,
+          ]);
+          if (loading != null) return SizedBox(height: 160, child: loading);
+          final settings = settingsSnap.data!;
+          final date = _date;
+          return SupervisorsSection(
+            rows: SupervisorRow.of(supervisorsSnap.data!, daysSnap.data!),
+            teams: teams,
+            settings: settings,
+            onOpen: _openSupervisor,
+            onCorrect: _repo.isDirector
+                ? (row) => correctSupervisorDay(
+                    context,
+                    _repo,
+                    phone: row.phone,
+                    name: row.name,
+                    date: date,
+                    current: row.day,
+                    settings: settings,
+                  )
+                : null,
+          );
+        },
+      ),
+    ),
+  );
+
   void _openHistory() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -190,6 +252,7 @@ class _DashboardPageState extends State<DashboardPage> {
                             employees: employeesSnap.data!,
                           ),
                         ),
+                      if (loading == null) _supervisorsSection(teamsSnap.data!),
                       const SizedBox(height: 8),
                       Card(
                         child: ListTile(

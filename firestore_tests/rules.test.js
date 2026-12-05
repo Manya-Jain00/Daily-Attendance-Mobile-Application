@@ -2252,3 +2252,225 @@ describe('phone notifications (Phase 10)', () => {
     await assertFails(deleteDoc(doc(as(P.ceo1), 'devices', 'token-a')));
   });
 });
+
+describe("supervisors' own attendance (Phase 11)", () => {
+  /** 'YYYY-MM-DD' for today (UTC, as the rules see it) plus [offset] days. */
+  const dayKey = (offset = 0) =>
+    new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+
+  const here = { lat: 28.6139, lng: 77.209, accuracy: 12 };
+
+  /** A supervisor day for [phone] on [date], saved by [by]. */
+  /** [entry] overrides the defaults; undefined leaves a field out. */
+  const day = (phone, date, by, entry = {}) => ({
+    phone,
+    name: 'Ravi',
+    date,
+    entry: Object.fromEntries(
+      Object.entries({
+        status: 'present',
+        inTime: '09:30',
+        late: false,
+        markedBy: by,
+        markedByName: 'Ravi',
+        markedAt: serverTimestamp(),
+        location: here,
+        ...entry,
+      }).filter(([, v]) => v !== undefined),
+    ),
+    updatedAt: serverTimestamp(),
+  });
+  const ref = (db, phone, date, companyId = 'c1') =>
+    doc(db, 'companies', companyId, 'supervisorDays', `${phone}_${date}`);
+  const save = (by, phone, date, entry, companyId) =>
+    setDoc(ref(as(by), phone, date, companyId), day(phone, date, by, entry));
+
+  beforeEach(async () => {
+    await seedCompany();
+    await seed(async (db) => {
+      await setDoc(doc(db, 'users', P.acc1), {
+        companyId: 'c1',
+        role: 'accountant',
+        name: 'Accountant',
+        phone: P.acc1,
+        teamIds: [],
+        active: true,
+        perms: SEE_ONLY,
+      });
+      await setDoc(doc(db, 'users', P.new), {
+        companyId: 'c1',
+        role: 'accountant',
+        name: 'Store keeper',
+        phone: P.new,
+        teamIds: [],
+        active: true,
+        perms: ['employees.see'],
+      });
+      await setDoc(doc(db, 'users', P.sup3), {
+        companyId: 'c1',
+        role: 'supervisor',
+        name: 'Other supervisor',
+        phone: P.sup3,
+        teamIds: [],
+        active: true,
+      });
+    });
+  });
+
+  test('a supervisor marks themselves for today, present or absent', async () => {
+    await assertSucceeds(save(P.sup1, P.sup1, dayKey()));
+    // Out time later the same day.
+    await assertSucceeds(
+      save(P.sup1, P.sup1, dayKey(), { outTime: '18:30', minutes: 540 }),
+    );
+    await assertSucceeds(
+      save(P.sup1, P.sup1, dayKey(), {
+        status: 'absent',
+        inTime: undefined,
+        late: undefined,
+      }),
+    );
+  });
+
+  test('only for themselves, only today, always with a location', async () => {
+    await assertFails(save(P.sup1, P.sup3, dayKey()));
+    await assertFails(save(P.sup1, P.sup1, dayKey(-2)));
+    await assertFails(save(P.sup1, P.sup1, dayKey(3)));
+    await assertFails(save(P.sup1, P.sup1, dayKey(), { location: undefined }));
+    // Stamped as someone else, or a made-up time.
+    await assertFails(save(P.sup1, P.sup1, dayKey(), { markedBy: P.sup3 }));
+    await assertFails(save(P.sup1, P.sup1, dayKey(), { markedAt: new Date() }));
+    // No pay or other fields; absent has no times.
+    await assertFails(save(P.sup1, P.sup1, dayKey(), { dihadi: 1 }));
+    await assertFails(
+      save(P.sup1, P.sup1, dayKey(), { status: 'absent', inTime: '09:30' }),
+    );
+    // A deactivated supervisor, and someone from another company.
+    await assertFails(save(P.gone1, P.gone1, dayKey()));
+    await assertFails(save(P.sup2, P.sup2, dayKey()));
+  });
+
+  test('only supervisors mark their own attendance', async () => {
+    await assertFails(save(P.acc1, P.acc1, dayKey()));
+    // Director access corrects supervisors, not itself.
+    await assertFails(save(P.ceo1, P.ceo1, dayKey()));
+    await assertFails(save(P.ceo1, P.acc1, dayKey()));
+  });
+
+  test('director access corrects any past day, without a location', async () => {
+    await assertSucceeds(
+      save(P.ceo1, P.sup1, dayKey(-30), { location: undefined }),
+    );
+    await assertSucceeds(
+      save(P.ceo1, P.sup1, dayKey(), {
+        status: 'absent',
+        inTime: undefined,
+        late: undefined,
+      }),
+    );
+    await assertFails(save(P.ceo1, P.sup1, dayKey(3)));
+    // Another company's supervisor.
+    await assertFails(save(P.ceo1, P.sup2, dayKey()));
+    await assertFails(save(P.ceo1, P.sup2, dayKey(), {}, 'c2'));
+    // Custom access, even with attendance.see, only looks.
+    await assertFails(save(P.acc1, P.sup1, dayKey(-30)));
+  });
+
+  test('who reads them', async () => {
+    await seed(async (db) => {
+      await setDoc(ref(db, P.sup1, dayKey()), day(P.sup1, dayKey(), P.sup1));
+      await setDoc(ref(db, P.sup3, dayKey()), day(P.sup3, dayKey(), P.sup3));
+    });
+    // A supervisor reads their own, also a day not marked yet...
+    await assertSucceeds(getDoc(ref(as(P.sup1), P.sup1, dayKey())));
+    await assertSucceeds(getDoc(ref(as(P.sup1), P.sup1, dayKey(-5))));
+    // ...but not other supervisors'.
+    await assertFails(getDoc(ref(as(P.sup1), P.sup3, dayKey())));
+    // Director access and attendance.see read them all.
+    const all = (db) =>
+      getDocs(
+        query(
+          collection(db, 'companies', 'c1', 'supervisorDays'),
+          where('date', '>=', dayKey(-1)),
+          where('date', '<=', dayKey()),
+        ),
+      );
+    assert.equal((await assertSucceeds(all(as(P.ceo1)))).size, 2);
+    assert.equal((await assertSucceeds(all(as(P.acc1)))).size, 2);
+    await assertFails(all(as(P.new)));
+    await assertFails(all(as(P.sup1)));
+    await assertFails(all(as(P.ceo2)));
+  });
+
+  test('keeps where they marked in and where they marked out', async () => {
+    const site = { lat: 28.7, lng: 77.1, accuracy: 9 };
+    const db = as(P.sup1);
+    const mine = ref(db, P.sup1, dayKey());
+    // In: the in place is the location saved now, at the server's time.
+    await assertSucceeds(
+      setDoc(mine, {
+        ...day(P.sup1, dayKey(), P.sup1),
+        inAt: serverTimestamp(),
+        inLocation: here,
+      }),
+    );
+    const saved = (await getDoc(mine)).data();
+    // Out, from somewhere else: the in place is kept exactly as it was.
+    const out = {
+      ...day(P.sup1, dayKey(), P.sup1, { outTime: '18:30', minutes: 540, location: site }),
+      inAt: saved.inAt,
+      inLocation: saved.inLocation,
+      outAt: serverTimestamp(),
+      outLocation: site,
+    };
+    await assertSucceeds(setDoc(mine, out));
+
+    // A new place must be where the phone is now, at the server's time.
+    await assertFails(setDoc(mine, { ...out, outLocation: here }));
+    await assertFails(setDoc(mine, { ...out, outAt: new Date() }));
+    // A kept place can't be moved or back-dated.
+    await assertFails(setDoc(mine, { ...out, inLocation: site }));
+    await assertFails(setDoc(mine, { ...out, inAt: new Date(2026, 0, 1) }));
+    // Both halves together, and only when present.
+    const { inAt: _dropped, ...locationWithoutTime } = out;
+    await assertFails(setDoc(mine, locationWithoutTime));
+    await assertFails(
+      setDoc(mine, {
+        ...day(P.sup1, dayKey(), P.sup1, {
+          status: 'absent',
+          inTime: undefined,
+          late: undefined,
+        }),
+        inAt: serverTimestamp(),
+        inLocation: here,
+      }),
+    );
+
+    // The director's correction keeps them as they were, never makes new.
+    const boss = ref(as(P.ceo1), P.sup1, dayKey());
+    const corrected = {
+      ...day(P.sup1, dayKey(), P.ceo1, {
+        inTime: '09:00',
+        outTime: '18:30',
+        minutes: 570,
+        location: undefined,
+      }),
+      inAt: saved.inAt,
+      inLocation: saved.inLocation,
+    };
+    await assertSucceeds(setDoc(boss, corrected));
+    await assertFails(
+      setDoc(boss, { ...corrected, outAt: serverTimestamp(), outLocation: site }),
+    );
+  });
+
+  test('never deleted, except with the company', async () => {
+    await seed(async (db) => {
+      await setDoc(ref(db, P.sup1, dayKey()), day(P.sup1, dayKey(), P.sup1));
+    });
+    await assertFails(deleteDoc(ref(as(P.sup1), P.sup1, dayKey())));
+    await assertFails(deleteDoc(ref(as(P.ceo1), P.sup1, dayKey())));
+    await seed((db) => updateDoc(doc(db, 'companies', 'c1'), { closing: true }));
+    await assertSucceeds(deleteDoc(ref(as(P.ceo1), P.sup1, dayKey())));
+  });
+});

@@ -23,6 +23,8 @@ rules_version = '2';
 //                                   the employee record)
 //   companies/{companyId}/rosters   who works in a team each month
 //   companies/{companyId}/attendance one sheet per team per day
+//   companies/{companyId}/supervisorDays a supervisor's own attendance, one
+//                                   per supervisor per day (no pay)
 //   companies/{companyId}/notes     notes for the director: a worker was
 //                                   deactivated (or deleted while active),
 //                                   by whom and when
@@ -762,6 +764,112 @@ service cloud.firestore {
         allow delete: if closedBy(companyId);
       }
 
+      // Supervisors' own attendance (Phase 11): one entry per supervisor per
+      // day (supervisorDays/{phone}_{yyyy-MM-dd}). Record keeping only, no
+      // pay. A supervisor marks only their own, for today (a day either side
+      // for the time-zone gap), always with where the phone was. Director
+      // access corrects anyone's, any day up to today. Director access and
+      // Custom access with attendance.see read them all; a supervisor reads
+      // only their own.
+      match /supervisorDays/{dayId} {
+        function dayOf(date) {
+          return timestamp.date(
+            int(date.split('-')[0]),
+            int(date.split('-')[1]),
+            int(date.split('-')[2]));
+        }
+
+        // Present has in and out times (both optional until known); Absent
+        // has none. Stamped by whoever saves it, at the server's time.
+        function validSelfEntry(e) {
+          return e is map
+            && e.keys().hasOnly(['status', 'inTime', 'outTime', 'minutes',
+                                 'late', 'markedBy', 'markedByName',
+                                 'markedAt', 'location'])
+            && e.status in ['present', 'absent']
+            && (e.status == 'present'
+                || !e.keys().hasAny(['inTime', 'outTime', 'minutes', 'late']))
+            && (!('inTime' in e) || validTime(e.inTime))
+            && (!('outTime' in e) || validTime(e.outTime))
+            && (!('minutes' in e)
+                || (e.minutes is int && e.minutes > 0 && e.minutes <= 1440))
+            && (!('late' in e) || e.late is bool)
+            && e.markedBy == myPhone()
+            && (!('markedByName' in e)
+                || (e.markedByName is string && e.markedByName.size() <= 100))
+            && e.markedAt == request.time
+            && (!('location' in e) || e.location is map);
+        }
+
+        function validSupervisorDay(data) {
+          return data.keys().hasOnly(['phone', 'name', 'date', 'entry',
+                                      'updatedAt', 'inAt', 'inLocation',
+                                      'outAt', 'outLocation'])
+            && validPhone(data.phone)
+            && validName(data.name)
+            && data.date is string
+            && data.date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+            && dayId == data.phone + '_' + data.date
+            && data.updatedAt == request.time
+            && validSelfEntry(data.entry)
+            && validPlace(data, 'in')
+            && validPlace(data, 'out');
+        }
+
+        // Where the supervisor marked their in (or out) time: inAt and
+        // inLocation together, only when present. Either new (the location
+        // saved now, at the server's time) or exactly as saved before, so a
+        // place can't be moved or back-dated later. Director corrections
+        // keep or drop them, never make new ones (they have no location).
+        function validPlace(data, prefix) {
+          let at = prefix + 'At';
+          let loc = prefix + 'Location';
+          return (!(at in data) && !(loc in data))
+            || (at in data && loc in data
+                && data.entry.status == 'present'
+                && ((data[at] == request.time
+                     && 'location' in data.entry
+                     && data[loc] == data.entry.location)
+                    || (resource != null
+                        && resource.data.get(at, null) == data[at]
+                        && resource.data.get(loc, null) == data[loc])));
+        }
+
+        function selfToday(data) {
+          return isActiveMemberOf(companyId)
+            && isSupervisor()
+            && data.phone == myPhone()
+            && 'location' in data.entry
+            && dayOf(data.date) <= request.time + duration.value(1, 'd')
+            && dayOf(data.date) >= request.time - duration.value(1, 'd');
+        }
+
+        // Director access, for a supervisor of this company (or an entry
+        // already here, so a past supervisor's days can still be corrected).
+        function directorCorrects(data) {
+          return isDirectorOf(companyId)
+            && dayOf(data.date) <= request.time + duration.value(1, 'd')
+            && (resource != null
+                || (exists(userPath(data.phone))
+                    && get(userPath(data.phone)).data.companyId == companyId
+                    && get(userPath(data.phone)).data.role == 'supervisor'));
+        }
+
+        // By id, not resource.data, so a supervisor can also ask for a day
+        // they haven't marked yet.
+        allow read: if can(companyId, 'attendance.see')
+          || (isActiveMemberOf(companyId)
+              && isSupervisor()
+              && dayId.split('_')[0] == myPhone());
+
+        allow create, update: if validSupervisorDay(request.resource.data)
+          && (selfToday(request.resource.data)
+              || directorCorrects(request.resource.data));
+
+        // Kept like workers' sheets: removed only with the whole company.
+        allow delete: if closedBy(companyId);
+      }
+
       // Anything else under a company: only the director. The collections above
       // are left out here, or this would bypass their checks (rules that
       // match the same document are combined with OR). {subcollection}
@@ -771,7 +879,8 @@ service cloud.firestore {
         allow read, write:
           if !(subcollection in ['designations', 'teams', 'employees',
                                  'rates', 'rosters', 'attendance',
-                                 'deletedPeople', 'aadhaar', 'notes'])
+                                 'deletedPeople', 'aadhaar', 'notes',
+                                 'supervisorDays'])
           && isDirectorOf(companyId);
       }
     }

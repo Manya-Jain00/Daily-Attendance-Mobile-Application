@@ -12,6 +12,7 @@ import '../models/employee.dart';
 import '../models/geo.dart';
 import '../models/month.dart';
 import '../models/roster.dart';
+import '../models/supervisor_day.dart';
 import '../models/worker_note.dart';
 
 /// What a supervisor reads and changes: the company's teams, its employees,
@@ -158,6 +159,45 @@ abstract class EmployeeRepository {
 
   /// The phone's position, needed when a supervisor saves attendance.
   LocationService get location;
+
+  // ---- Supervisors' own attendance (Phase 11) ----------------------------
+
+  /// The signed-in person's mobile number and name, as their own entry is
+  /// saved under.
+  String get myPhone;
+  String get myName;
+
+  /// The signed-in supervisor's own entry for [date], or null while there is
+  /// none.
+  Stream<SupervisorDay?> watchMyDay(Day date);
+
+  /// Every supervisor's own entries from [from] to [to], both included.
+  /// Director access and [Perm.attendanceSee] only; the server refuses
+  /// anyone else.
+  Stream<List<SupervisorDay>> watchSupervisorDays(Day from, Day to);
+
+  /// The company's supervisors (active and inactive), sorted by name, to
+  /// show who hasn't marked themselves yet. Not for supervisors.
+  Stream<List<AppUser>> watchSupervisors();
+
+  /// Saves [phone]'s own entry for [date], stamped with the server time,
+  /// who saved it and [location]. A supervisor saves only their own, for
+  /// today, with a location; director access corrects anyone's, any day.
+  ///
+  /// The in and out places: with [markIn] (or [markOut]) [location] becomes
+  /// the new one, at the server time; otherwise [inPlace] (or [outPlace]),
+  /// as saved before, is kept as it was. Null drops it.
+  Future<void> saveSupervisorDay({
+    required String phone,
+    required String name,
+    required Day date,
+    required AttendanceEntry entry,
+    EntryLocation? location,
+    bool markIn = false,
+    bool markOut = false,
+    Place? inPlace,
+    Place? outPlace,
+  });
 }
 
 /// Opens the [EmployeeRepository] for a signed-in supervisor.
