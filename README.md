@@ -413,7 +413,8 @@ Today a designation's access is Same as director, View only or Supervisor, with 
 
 **New worker details (director, 2026-12-05):**
 - [ ] **Aadhaar number** and **phone number** on the employee form (both optional), checked for the right length (12 and 10 digits)
-- [ ] Aadhaar is sensitive: Indian law limits who may keep it and how. Suggested: show it masked (XXXX XXXX 1234) everywhere except to the director and those who edit worker details, keep it out of the Excel file, and stored apart from the employee record (like rates) so supervisors' phones never download it
+- [ ] **Not in the Excel file:** neither the Aadhaar nor the phone number goes in the attendance and Dihadi Excel file, which stays exactly as it is now (director, 2026-12-05)
+- [ ] Aadhaar is sensitive: Indian law limits who may keep it and how. Suggested: show it masked (XXXX XXXX 1234) everywhere except to the director and those who edit worker details, and store it apart from the employee record (like rates) so supervisors' phones never download it
 
 Questions for the director:
 - "The accountant can add entries of the workers": does this mean worker details only, or also marking attendance?
@@ -449,7 +450,34 @@ Questions for the director:
 - Which pay period is an advance taken from: the one its date falls in?
 - Can an advance be deleted (by the director only), or only corrected?
 
-Feasibility: all of this is possible with the current setup (Flutter + Firestore). Only a phone notification for the director (if chosen over an in-app note) needs Cloud Functions, which the Blaze plan already allows. Order: Phase 10 first, because the accountant's new access and advances depend on it.
+Feasibility: all of this is possible with the current setup (Flutter + Firestore). Only a phone notification for the director (if chosen over an in-app note) needs Cloud Functions, which the Blaze plan already allows. Order: Phase 10 first, because the accountant's new access, advances and the machinery register depend on it.
+
+### Phase 13: Machinery register (purchase and issue, like a library)
+A separate section of the app; daily attendance stays as it is. The firm buys machinery and lends it to teams, the way a library lends books, and wants a record of what was bought, where it is, and what happened to it (director, 2026-12-05).
+
+How it works today: a supervisor buys a machine and tells the accountant; when a team needs a machine, the supervisor asks the accountant, who issues it.
+
+- [ ] **Add a machine (accountant only):** name, **purchase date** and **price**, plus the quantity bought. Supervisors make no entries at all
+- [ ] **Issue (accountant only):** which machine, **quantity** (how many of it), **date issued**, the **supervisor** it was issued to, and the **team** it is for. The app checks there are enough in the store
+- [ ] **Return:** the accountant records machines coming back to the store
+- [ ] **Lost or broken:** if a machine is lost or broken before it is returned, the accountant records what happened, the date and how many; it leaves the store count
+- [ ] **Where everything is:** for each machine, how many were bought, how many are in the store, issued (to which team and supervisor, since when), lost or broken; and each machine's full history
+- [ ] **Who can do what:**
+  - Accountant: adds machines and issue, return, lost and broken entries; **can't delete** anything
+  - Director: sees everything, and is the only one who can **delete a machine or an issue entry**
+  - Every entry saves when it was made and by whom, like attendance entries
+- [ ] **Excel file of the register**, for the director and the accountant to download: the machines (name, purchase date, price, quantity) and every issue, with what happened to it
+- [ ] Security rules (stored apart from attendance, e.g. `companies/{id}/machines` and `machineIssues`) and tests
+- [ ] The accountant's rights here are a new area in Phase 10's custom access ("Machinery: Add and change"), so they can be given to another designation later (e.g. a store keeper)
+
+Questions for the director:
+- Is the price per machine or the total for all bought? Should the supplier, a bill photo or a photo of the machine be kept?
+- Which supervisor bought the machine: should that be recorded too?
+- Does each machine need its own ID or serial number, or are machines of the same name counted together (e.g. "Drill machine × 5")?
+- Can the accountant correct a mistake in an entry (e.g. a wrong date), even though they can't delete it?
+- Can a supervisor see what is issued to their teams (read only), or is the register hidden from supervisors?
+- Is there an expected return date, with a warning when a machine is overdue?
+- Can "Same as director" access delete machines too, like everything else today, or only the director?
 
 ### Milestones
 ```
@@ -458,6 +486,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                               → 8   ← live in the firm
                                    → 9   ← director's changes after the demo
                                         → 10 → 11 → 12   ← expanded scope (planned)
+                                        → 13   ← machinery register (planned)
 ```
 
 ---
