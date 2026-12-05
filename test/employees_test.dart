@@ -5,6 +5,7 @@ import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/models/employee.dart';
 import 'package:daily_attendance/core/models/month.dart';
 import 'package:daily_attendance/core/models/roster.dart';
+import 'package:daily_attendance/core/models/worker_ids.dart';
 import 'package:daily_attendance/features/auth/auth_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -63,6 +64,7 @@ void main() {
     );
     final target = button.evaluate().isNotEmpty ? button.last : label.last;
     await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
     await tester.tap(target);
     await tester.pumpAndSettle();
   }
@@ -522,6 +524,106 @@ void main() {
       await tapButton(tester, 'Deactivate');
       expect(repo.rates['A1'], 650);
       expect(repo.employees.single.active, isFalse);
+    });
+  });
+
+  group('phone and Aadhaar (Phase 10)', () {
+    const aadhaar = '999941057058';
+    const phoneField = 'Phone number (optional)';
+    const aadhaarField = 'Aadhaar number (optional)';
+
+    test('Aadhaar numbers are checked, formatted and masked', () {
+      expect(Aadhaar.problem(''), isNull);
+      expect(Aadhaar.problem('9999 4105 7058'), isNull);
+      expect(
+        Aadhaar.problem('9999 4105 705'),
+        'An Aadhaar number has 12 digits',
+      );
+      // A wrong check digit (one digit mistyped), or starting with 1.
+      expect(Aadhaar.problem('999941057057'), isNotNull);
+      expect(Aadhaar.problem('199941057058'), isNotNull);
+      expect(Aadhaar.problem('9999-4105-ab58'), 'Use digits only');
+      expect(Aadhaar.format('999941057058'), '9999 4105 7058');
+      expect(Aadhaar.masked('7058'), 'XXXX XXXX 7058');
+    });
+
+    test('phone numbers are 10 digits; +91 and a leading 0 are dropped', () {
+      expect(WorkerPhone.problem(''), isNull);
+      for (final ok in ['98765 43210', '+91 98765 43210', '098765-43210']) {
+        expect(WorkerPhone.problem(ok), isNull, reason: ok);
+        expect(WorkerPhone.digitsOf(ok), '9876543210');
+      }
+      expect(WorkerPhone.problem('98765 4321'), 'Enter the 10-digit number');
+      expect(WorkerPhone.problem('98765x43210'), 'Use digits only');
+      expect(WorkerPhone.format('9876543210'), '98765 43210');
+    });
+
+    testWidgets('the director adds both, and sees the full Aadhaar number', (
+      tester,
+    ) async {
+      repo.teams.add(const Team(id: 'team-1', name: 'Sales'));
+      await openEmployees(tester, asDirector: true);
+      await tapButton(tester, 'Add employee');
+      await tapButton(tester, 'New employee');
+      await fill(tester, 'Emp ID', 'A1');
+      await fill(tester, 'Name', 'Bilal');
+      await fill(tester, phoneField, '+91 98765 43210');
+      await fill(tester, aadhaarField, '9999 4105 7057');
+      await tapButton(tester, 'Add employee');
+      expect(
+        find.text('This is not a valid Aadhaar number. Check it'),
+        findsOneWidget,
+      );
+      await fill(tester, aadhaarField, '9999 4105 7058');
+      await tapButton(tester, 'Add employee');
+
+      final added = repo.employees.single;
+      expect(added.phone, '9876543210');
+      expect(added.aadhaarLast4, '7058');
+      expect(repo.aadhaar, {'A1': aadhaar});
+
+      await tester.tap(find.text('Bilal'));
+      await tester.pumpAndSettle();
+      expect(find.text('9999 4105 7058'), findsOneWidget);
+      expect(find.text('98765 43210'), findsOneWidget);
+
+      // Removing it removes the last 4 digits too.
+      await fill(tester, aadhaarField, '');
+      await tapButton(tester, 'Save changes');
+      expect(repo.aadhaar, isEmpty);
+      expect(repo.employees.single.aadhaarLast4, isNull);
+    });
+
+    testWidgets('a supervisor sees the phone and a masked Aadhaar only', (
+      tester,
+    ) async {
+      seedTeams();
+      repo.employees.add(
+        const Employee(
+          empId: 'A1',
+          name: 'Bilal',
+          phone: '9876543210',
+          aadhaarLast4: '7058',
+        ),
+      );
+      repo.aadhaar['A1'] = aadhaar;
+      // Accounts comes first.
+      onList('team-2', thisMonth, ['A1']);
+      await openEmployees(tester);
+      await tester.tap(find.text('Bilal'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('XXXX XXXX 7058'), findsOneWidget);
+      expect(find.textContaining('4105'), findsNothing);
+      expect(repo.aadhaarReads, 0);
+      final phone = tester.widget<TextField>(
+        find.descendant(
+          of: find.widgetWithText(TextFormField, 'Phone number'),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(phone.controller!.text, '98765 43210');
+      expect(phone.readOnly, isTrue);
     });
   });
 

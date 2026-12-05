@@ -62,7 +62,7 @@ abstract class EmployeeRepository {
 
   /// Adds a new employee and puts them on [teamId]'s list for [month], which
   /// then holds [listEmpIds] plus them. Refused if the Emp ID is already
-  /// used anywhere in the company.
+  /// used anywhere in the company. [phone] is 10 digits or empty.
   Future<void> addEmployee({
     required String empId,
     required String name,
@@ -70,16 +70,28 @@ abstract class EmployeeRepository {
     required String teamId,
     required Month month,
     required List<String> listEmpIds,
+    String phone = '',
   });
 
   /// The Emp ID can't change: it's the record's key, and attendance refers
-  /// to it.
+  /// to it. [phone] is 10 digits or empty (removes it).
   Future<void> updateEmployee(
     String empId, {
     required String name,
     required String designation,
+    required String phone,
     required bool active,
   });
+
+  /// [empId]'s full Aadhaar number (12 digits), or null when none is saved.
+  /// Only director access and [Perm.employeesEdit] may read it; the server
+  /// refuses anyone else.
+  Future<String?> readAadhaar(String empId);
+
+  /// Saves [empId]'s Aadhaar number (12 digits) or, with null, removes it,
+  /// together with the last 4 digits on the employee record
+  /// ([Perm.employeesEdit]).
+  Future<void> setAadhaar(String empId, String? number);
 
   /// Marks [empId] deleted (and inactive) and takes them off this month's
   /// and next month's lists. Their record stays, so past attendance keeps

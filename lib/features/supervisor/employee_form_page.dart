@@ -6,6 +6,7 @@ import '../../core/data/company_repository.dart';
 import '../../core/data/employee_repository.dart';
 import '../../core/models/access.dart';
 import '../../core/models/employee.dart';
+import '../../core/models/worker_ids.dart';
 import '../../shared/widgets/brand_app_bar.dart';
 import '../../shared/widgets/error_banner.dart';
 import '../../shared/widgets/person_avatar.dart';
@@ -57,6 +58,18 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
   late final _designationController = TextEditingController(
     text: widget.employee?.designation,
   );
+  late final _phoneController = TextEditingController(
+    text: WorkerPhone.format(widget.employee?.phone ?? ''),
+  );
+  final _aadhaarController = TextEditingController();
+
+  /// The full Aadhaar number saved before this page opened.
+  String? _savedAadhaar;
+
+  /// False until the saved Aadhaar number has been read. Only read by those
+  /// who edit workers; everyone else sees it masked.
+  late bool _aadhaarLoaded =
+      _adding || !_canEdit || widget.employee?.aadhaarLast4 == null;
   late bool _active = widget.employee?.active ?? true;
   late Uint8List? _photo = widget.employee?.photo;
   final _rateController = TextEditingController();
@@ -105,6 +118,29 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
   void initState() {
     super.initState();
     if (!_rateLoaded) _loadRate();
+    if (!_aadhaarLoaded) _loadAadhaar();
+  }
+
+  Future<void> _loadAadhaar() async {
+    String? number;
+    try {
+      number = await widget.repository.readAadhaar(widget.employee!.empId);
+    } on DataFailure catch (e) {
+      if (mounted) setState(() => _error = e.message);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _savedAadhaar = number;
+      if (number != null) _aadhaarController.text = Aadhaar.format(number);
+      _aadhaarLoaded = true;
+    });
+  }
+
+  /// The Aadhaar number typed (12 digits), or null when the field is empty.
+  String? get _typedAadhaar {
+    final digits = Aadhaar.digitsOf(_aadhaarController.text);
+    return digits.isEmpty ? null : digits;
   }
 
   Future<void> _loadRate() async {
@@ -133,6 +169,8 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
   @override
   void dispose() {
     _rateController.dispose();
+    _phoneController.dispose();
+    _aadhaarController.dispose();
     _empIdController.dispose();
     _nameController.dispose();
     _designationController.dispose();
@@ -169,12 +207,17 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
     final photoChanged = !listEquals(photo, employee?.photo);
     final rate = _typedRate;
     final rateChanged = _canEditRate && _rateLoaded && rate != _savedRate;
+    final phone = WorkerPhone.digitsOf(_phoneController.text);
+    final aadhaar = _typedAadhaar;
+    final aadhaarChanged =
+        _canEdit && _aadhaarLoaded && aadhaar != _savedAadhaar;
     if (employee != null) {
       final detailsChanged =
           name != employee.name ||
           designation != employee.designation ||
+          phone != employee.phone ||
           _active != employee.active;
-      if (!detailsChanged && !photoChanged && !rateChanged) {
+      if (!detailsChanged && !photoChanged && !rateChanged && !aadhaarChanged) {
         Navigator.pop(context);
         return;
       }
@@ -192,20 +235,25 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
           teamId: widget.list.team.id,
           month: widget.list.month,
           listEmpIds: widget.list.empIds,
+          phone: phone,
         );
         if (photo != null) await repo.setEmployeePhoto(empId, photo);
+        if (aadhaar != null) await repo.setAadhaar(empId, aadhaar);
         if (rate != null && _canEditRate) await repo.setRate(empId, rate);
       } else {
         if (name != employee.name ||
             designation != employee.designation ||
+            phone != employee.phone ||
             _active != employee.active) {
           await repo.updateEmployee(
             employee.empId,
             name: name,
             designation: designation,
+            phone: phone,
             active: _active,
           );
         }
+        if (aadhaarChanged) await repo.setAadhaar(employee.empId, aadhaar);
         if (photoChanged) await repo.setEmployeePhoto(employee.empId, photo);
         if (rateChanged) await repo.setRate(employee.empId, rate);
       }
@@ -450,6 +498,72 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
                 prefixIcon: Icon(Icons.work_outline),
               ),
             ),
+            if (canEdit || (employee?.phone.isNotEmpty ?? false)) ...[
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _phoneController,
+                enabled: !_busy,
+                readOnly: !canEdit,
+                keyboardType: TextInputType.phone,
+                textInputAction: TextInputAction.next,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s-]')),
+                  LengthLimitingTextInputFormatter(16),
+                ],
+                validator: WorkerPhone.problem,
+                decoration: InputDecoration(
+                  labelText: canEdit
+                      ? 'Phone number (optional)'
+                      : 'Phone number',
+                  hintText: canEdit ? '10 digits, e.g. 98765 43210' : null,
+                  prefixIcon: const Icon(Icons.phone_outlined),
+                ),
+              ),
+            ],
+            if (canEdit) ...[
+              const SizedBox(height: 16),
+              TextFormField(
+                controller: _aadhaarController,
+                enabled: !_busy && _aadhaarLoaded,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.next,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9\s]')),
+                  LengthLimitingTextInputFormatter(14),
+                ],
+                validator: Aadhaar.problem,
+                decoration: InputDecoration(
+                  labelText: 'Aadhaar number (optional)',
+                  hintText: '12 digits',
+                  helperText:
+                      'Shown in full only to the '
+                      '${namesOf(context).director.word} and those who edit '
+                      '${namesOf(context).employee.words}; others see '
+                      'XXXX XXXX and the last 4 digits. Not in the Excel file.',
+                  helperMaxLines: 3,
+                  prefixIcon: const Icon(Icons.badge_outlined),
+                  suffixIcon: _aadhaarLoaded
+                      ? null
+                      : const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: SizedBox.square(
+                            dimension: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                ),
+              ),
+            ] else if (employee?.aadhaarLast4 case final last4?) ...[
+              const SizedBox(height: 16),
+              Card(
+                margin: EdgeInsets.zero,
+                child: ListTile(
+                  leading: const Icon(Icons.badge_outlined),
+                  title: Text(Aadhaar.masked(last4)),
+                  subtitle: const Text('Aadhaar number'),
+                ),
+              ),
+            ],
             if (canEditRate || employee != null) ...[
               const SizedBox(height: 16),
               TextFormField(

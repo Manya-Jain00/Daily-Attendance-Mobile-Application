@@ -1964,3 +1964,112 @@ describe('custom access (Phase 10)', () => {
     await assertFails(setDoc(c1('designations', 'hr')(db), { name: 'HR', access: 'supervisor', perms: ['people.see'] }));
   });
 });
+
+describe('worker phone and Aadhaar numbers (Phase 10)', () => {
+  // A valid Aadhaar number (Verhoeff check digit), and another.
+  const AADHAAR = '234123412346';
+  const OTHER = '999941057058';
+  const c1 = (...path) => (db) => doc(db, 'companies', 'c1', ...path);
+  const emp = c1('employees', 'E1');
+  const aadhaar = c1('aadhaar', 'E1');
+
+  beforeEach(async () => {
+    await seedCompany();
+    await seed(async (db) => {
+      await setDoc(c1('designations', 'acct')(db), {
+        name: 'Accountant',
+        access: 'accountant',
+        perms: ['employees.see', 'employees.edit'],
+      });
+      await setDoc(doc(db, 'users', P.acc1), {
+        companyId: 'c1',
+        role: 'accountant',
+        name: 'Accountant',
+        phone: P.acc1,
+        teamIds: [],
+        active: true,
+        designationId: 'acct',
+        perms: ['employees.see', 'employees.edit'],
+      });
+      // Same as before Phase 10: See only.
+      await setDoc(doc(db, 'users', P.newacc), {
+        companyId: 'c1',
+        role: 'accountant',
+        name: 'Viewer',
+        phone: P.newacc,
+        teamIds: [],
+        active: true,
+        designationId: 'accountant',
+      });
+      await setDoc(emp(db), { empId: 'E1', name: 'Asha', designation: '', active: true });
+    });
+  });
+
+  /** The batch setAadhaar writes. */
+  const setAadhaar = (db, number, last4 = number.slice(8)) => {
+    const batch = writeBatch(db);
+    batch.set(aadhaar(db), { number, updatedAt: serverTimestamp() });
+    batch.update(emp(db), { aadhaarLast4: last4 });
+    return batch.commit();
+  };
+  const removeAadhaar = (db) => {
+    const batch = writeBatch(db);
+    batch.delete(aadhaar(db));
+    batch.update(emp(db), { aadhaarLast4: deleteField() });
+    return batch.commit();
+  };
+
+  test('those who edit workers save, read, change and remove the number', async () => {
+    for (const phone of [P.ceo1, P.acc1]) {
+      const db = as(phone);
+      await assertSucceeds(setAadhaar(db, AADHAAR));
+      await assertSucceeds(getDoc(aadhaar(db)));
+      await assertSucceeds(setAadhaar(db, OTHER));
+      await assertSucceeds(removeAadhaar(db));
+    }
+  });
+
+  test('everyone else sees only the last 4 digits', async () => {
+    await assertSucceeds(setAadhaar(as(P.ceo1), AADHAAR));
+    for (const phone of [P.sup1, P.newacc]) {
+      const db = as(phone);
+      await assertFails(getDoc(aadhaar(db)));
+      await assertFails(getDocs(collection(db, 'companies', 'c1', 'aadhaar')));
+      const record = await getDoc(emp(db));
+      assert.equal(record.data().aadhaarLast4, '2346');
+      await assertFails(setAadhaar(db, OTHER));
+    }
+    await assertFails(getDoc(aadhaar(as(P.ceo2))));
+  });
+
+  test('the number and the last 4 digits always match', async () => {
+    const db = as(P.ceo1);
+    // 12 digits, not starting 0 or 1.
+    await assertFails(setAadhaar(db, '12345678901'));
+    await assertFails(setAadhaar(db, '134123412346'));
+    await assertFails(setAadhaar(db, '2341 2341 2346'));
+    // Last 4 digits that aren't the number's, or either one alone.
+    await assertFails(setAadhaar(db, AADHAAR, '0000'));
+    await assertFails(setDoc(aadhaar(db), { number: AADHAAR, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(emp(db), { aadhaarLast4: '2346' }));
+    await assertSucceeds(setAadhaar(db, AADHAAR));
+    await assertFails(deleteDoc(aadhaar(db)));
+    await assertFails(updateDoc(emp(db), { aadhaarLast4: deleteField() }));
+    // Not for an employee who doesn't exist.
+    await assertFails(
+      setDoc(c1('aadhaar', 'NOBODY')(db), { number: AADHAAR, updatedAt: serverTimestamp() }),
+    );
+  });
+
+  test('a phone number is 10 digits, changed by those who edit workers', async () => {
+    await assertSucceeds(updateDoc(emp(as(P.acc1)), { phone: '9876543210' }));
+    await assertSucceeds(updateDoc(emp(as(P.ceo1)), { phone: deleteField() }));
+    for (const bad of ['98765 43210', '+919876543210', '987654321', 9876543210]) {
+      await assertFails(updateDoc(emp(as(P.ceo1)), { phone: bad }));
+    }
+    await assertFails(updateDoc(emp(as(P.sup1)), { phone: '9876543210' }));
+    await assertFails(updateDoc(emp(as(P.newacc)), { phone: '9876543210' }));
+    // Everyone reads it.
+    await assertSucceeds(getDoc(emp(as(P.sup1))));
+  });
+});

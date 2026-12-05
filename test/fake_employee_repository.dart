@@ -93,13 +93,19 @@ class FakeEmployeeRepository implements EmployeeRepository {
     required String teamId,
     required Month month,
     required List<String> listEmpIds,
+    String phone = '',
   }) async {
     final id = Employee.normalizeEmpId(empId);
     if (employees.any((e) => e.empId == id)) {
       throw DataFailure('Emp ID $id is already used.');
     }
     employees.add(
-      Employee(empId: id, name: name.trim(), designation: designation.trim()),
+      Employee(
+        empId: id,
+        name: name.trim(),
+        designation: designation.trim(),
+        phone: phone,
+      ),
     );
     _save(teamId, month, [...listEmpIds, id]);
   }
@@ -109,28 +115,45 @@ class FakeEmployeeRepository implements EmployeeRepository {
     String empId, {
     required String name,
     required String designation,
+    required String phone,
     required bool active,
   }) async {
     final i = employees.indexWhere((e) => e.empId == empId);
-    employees[i] = Employee(
-      empId: empId,
+    employees[i] = employees[i].copyWith(
       name: name.trim(),
       designation: designation.trim(),
+      phone: phone,
       active: active,
-      deleted: employees[i].deleted,
-      photo: employees[i].photo,
     );
     _changed();
   }
 
-  Employee _withDeleted(Employee e, bool deleted) => Employee(
-    empId: e.empId,
-    name: e.name,
-    designation: e.designation,
-    active: !deleted,
-    deleted: deleted,
-    photo: e.photo,
-  );
+  /// Full Aadhaar numbers, by Emp ID.
+  final aadhaar = <String, String>{};
+  int aadhaarReads = 0;
+
+  @override
+  Future<String?> readAadhaar(String empId) async {
+    aadhaarReads++;
+    return aadhaar[empId];
+  }
+
+  @override
+  Future<void> setAadhaar(String empId, String? number) async {
+    final i = employees.indexWhere((e) => e.empId == empId);
+    if (number == null) {
+      aadhaar.remove(empId);
+    } else {
+      aadhaar[empId] = number;
+    }
+    employees[i] = employees[i].copyWith(
+      aadhaarLast4: () => number?.substring(8),
+    );
+    _changed();
+  }
+
+  Employee _withDeleted(Employee e, bool deleted) =>
+      e.copyWith(active: !deleted, deleted: deleted);
 
   @override
   Future<void> deleteEmployee(String empId) async {

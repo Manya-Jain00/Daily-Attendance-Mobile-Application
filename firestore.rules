@@ -17,6 +17,10 @@ rules_version = '2';
 //   companies/{companyId}/employees employees, keyed by Emp ID
 //   companies/{companyId}/rates     each employee's daily rate, keyed by
 //                                   Emp ID; everyone in the company reads it
+//   companies/{companyId}/aadhaar   each employee's full Aadhaar number, keyed
+//                                   by Emp ID; only those who edit employees
+//                                   read it (others see the last 4 digits on
+//                                   the employee record)
 //   companies/{companyId}/rosters   who works in a team each month
 //   companies/{companyId}/attendance one sheet per team per day
 //   companies/{companyId}/deletedPeople people who logged in and were
@@ -484,7 +488,14 @@ service cloud.firestore {
         function validEmployee(data) {
           return data.keys().hasOnly(
                    ['empId', 'name', 'designation', 'active', 'createdAt',
-                    'photo', 'deleted'])
+                    'photo', 'deleted', 'phone', 'aadhaarLast4'])
+            // Their own phone: 10 digits. The Aadhaar number's last 4
+            // digits, matching the full number kept apart (aadhaarMatches).
+            && (!('phone' in data)
+                || (data.phone is string && data.phone.matches('^[0-9]{10}$')))
+            && (!('aadhaarLast4' in data)
+                || (data.aadhaarLast4 is string
+                    && data.aadhaarLast4.matches('^[0-9]{4}$')))
             && validPhoto(data)
             && data.empId == empId
             && validName(data.name)
@@ -496,12 +507,28 @@ service cloud.firestore {
                     && (data.deleted == false || data.active == false)));
         }
 
-        // Details and photo need employees.edit, the Active switch
-        // employees.deactivate, deleting and restoring employees.delete
-        // (which also turns them off and on).
+        function aadhaarPath() {
+          return /databases/$(database)/documents/companies/$(companyId)/aadhaar/$(empId);
+        }
+
+        // The last 4 digits on the record are the full number's (both are
+        // written in one batch), and there is no number without them.
+        function aadhaarMatches(data) {
+          return ('aadhaarLast4' in data)
+            ? (existsAfter(aadhaarPath())
+               && getAfter(aadhaarPath()).data.number[8:12] == data.aadhaarLast4)
+            : !existsAfter(aadhaarPath());
+        }
+
+        // Details, photo, phone and Aadhaar need employees.edit, the Active
+        // switch employees.deactivate, deleting and restoring
+        // employees.delete (which also turns them off and on).
         function employeeChangeAllowed(keys, rights) {
-          return (!keys.hasAny(['name', 'designation', 'photo'])
+          return (!keys.hasAny(['name', 'designation', 'photo', 'phone',
+                                'aadhaarLast4'])
                   || 'employees.edit' in rights)
+            && (!keys.hasAny(['aadhaarLast4'])
+                || aadhaarMatches(request.resource.data))
             && (!keys.hasAny(['deleted']) || 'employees.delete' in rights)
             && (!keys.hasAny(['active'])
                 || 'employees.deactivate' in rights
@@ -515,12 +542,15 @@ service cloud.firestore {
           && validEmployee(request.resource.data)
           && request.resource.data.empId.matches('^[A-Z0-9][A-Z0-9-]{0,19}$')
           && request.resource.data.active == true
-          && request.resource.data.createdAt == request.time;
+          && request.resource.data.createdAt == request.time
+          // The Aadhaar number is added afterwards, with setAadhaar.
+          && !('aadhaarLast4' in request.resource.data);
 
         allow update: if isActiveMemberOf(companyId)
           && validEmployee(request.resource.data)
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['name', 'designation', 'active', 'photo', 'deleted'])
+               .hasOnly(['name', 'designation', 'active', 'photo', 'deleted',
+                         'phone', 'aadhaarLast4'])
           && employeeChangeAllowed(
                request.resource.data.diff(resource.data).affectedKeys(),
                rightsIn(companyId));
@@ -547,6 +577,31 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/companies/$(companyId)/employees/$(empId));
 
         allow delete: if can(companyId, 'rates.edit');
+      }
+
+      // Aadhaar numbers (Phase 10): 12 digits, the first not 0 or 1, kept
+      // apart from the employee record, which supervisors read. Only
+      // director access and Custom access that edits employees read or
+      // change one, always together with the record's last 4 digits.
+      match /aadhaar/{empId} {
+        function employeePath() {
+          return /databases/$(database)/documents/companies/$(companyId)/employees/$(empId);
+        }
+
+        allow read: if can(companyId, 'employees.edit');
+
+        allow create, update: if can(companyId, 'employees.edit')
+          && request.resource.data.keys().hasOnly(['number', 'updatedAt'])
+          && request.resource.data.number is string
+          && request.resource.data.number.matches('^[2-9][0-9]{11}$')
+          && request.resource.data.updatedAt == request.time
+          && exists(employeePath())
+          && getAfter(employeePath()).data.get('aadhaarLast4', '')
+               == request.resource.data.number[8:12];
+
+        allow delete: if closedBy(companyId)
+          || (can(companyId, 'employees.edit')
+              && !('aadhaarLast4' in getAfter(employeePath()).data));
       }
 
       // Rosters: who works in a team for a month (rosters/{teamId}_{yyyy-MM}).
@@ -648,7 +703,7 @@ service cloud.firestore {
         allow read, write:
           if !(subcollection in ['designations', 'teams', 'employees',
                                  'rates', 'rosters', 'attendance',
-                                 'deletedPeople'])
+                                 'deletedPeople', 'aadhaar'])
           && isDirectorOf(companyId);
       }
     }

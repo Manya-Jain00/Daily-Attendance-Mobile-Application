@@ -17,6 +17,8 @@ class Employee {
     this.active = true,
     this.deleted = false,
     this.photo,
+    this.phone = '',
+    this.aadhaarLast4,
   });
 
   /// Upper case, e.g. `EMP-014` or `102`.
@@ -38,6 +40,16 @@ class Employee {
   /// Small JPEG of their face, so a supervisor who can't read names knows
   /// who is who. Null until the director adds one.
   final Uint8List? photo;
+
+  /// Their own phone number, 10 digits, or empty when not given (Phase 10).
+  /// Everyone in the company sees it; it's not in the Excel file.
+  final String phone;
+
+  /// The last 4 digits of their Aadhaar number, shown masked
+  /// ("XXXX XXXX 1234"), or null when none is saved. The full number is
+  /// kept apart (`companies/{id}/aadhaar/{empId}`), for those who edit
+  /// workers only.
+  final String? aadhaarLast4;
 
   /// "Ravi (deleted)" for someone deleted, otherwise just the name.
   String get shownName => deleted ? '$name (deleted)' : name;
@@ -66,17 +78,34 @@ class Employee {
       active: data['active'] != false && data['deleted'] != true,
       deleted: data['deleted'] == true,
       photo: data['photo'] is Uint8List ? data['photo'] as Uint8List : null,
+      phone: data['phone'] is String ? data['phone'] as String : '',
+      aadhaarLast4: data['aadhaarLast4'] is String
+          ? data['aadhaarLast4'] as String
+          : null,
     );
   }
 
   /// The same employee with [photo] (null removes it).
-  Employee withPhoto(Uint8List? photo) => Employee(
+  Employee withPhoto(Uint8List? photo) => copyWith(photo: () => photo);
+
+  /// Nullable fields are given as functions, so they can be set to null.
+  Employee copyWith({
+    String? name,
+    String? designation,
+    bool? active,
+    bool? deleted,
+    Uint8List? Function()? photo,
+    String? phone,
+    String? Function()? aadhaarLast4,
+  }) => Employee(
     empId: empId,
-    name: name,
-    designation: designation,
-    active: active,
-    deleted: deleted,
-    photo: photo,
+    name: name ?? this.name,
+    designation: designation ?? this.designation,
+    active: active ?? this.active,
+    deleted: deleted ?? this.deleted,
+    photo: photo == null ? this.photo : photo(),
+    phone: phone ?? this.phone,
+    aadhaarLast4: aadhaarLast4 == null ? this.aadhaarLast4 : aadhaarLast4(),
   );
 
   /// Orders like a paper register: by Emp ID, with numbers in number order

@@ -425,9 +425,12 @@ Before Phase 10 a designation's access was Same as director, View only or Superv
 - **Designations** (Settings → Personnel) stay with the director and "Same as director" access only
 
 **New worker details (director, 2026-12-05):**
-- [ ] **Aadhaar number** and **phone number** on the employee form (both optional), checked for the right length (12 and 10 digits)
-- [ ] **Not in the Excel file:** neither the Aadhaar nor the phone number goes in the attendance and Dihadi Excel file, which stays exactly as it is now (director, 2026-12-05)
-- [ ] The **full Aadhaar number** is kept (director, 2026-12-05). Aadhaar is sensitive, and Indian law limits who may keep it and how, so: it's shown in full only to the director, "Same as director" access and those who edit worker details, masked (XXXX XXXX 1234) to anyone else, and stored apart from the employee record (like rates) so supervisors' phones never download it
+- [x] **Aadhaar number** and **phone number** on the employee form (both optional). The phone must be 10 digits (a +91 or leading 0 typed is dropped). The Aadhaar number must be 12 digits, not starting with 0 or 1, with a correct **check digit** (Verhoeff), so most typing mistakes are caught before saving
+- [x] **Not in the Excel file:** neither the Aadhaar nor the phone number goes in the attendance and Dihadi Excel file, which stays exactly as it is now (director, 2026-12-05). A test checks it
+- [x] The **full Aadhaar number** is kept (director, 2026-12-05). Aadhaar is sensitive, and Indian law limits who may keep it and how, so it's stored apart from the employee record (`companies/{id}/aadhaar/{empId}`, like rates), and only the director, "Same as director" and Custom access with **Employees: Add and change** can read it. Supervisors' phones never download it. Everyone else sees **XXXX XXXX 1234**, from the last 4 digits kept on the employee record. The rules check the number and its last 4 digits are always saved and removed together
+- [x] The **phone number** is on the employee record: everyone in the company sees it (read only), and only those who edit workers change it
+- [x] Rules tests: who reads and saves the Aadhaar number, matching last 4 digits, phone format (4 new; all 94 pass). App tests: number checks, the director adds both and sees the full number, a supervisor sees only the phone and the masked Aadhaar (5 new; all 152 pass)
+- [ ] Check on the phone: add a worker with a phone and an Aadhaar number (try one digit wrong first), open them as a supervisor and see XXXX XXXX and the last 4 digits; share the Excel file and check neither number is in it
 
 **The director's deactivation note (director, 2026-12-05): both kinds**
 - [ ] **In the app:** a Notes list for the director with a badge (the number not yet seen) on the Dashboard

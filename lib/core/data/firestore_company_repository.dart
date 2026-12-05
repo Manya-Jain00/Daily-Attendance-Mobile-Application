@@ -354,6 +354,7 @@ class FirestoreCompanyRepository implements CompanyRepository {
     'attendance',
     'rosters',
     'rates',
+    'aadhaar',
     'employees',
     'teams',
     'designations',

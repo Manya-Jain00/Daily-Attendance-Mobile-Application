@@ -313,6 +313,21 @@ void main() {
       expect(sheet, contains('<f>SUM(D$summary:D$last)</f>'));
     });
 
+    test('has no phone or Aadhaar numbers (Phase 10)', () {
+      repo.employees[0] = repo.employees[0].copyWith(
+        phone: '9876543210',
+        aadhaarLast4: () => '7058',
+      );
+      final out = unzip(attendanceWorkbook(report(), {}));
+      for (final file in out.values) {
+        expect(file, isNot(contains('9876543210')));
+        expect(file, isNot(contains('98765')));
+        expect(file, isNot(contains('7058')));
+        expect(file, isNot(contains('Aadhaar')));
+        expect(file, isNot(contains('Phone')));
+      }
+    });
+
     test('someone deleted is named in red', () {
       repo.employees[0] = const Employee(
         empId: 'E10',

@@ -12,6 +12,7 @@ import '../models/employee.dart';
 import '../models/geo.dart';
 import '../models/month.dart';
 import '../models/roster.dart';
+import '../models/worker_ids.dart';
 import 'company_repository.dart';
 import 'employee_repository.dart';
 import 'firestore_helpers.dart';
@@ -112,6 +113,7 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     required String teamId,
     required Month month,
     required List<String> listEmpIds,
+    String phone = '',
   }) async {
     final id = Employee.normalizeEmpId(empId);
     final ref = _employees.doc(id);
@@ -131,6 +133,7 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
             'empId': id,
             'name': name.trim(),
             'designation': designation.trim(),
+            if (phone.isNotEmpty) 'phone': phone,
             'active': true,
             'createdAt': FieldValue.serverTimestamp(),
           })
@@ -151,14 +154,48 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     String empId, {
     required String name,
     required String designation,
+    required String phone,
     required bool active,
   }) => guardFirestore(
     () => _employees.doc(empId).update({
       'name': name.trim(),
       'designation': designation.trim(),
+      'phone': phone.isEmpty ? FieldValue.delete() : phone,
       'active': active,
     }),
   );
+
+  DocumentReference<Map<String, dynamic>> _aadhaar(String empId) =>
+      _company.collection('aadhaar').doc(empId);
+
+  @override
+  Future<String?> readAadhaar(String empId) => guardFirestore(() async {
+    final number = (await _aadhaar(empId).get()).data()?['number'];
+    return number is String ? number : null;
+  });
+
+  /// One batch, so the record's last 4 digits always match the number (the
+  /// rules check it).
+  @override
+  Future<void> setAadhaar(String empId, String? number) => guardFirestore(() {
+    final batch = _db.batch();
+    if (number == null) {
+      batch
+        ..delete(_aadhaar(empId))
+        ..update(_employees.doc(empId), {'aadhaarLast4': FieldValue.delete()});
+    } else {
+      final digits = Aadhaar.digitsOf(number);
+      batch
+        ..set(_aadhaar(empId), {
+          'number': digits,
+          'updatedAt': FieldValue.serverTimestamp(),
+        })
+        ..update(_employees.doc(empId), {
+          'aadhaarLast4': Aadhaar.last4(digits),
+        });
+    }
+    return batch.commit();
+  });
 
   @override
   Future<void> deleteEmployee(String empId) => guardFirestore(() async {
