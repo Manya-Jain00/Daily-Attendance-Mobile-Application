@@ -2,7 +2,9 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/data/company_repository.dart';
 import '../../core/models/app_user.dart';
+import '../../core/models/designation.dart';
 import '../../core/phone_number.dart';
 import '../../shared/widgets/brand_app_bar.dart';
 import '../../shared/widgets/load_state.dart';
@@ -23,6 +25,27 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   bool _saving = false;
+
+  /// The company's designations, to show this person's (e.g. "IT") rather
+  /// than their access. Only opened for someone who has a designation.
+  Stream<List<Designation>>? _designations;
+  String? _designationsFor;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final session = AuthScope.of(context).session;
+    final user = session is SignedIn ? session.user : null;
+    final key = user?.designationId == null
+        ? null
+        : '${user!.companyId}/${user.phone}';
+    if (key != _designationsFor) {
+      _designationsFor = key;
+      _designations = key == null
+          ? null
+          : CompanyDataScope.of(context)(user!).watchDesignations();
+    }
+  }
 
   Future<void> _setPhoto(Uint8List? photo) async {
     setState(() => _saving = true);
@@ -78,12 +101,19 @@ class _ProfilePageState extends State<ProfilePage> {
                         ),
                       ),
                       const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.badge_outlined),
-                        title: Text(
-                          roleLabel(session.user.role, namesOf(context)),
+                      StreamBuilder<List<Designation>>(
+                        stream: _designations,
+                        builder: (context, snap) => ListTile(
+                          leading: const Icon(Icons.badge_outlined),
+                          title: Text(
+                            designationLabel(
+                              session.user,
+                              snap.data,
+                              namesOf(context),
+                            ),
+                          ),
+                          subtitle: const Text('Designation'),
                         ),
-                        subtitle: const Text('Role'),
                       ),
                     ],
                   ),
@@ -104,6 +134,23 @@ class _ProfilePageState extends State<ProfilePage> {
             ),
     );
   }
+}
+
+/// The name of [user]'s designation (e.g. "IT"). The director who set up the
+/// company has none and is shown as the Director; while [designations] are
+/// loading, or for someone without one, it falls back to their access.
+String designationLabel(
+  AppUser user,
+  List<Designation>? designations,
+  RoleNames names,
+) {
+  final id = user.designationId;
+  if (id != null && designations != null) {
+    for (final d in designations) {
+      if (d.id == id) return d.name;
+    }
+  }
+  return roleLabel(user.role, names);
 }
 
 String roleLabel(UserRole role, RoleNames names) => switch (role) {

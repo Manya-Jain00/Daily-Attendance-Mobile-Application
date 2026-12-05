@@ -350,7 +350,7 @@ The app worked out Dihadi, but the director typed each daily rate in the Excel f
 - [x] Publish the updated security rules (rates), 2026-11-30
 - [ ] Check on the phone: set a rate on an employee, see their pay in Reports as the director and as an accountant, share the Excel file; log in as a supervisor and check the rate is nowhere
 - Kept simple: one **current rate** per worker, so changing a rate changes past reports too. If rates change mid-month often, later keep dated rates ("₹550 from 15 Nov") so each day is paid at the rate it had
-- Not included: advances, deductions, bonuses
+- Not included: advances (planned in Phase 12), deductions, bonuses
 
 #### Personnel and designations (2026-11-30, director's request)
 The director wanted to add other kinds of people besides supervisors and accountants, each with its own access:
@@ -385,7 +385,71 @@ The director set up a company with one number, then had to start again with anot
 - [x] Security rules published (deleting people, employees and the company), 2026-12-02
 - [x] Version **1.0.4** (build 5), 2026-12-02: release APK with Delete for people, employees and the company, signed with the app's key (installs over 1.0.3)
 
-**Done when:** the director's requested changes are working on the phone. New points from the director are added to this list.
+- [x] **Fix: My profile showed the access, not the designation** (2026-12-05). Someone with the designation "IT" and Same as director access saw "Role: Director". The row is now "Designation" and shows their own ("IT"). The director who set up the company has none and still shows Director. No rules change (everyone in the company can already read designations). 3 new app tests (145 pass)
+- [ ] Check on the phone: open My profile as the "IT" person; it should say IT
+
+**Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
+
+### Expanded scope (director's requests, 2026-12-05)
+Planned only, nothing built yet. More requests are still to come, so the order and contents may change before work starts. Each phase lists the questions to settle with the director first.
+
+### Phase 10: Access levels and worker details
+Today a designation's access is Same as director, View only or Supervisor, with a "Can see pay" switch. The director wants:
+- [ ] **Same as director:** unchanged
+- [ ] **Supervisor:** unchanged
+- [ ] **Custom:** the director ticks what this designation can do, area by area
+  - Areas to cover: attendance entries, employees, daily rates and pay, advance payments (Phase 12), teams, people, settings, reports and Excel
+  - For each area: See · Add and change · Deactivate · Delete
+- [ ] **View only** becomes a ready-made Custom preset (See only)
+- [ ] **"Can see pay" removed completely:** everyone in the app can see workers' daily rates and pay (director, 2026-12-05). The switch goes from Personnel, `canSeePay` from the profiles and the rules, and supervisors get pay in Reports for their teams
+- [ ] Security rules check each permission on the server, not only in the app, with tests
+- [ ] Existing designations move over by themselves, keeping the access they have now
+
+**The Accountant (a Custom preset, director, 2026-12-05):**
+- Adds workers and their details (Emp ID, photo, name, designation, daily wage, and the new Aadhaar and phone number below), and changes them
+- Sees everything they can see today as View only
+- **Can't delete anything:** no workers, no attendance entries, no supervisors or other people. Deleting stays with the director and "Same as director" access
+- **Can deactivate a worker**, and the director gets a **note** each time it happens (who was deactivated, by whom, when)
+
+**New worker details (director, 2026-12-05):**
+- [ ] **Aadhaar number** and **phone number** on the employee form (both optional), checked for the right length (12 and 10 digits)
+- [ ] Aadhaar is sensitive: Indian law limits who may keep it and how. Suggested: show it masked (XXXX XXXX 1234) everywhere except to the director and those who edit worker details, keep it out of the Excel file, and stored apart from the employee record (like rates) so supervisors' phones never download it
+
+Questions for the director:
+- "The accountant can add entries of the workers": does this mean worker details only, or also marking attendance?
+- How should the director get the deactivation note: a list of notes inside the app (a badge on the Dashboard), or a phone notification even when the app is closed? (A phone notification needs Firebase Cloud Messaging and a Cloud Function: more work, small running cost)
+- Can the accountant reactivate a worker?
+- Can anyone besides the director create or change designations?
+- Is it fine to keep only the last 4 digits of Aadhaar, or does the firm need the full number?
+
+### Phase 11: Supervisor's own attendance
+- [ ] A supervisor marks their own attendance (Present with in and out time, or Absent), with the time, location and distance from the site saved, like workers' entries
+- [ ] **Before marking workers each day, the supervisor marks themselves.** A supervisor who is absent marks themselves Absent and can still mark their workers (director, 2026-12-05)
+- [ ] The director sees **where** each entry was made, for the supervisor's own entry and the workers' entries (distance from the site and Map link, as now)
+- [ ] The director (and anyone allowed in Phase 10) sees supervisors' attendance on the Dashboard and in their history
+- [ ] **Record keeping only:** supervisors are paid differently from daily-wage workers, so their attendance gets no Dihadi or pay, and they don't appear in the workers' Reports or Excel file (director, 2026-12-05)
+- [ ] Security rules: a supervisor writes only their own entry, within the edit window; tests
+
+Questions for the director:
+- Where does the supervisor mark themselves: at the top of Today's Attendance (where they can't miss it), or on My profile?
+- Can they correct their own past days within the edit window? Can the director correct them?
+- Do accountants and other staff also mark their own attendance, or only supervisors?
+
+### Phase 12: Advance payments
+The director sometimes pays workers part of their wages in the middle of the 15-day pay period and wants to keep track of these payments:
+- [ ] **Record an advance:** worker, date, amount, a short note, and who entered it (time and name saved, like attendance entries)
+- [ ] **Who can do what:** the accountant (or any designation with "Advance payments: Add and change" in Phase 10) records and corrects advances. Supervisors see who got an advance, **the amount and the balance to pay**, read only, for their own teams' workers (director, 2026-12-05)
+- [ ] An advance is never more than the worker earns in the period (director, 2026-12-05), so nothing is carried forward. The app warns if an advance is more than what the worker has earned so far
+- [ ] A list of advances for any period, per worker and in total
+- [ ] **Reports:** each worker's pay shows Earned, Advance and **Balance to pay** (Earned − Advance)
+- [ ] **Excel:** the advance is shown in each worker's block and in the team summary, and subtracted from the total with a formula
+- [ ] Security rules (advances stored apart from employee records, like rates) and tests
+
+Questions for the director:
+- Which pay period is an advance taken from: the one its date falls in?
+- Can an advance be deleted (by the director only), or only corrected?
+
+Feasibility: all of this is possible with the current setup (Flutter + Firestore). Only a phone notification for the director (if chosen over an in-app note) needs Cloud Functions, which the Blaze plan already allows. Order: Phase 10 first, because the accountant's new access and advances depend on it.
 
 ### Milestones
 ```
@@ -393,6 +457,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                          → 6 → 7   ← director dashboard + payroll ready
                               → 8   ← live in the firm
                                    → 9   ← director's changes after the demo
+                                        → 10 → 11 → 12   ← expanded scope (planned)
 ```
 
 ---
