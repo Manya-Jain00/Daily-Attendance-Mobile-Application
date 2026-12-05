@@ -279,15 +279,15 @@ void main() {
       ]);
     });
 
-    testWidgets('the Dashboard counts the new ones; opening Notes sees them', (
+    testWidgets('the Dashboard counts the new ones; opening Alerts sees them', (
       tester,
     ) async {
       await start(tester, seenAt: yesterday.add(const Duration(hours: 1)));
-      expect(find.text('Notes'), findsOneWidget);
+      expect(find.text('Alerts'), findsOneWidget);
       expect(find.text('1 new'), findsOneWidget);
       expect(find.text('1'), findsOneWidget); // the badge
 
-      await tester.tap(find.text('Notes'));
+      await tester.tap(find.text('Alerts'));
       await tester.pumpAndSettle();
       expect(find.text('Worker 1 (E1) deactivated'), findsOneWidget);
       expect(find.textContaining('By Meena'), findsNWidgets(2));
@@ -379,7 +379,7 @@ void main() {
 
       // No Notes: they're for director access.
       await tap(tester, tab('Dashboard'));
-      expect(find.text('Notes'), findsNothing);
+      expect(find.text('Alerts'), findsNothing);
 
       // Settings without Personnel, deleting the company or saving.
       await tap(tester, tab('Settings'));

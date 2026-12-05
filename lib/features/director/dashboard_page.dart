@@ -105,7 +105,7 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
-  /// "Notes" with the number not yet seen.
+  /// "Alerts" with the number not yet seen.
   Widget _notesCard(List<WorkerNote> notes, AppUser me) {
     final unseen = WorkerNote.unseenBy(notes, me);
     return Card(
@@ -116,7 +116,7 @@ class _DashboardPageState extends State<DashboardPage> {
           label: Text('$unseen'),
           child: const Icon(Icons.notifications_outlined),
         ),
-        title: const Text('Notes'),
+        title: const Text('Alerts'),
         subtitle: Text(
           unseen == 0
               ? '${namesOf(context).employee.titles} deactivated, by whom '

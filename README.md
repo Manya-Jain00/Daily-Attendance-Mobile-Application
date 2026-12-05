@@ -433,12 +433,12 @@ Before Phase 10 a designation's access was Same as director, View only or Superv
 - [ ] Check on the phone: add a worker with a phone and an Aadhaar number (try one digit wrong first), open them as a supervisor and see XXXX XXXX and the last 4 digits; share the Excel file and check neither number is in it
 
 **The director's deactivation note (director, 2026-12-05): both kinds**
-- [x] **In the app:** a **Notes** card at the top of the Dashboard, with a badge of the number not yet seen. It opens the list, newest first: "Asha (E14) deactivated · By Meena · 5 Dec, 3:40 PM", the new ones marked New. Opening it counts them as seen (`notesSeenAt` on the person's profile). Your own changes are listed but never counted as new
+- [x] **In the app:** an **Alerts** card at the top of the Dashboard (named "Alerts" so it isn't mixed up with the accountant's machine notes in Phase 13; director, 2026-12-05), with a badge of the number not yet seen. It opens the list, newest first: "Asha (E14) deactivated · By Meena · 5 Dec, 3:40 PM", the new ones marked New. Opening it counts them as seen (`notesSeenAt` on the person's profile). Your own changes are listed but never counted as new
   - For director access only (the director and Same as director): the rules let nobody else read notes
   - Deleting a worker who is still active also leaves a note ("deleted"), since it deactivates them too
   - Kept in `companies/{id}/notes` and written **in the same write** as the change: the rules refuse a deactivation without its note (a new `noteId` on the worker's record), and a note without a deactivation, so even an older or changed app can't deactivate someone silently. Notes are never changed or removed (only with the whole company)
   - Rules tests: who reads notes, no deactivation without a note and no note without one, notes can't be changed, the seen time (4 new; all 98 pass). App tests: the badge counts only others' new notes, opening Notes marks them seen, deactivating and deleting leave notes, Custom access has no Notes (3 new; all 155 pass)
-- [ ] Check on the phone: as the accountant, deactivate a worker; as the director, see the badge on the Dashboard, open Notes, and check the badge goes
+- [ ] Check on the phone: as the accountant, deactivate a worker; as the director, see the badge on the Dashboard, open Alerts, and check the badge goes
 - [ ] **Phone notification**, even when the app is closed: Firebase Cloud Messaging plus a Cloud Function that sends it when a worker is deactivated. Allowed on the Blaze plan; at this size it costs nothing or a few rupees a month. The director's phone has to allow notifications from the app (Android asks once)
 
 ### Phase 11: Supervisor's own attendance

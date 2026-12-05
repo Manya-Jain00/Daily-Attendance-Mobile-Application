@@ -53,7 +53,7 @@ class _NotesPageState extends State<NotesPage> {
     final muted = theme.colorScheme.onSurfaceVariant;
     final names = namesOf(context);
     return Scaffold(
-      appBar: const BrandAppBar(title: 'Notes'),
+      appBar: const BrandAppBar(title: 'Alerts'),
       body: StreamBuilder<List<WorkerNote>>(
         stream: _notes,
         builder: (context, snap) {
@@ -63,9 +63,9 @@ class _NotesPageState extends State<NotesPage> {
           if (notes.isEmpty) {
             return EmptyState(
               icon: Icons.notifications_none_outlined,
-              title: 'No notes yet',
+              title: 'No alerts yet',
               message:
-                  'Each time ${names.employee.aWord} is deactivated, a note '
+                  'Each time ${names.employee.aWord} is deactivated, an alert '
                   'shows here: who, by whom and when.',
             );
           }
