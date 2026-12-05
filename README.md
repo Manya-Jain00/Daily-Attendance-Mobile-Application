@@ -459,7 +459,7 @@ How it works today: a supervisor buys a machine and tells the accountant; when a
 
 - [ ] **Add a machine (accountant only):** name, **quantity bought**, **purchase date**, **total price** (for all of them together, not per machine), **supplier** and a **photo of the bill**. Supervisors make no entries at all, and who bought it is not recorded (director, 2026-12-05)
 - [ ] **Machine ID:** the app gives each machine entry its own ID (e.g. M-0001, M-0002, in order) when it's added. Nobody can change it, and it's never reused, even after a delete
-- [ ] **No corrections:** once saved, an entry can't be changed. Each machine has a **Note** where the accountant writes down any mistake ("price should be ₹42,000"). Notes are added, never changed, and each keeps its date and who wrote it (director, 2026-12-05)
+- [ ] **No corrections:** once saved, an entry can't be changed. Each machine **and each issue entry** has **Notes** where the accountant writes down any mistake ("price should be ₹42,000", "this was for Team B"). Notes are added, never changed, and each keeps its date and who wrote it (director, 2026-12-05). Notes on issue entries too, because otherwise a wrong team, supervisor or date on an issue could only be fixed by the director deleting it; it's the same note feature, so little extra work
 - [ ] **Issue (accountant only):** which machine, **quantity** (how many of it), **date issued**, the **supervisor** it was issued to, and the **team** it is for. The app checks there are enough in the store
 - [ ] **Return:** the accountant records machines coming back to the store
 - [ ] **Lost or broken:** if a machine is lost or broken before it is returned, the accountant records what happened, the date and how many; it leaves the store count
@@ -470,14 +470,11 @@ How it works today: a supervisor buys a machine and tells the accountant; when a
   - **Supervisor:** sees, read only, what is issued to **their own teams**, not other teams, and nothing else of the register (director, 2026-12-05)
   - Every entry saves when it was made and by whom, like attendance entries
 - [ ] **Bill photos:** they need to stay readable, so they're kept larger than face photos (about 1,200 px, 150–300 KB). Saved in Firebase Storage (allowed on the Blaze plan; a few rupees a month for thousands of bills) or, if small enough, in Firestore like the face photos
-- [ ] **Excel file of the register**, for the director and the accountant to download: the machines (ID, name, quantity, purchase date, total price, supplier, notes) and every issue, with what happened to it
+- [ ] **Excel file of the register**, for the director and the accountant to download: the machines (ID, name, quantity, purchase date, total price, **price per machine** (total ÷ quantity, to value a lost or broken one), supplier, notes) and every issue, with what happened to it and its notes
 - [ ] Security rules (stored apart from attendance, e.g. `companies/{id}/machines` and `machineIssues`; supervisors read only their own teams' issues) and tests
 - [ ] The accountant's rights here are a new area in Phase 10's custom access ("Machinery: Add"), so they can be given to another designation later (e.g. a store keeper)
 
-Questions for the director:
-- Notes: only on each machine, or also on each issue entry (e.g. a wrong date or team on an issue)?
-- Is there an expected return date, with a warning when a machine is overdue?
-- Should the Excel file show each machine's price per unit as well (total price ÷ quantity), for working out the cost of a lost or broken one?
+- [ ] **No return date:** issues have no expected return date and no overdue warning (director, 2026-12-05)
 
 ### Milestones
 ```
