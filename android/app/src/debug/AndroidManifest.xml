@@ -6,7 +6,7 @@
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Debug builds only: the Firebase emulators on this computer
-         (--dart-define=EMULATORS=true) are plain http. Release builds keep
+         (dart-define EMULATORS=true) are plain http. Release builds keep
          Android's default of https only. -->
     <application
         android:usesCleartextTraffic="true"
