@@ -68,8 +68,11 @@ class SupervisorDay {
 }
 
 /// Where a supervisor's entry is measured from: the nearest of their teams'
-/// sites (a team without its own uses the main office). Null when none of
-/// them has one, or the entry has no location.
+/// sites (a team without its own uses the main office). Null for a
+/// supervisor with no team (or no longer a supervisor): there's no fixed
+/// place they're meant to be, so their location and Map are shown without
+/// a distance (director, 2026-12-05). Also null when none of their teams
+/// has a site and no office is set.
 ({GeoPoint site, bool own})? nearestSiteOf(
   AppUser? supervisor,
   List<Team> teams,
@@ -82,11 +85,7 @@ class SupervisorDay {
         if (t.siteOr(settings) case final site?)
           (site: site, own: t.location != null),
   ];
-  if (candidates.isEmpty) {
-    // No teams (or none with a site): the main office, if set.
-    final office = settings.office;
-    return office == null ? null : (site: office, own: false);
-  }
+  if (candidates.isEmpty) return null;
   if (point == null) return candidates.first;
   candidates.sort(
     (a, b) => a.site.distanceTo(point).compareTo(b.site.distanceTo(point)),

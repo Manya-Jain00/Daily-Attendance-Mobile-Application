@@ -359,12 +359,31 @@ void main() {
       expect(nearestSiteOf(sup, teams, settings, office)!.own, isFalse);
     });
 
-    test('falls back to the office, or nothing', () {
-      expect(nearestSiteOf(null, teams, settings, site)!.site, office);
+    test('a team without its own site uses the office', () {
+      const onlyA = AppUser(
+        phone: '+919800000011',
+        companyId: 'c',
+        role: UserRole.supervisor,
+        name: 'R',
+        teamIds: ['t1'],
+      );
+      expect(nearestSiteOf(onlyA, teams, settings, site)!.site, office);
       expect(
-        nearestSiteOf(null, teams, CompanySettings.defaults, site),
+        nearestSiteOf(onlyA, teams, CompanySettings.defaults, site),
         isNull,
       );
+    });
+
+    test('no team: no fixed place, so no distance', () {
+      const noTeam = AppUser(
+        phone: '+919800000013',
+        companyId: 'c',
+        role: UserRole.supervisor,
+        name: 'K',
+      );
+      expect(nearestSiteOf(noTeam, teams, settings, site), isNull);
+      // No longer a supervisor (or deleted): the same.
+      expect(nearestSiteOf(null, teams, settings, site), isNull);
     });
   });
 }
