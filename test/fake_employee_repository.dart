@@ -12,6 +12,7 @@ import 'package:daily_attendance/core/models/employee.dart';
 import 'package:daily_attendance/core/models/geo.dart';
 import 'package:daily_attendance/core/models/month.dart';
 import 'package:daily_attendance/core/models/roster.dart';
+import 'package:daily_attendance/core/models/worker_note.dart';
 
 /// In-memory [EmployeeRepository] for tests. [teams] are the whole
 /// company's; [myTeamIds] are the supervisor's own.
@@ -119,6 +120,9 @@ class FakeEmployeeRepository implements EmployeeRepository {
     required bool active,
   }) async {
     final i = employees.indexWhere((e) => e.empId == empId);
+    if (employees[i].active && !active) {
+      _note(WorkerNoteKind.deactivated, empId, name.trim());
+    }
     employees[i] = employees[i].copyWith(
       name: name.trim(),
       designation: designation.trim(),
@@ -127,6 +131,29 @@ class FakeEmployeeRepository implements EmployeeRepository {
     );
     _changed();
   }
+
+  /// Notes for the director, newest first.
+  final notes = <WorkerNote>[];
+  int notesSeen = 0;
+
+  void _note(WorkerNoteKind kind, String empId, String empName) => notes.insert(
+    0,
+    WorkerNote(
+      id: 'n${notes.length + 1}',
+      kind: kind,
+      empId: empId,
+      empName: empName,
+      byPhone: phone,
+      byName: name,
+      at: DateTime.now(),
+    ),
+  );
+
+  @override
+  Stream<List<WorkerNote>> watchNotes() => _watch(() => [...notes]);
+
+  @override
+  Future<void> markNotesSeen() async => notesSeen++;
 
   /// Full Aadhaar numbers, by Emp ID.
   final aadhaar = <String, String>{};
@@ -158,6 +185,9 @@ class FakeEmployeeRepository implements EmployeeRepository {
   @override
   Future<void> deleteEmployee(String empId) async {
     final i = employees.indexWhere((e) => e.empId == empId);
+    if (employees[i].active) {
+      _note(WorkerNoteKind.deleted, empId, employees[i].name);
+    }
     employees[i] = _withDeleted(employees[i], true);
     final month = Month.now();
     for (final r in rostersWithout(

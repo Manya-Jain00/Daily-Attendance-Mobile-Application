@@ -1,5 +1,6 @@
 import 'package:daily_attendance/app.dart';
 import 'package:daily_attendance/core/models/access.dart';
+import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/models/attendance.dart';
 import 'package:daily_attendance/core/models/company.dart';
 import 'package:daily_attendance/core/models/day.dart';
@@ -7,6 +8,7 @@ import 'package:daily_attendance/core/models/employee.dart';
 import 'package:daily_attendance/core/models/overview.dart';
 import 'package:daily_attendance/core/models/roster.dart';
 import 'package:daily_attendance/core/models/team_day.dart';
+import 'package:daily_attendance/core/models/worker_note.dart';
 import 'package:daily_attendance/features/auth/auth_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -109,14 +111,17 @@ void main() {
   });
 
   group('the director dashboard', () {
-    Future<void> start(WidgetTester tester) async {
+    Future<void> start(
+      WidgetTester tester, {
+      AppUser user = directorUser,
+    }) async {
       tester.view
         ..physicalSize = const Size(360, 1400)
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         DailyAttendanceApp(
-          auth: FakeAuthService(initial: const SignedIn(directorUser)),
+          auth: FakeAuthService(initial: SignedIn(user)),
           openCompany: (_) => FakeCompanyRepository(),
           openEmployees: (_) => repo,
         ),
@@ -228,6 +233,98 @@ void main() {
     });
   });
 
+  group("the director's notes (Phase 10)", () {
+    final yesterday = DateTime.now().subtract(const Duration(days: 1));
+    WorkerNote note(String id, String by, DateTime at) => WorkerNote(
+      id: id,
+      kind: WorkerNoteKind.deactivated,
+      empId: 'E$id',
+      empName: 'Worker $id',
+      byPhone: by,
+      byName: 'Meena',
+      at: at,
+    );
+
+    Future<void> start(WidgetTester tester, {DateTime? seenAt}) async {
+      tester.view
+        ..physicalSize = const Size(360, 1400)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        DailyAttendanceApp(
+          auth: FakeAuthService(
+            initial: SignedIn(
+              AppUser(
+                phone: directorUser.phone,
+                companyId: directorUser.companyId,
+                role: UserRole.director,
+                name: directorUser.name,
+                notesSeenAt: seenAt,
+              ),
+            ),
+          ),
+          openCompany: (_) => FakeCompanyRepository(),
+          openEmployees: (_) => repo,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    setUp(() {
+      repo.notes.addAll([
+        note('1', '+919000000021', DateTime.now()),
+        // Their own: never new.
+        note('2', directorUser.phone, DateTime.now()),
+        note('3', '+919000000021', yesterday),
+      ]);
+    });
+
+    testWidgets('the Dashboard counts the new ones; opening Notes sees them', (
+      tester,
+    ) async {
+      await start(tester, seenAt: yesterday.add(const Duration(hours: 1)));
+      expect(find.text('Notes'), findsOneWidget);
+      expect(find.text('1 new'), findsOneWidget);
+      expect(find.text('1'), findsOneWidget); // the badge
+
+      await tester.tap(find.text('Notes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Worker 1 (E1) deactivated'), findsOneWidget);
+      expect(find.textContaining('By Meena'), findsNWidgets(2));
+      expect(find.textContaining('By you'), findsOneWidget);
+      expect(find.text('New'), findsOneWidget);
+      expect(repo.notesSeen, 1);
+    });
+
+    testWidgets('never opened: every note by others is new', (tester) async {
+      await start(tester);
+      expect(find.text('2 new'), findsOneWidget);
+    });
+
+    testWidgets('deactivating someone leaves a note', (tester) async {
+      repo.notes.clear();
+      await repo.updateEmployee(
+        'E1',
+        name: 'Asha',
+        designation: '',
+        phone: '',
+        active: false,
+      );
+      await repo.updateEmployee(
+        'E1',
+        name: 'Asha',
+        designation: '',
+        phone: '',
+        active: false,
+      );
+      await repo.deleteEmployee('E2');
+      expect(repo.notes.map((n) => (n.kind, n.empId)), [
+        (WorkerNoteKind.deleted, 'E2'),
+        (WorkerNoteKind.deactivated, 'E1'),
+      ]);
+    });
+  });
+
   group('the accountant', () {
     Future<void> start(WidgetTester tester) async {
       tester.view
@@ -279,6 +376,10 @@ void main() {
       await tap(tester, tab('Teams'));
       expect(find.text('Add team'), findsNothing);
       expect(find.byTooltip('Options for Sales'), findsNothing);
+
+      // No Notes: they're for director access.
+      await tap(tester, tab('Dashboard'));
+      expect(find.text('Notes'), findsNothing);
 
       // Settings without Personnel, deleting the company or saving.
       await tap(tester, tab('Settings'));

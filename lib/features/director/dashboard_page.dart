@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/employee_repository.dart';
+import '../../core/models/app_user.dart';
 import '../../core/models/attendance.dart';
 import '../../core/models/company.dart';
 import '../../core/models/day.dart';
@@ -8,9 +9,13 @@ import '../../core/models/employee.dart';
 import '../../core/models/overview.dart';
 import '../../core/models/roster.dart';
 import '../../core/models/team_day.dart';
+import '../../core/models/worker_note.dart';
 import '../../core/theme/app_colors.dart';
 import '../../shared/widgets/load_state.dart';
+import '../auth/auth_scope.dart';
+import '../auth/auth_service.dart';
 import '../supervisor/attendance_page.dart';
+import 'notes_page.dart';
 import 'employee_history_page.dart';
 import '../../shared/widgets/role_names_scope.dart';
 
@@ -32,6 +37,12 @@ class _DashboardPageState extends State<DashboardPage> {
 
   late final _teams = _repo.watchTeams();
   late final _employees = _repo.watchEmployees();
+
+  /// Director access only (nobody else may read notes). If they can't be
+  /// read, the Dashboard works without them.
+  late final Stream<List<WorkerNote>>? _notes = _repo.isDirector
+      ? _repo.watchNotes().handleError((Object _) {})
+      : null;
 
   /// Null while showing today, so the page moves on to the next day by
   /// itself.
@@ -82,6 +93,43 @@ class _DashboardPageState extends State<DashboardPage> {
     );
   }
 
+  void _openNotes(AppUser me) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => NotesPage(
+          repository: _repo,
+          myPhone: me.phone,
+          seenBefore: me.notesSeenAt,
+        ),
+      ),
+    );
+  }
+
+  /// "Notes" with the number not yet seen.
+  Widget _notesCard(List<WorkerNote> notes, AppUser me) {
+    final unseen = WorkerNote.unseenBy(notes, me);
+    return Card(
+      child: ListTile(
+        onTap: () => _openNotes(me),
+        leading: Badge(
+          isLabelVisible: unseen > 0,
+          label: Text('$unseen'),
+          child: const Icon(Icons.notifications_outlined),
+        ),
+        title: const Text('Notes'),
+        subtitle: Text(
+          unseen == 0
+              ? '${namesOf(context).employee.titles} deactivated, by whom '
+                    'and when'
+              : unseen == 1
+              ? '1 new'
+              : '$unseen new',
+        ),
+        trailing: const Icon(Icons.chevron_right),
+      ),
+    );
+  }
+
   void _openHistory() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -113,6 +161,15 @@ class _DashboardPageState extends State<DashboardPage> {
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                     children: [
                       const SizedBox(height: 16),
+                      if (_notes case final notes?)
+                        if (AuthScope.of(context).session case SignedIn(
+                          :final user,
+                        ))
+                          StreamBuilder<List<WorkerNote>>(
+                            stream: notes,
+                            builder: (context, snap) =>
+                                _notesCard(snap.data ?? const [], user),
+                          ),
                       _DateBar(
                         date: _date,
                         isToday: _picked == null,

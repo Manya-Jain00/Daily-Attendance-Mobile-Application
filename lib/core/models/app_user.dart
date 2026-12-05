@@ -38,6 +38,7 @@ class AppUser {
     this.photo,
     this.designationId,
     this.perms = const {},
+    this.notesSeenAt,
   });
 
   /// Mobile number in E.164 form, e.g. `+919876543210`. Also the document id.
@@ -65,6 +66,10 @@ class AppUser {
   /// Empty for the other roles.
   final Set<Perm> perms;
 
+  /// When they last opened Notes (director access), so the Dashboard can
+  /// count the notes since. Null when never.
+  final DateTime? notesSeenAt;
+
   /// Whether they may do [perm]: director access always, Custom access when
   /// their designation ticks it. Supervisors have their own fixed rights
   /// (their teams' attendance and lists), so never.
@@ -85,6 +90,7 @@ class AppUser {
     photo: photo,
     designationId: designationId,
     perms: perms,
+    notesSeenAt: notesSeenAt,
   );
 
   /// Returns null when the document is missing a required field or has an
@@ -108,6 +114,9 @@ class AppUser {
           ? data['designationId'] as String
           : null,
       perms: Designation.permsFrom(role, data['perms']),
+      notesSeenAt: data['notesSeenAt'] is DateTime
+          ? data['notesSeenAt'] as DateTime
+          : null,
     );
   }
 }

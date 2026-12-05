@@ -103,6 +103,29 @@ function signUpBatch(db, phone, companyId, overrides = {}) {
   return batch;
 }
 
+/**
+ * Turns an active employee off the way the app does (Phase 10): the change
+ * and a note for the director in one batch. [fields] has active: false (and
+ * deleted: true to delete).
+ */
+function turnOff(db, phone, empId, fields, { companyId = 'c1', name = 'Asha' } = {}) {
+  const batch = writeBatch(db);
+  const note = doc(collection(db, 'companies', companyId, 'notes'));
+  batch.set(note, {
+    kind: fields.deleted ? 'deleted' : 'deactivated',
+    empId,
+    empName: name,
+    byPhone: phone,
+    byName: 'Someone',
+    at: serverTimestamp(),
+  });
+  batch.update(doc(db, 'companies', companyId, 'employees', empId), {
+    ...fields,
+    noteId: note.id,
+  });
+  return batch.commit();
+}
+
 /** Seeds data directly, bypassing the rules. */
 async function seed(fn) {
   await env.withSecurityRulesDisabled((ctx) => fn(ctx.firestore()));
@@ -774,7 +797,7 @@ describe('employees and monthly lists (Phase 4)', () => {
     await assertFails(setDoc(empRef(as(P.ceo2), 'E2'), employee('E2')));
     const db = as(P.ceo1);
     await assertSucceeds(setDoc(empRef(db, 'E2'), employee('E2')));
-    await assertSucceeds(updateDoc(empRef(db, 'E1'), edit));
+    await assertSucceeds(turnOff(db, P.ceo1, 'E1', edit));
   });
 
   test('an employee record must be valid', async () => {
@@ -1657,7 +1680,11 @@ describe('deleting people, employees and the company (Phase 9)', () => {
     // Deleted means inactive too.
     await assertFails(updateDoc(ref, { deleted: true }));
     await assertFails(updateDoc(ref, { deleted: 'yes', active: false }));
-    await assertSucceeds(updateDoc(ref, { deleted: true, active: false }));
+    // Not without a note for the director.
+    await assertFails(updateDoc(ref, { deleted: true, active: false }));
+    await assertSucceeds(
+      turnOff(as(P.owner), P.owner, 'E1', { deleted: true, active: false }),
+    );
     await assertFails(updateDoc(ref, { active: true }));
     await assertSucceeds(updateDoc(ref, { deleted: false, active: true }));
     // Others can't; and the record itself is never removed.
@@ -1822,7 +1849,7 @@ describe('custom access (Phase 10)', () => {
     await assertSucceeds(setDoc(c1('rosters', `t1_${today.slice(0, 7)}`)(db), roster()));
     await assertSucceeds(updateDoc(c1('employees', 'E1')(db), { name: 'Asha Devi', designation: 'Helper' }));
     await assertSucceeds(setDoc(c1('rates', 'E1')(db), rate(650)));
-    await assertSucceeds(updateDoc(c1('employees', 'E1')(db), { active: false }));
+    await assertSucceeds(turnOff(db, ph.acct, 'E1', { active: false }));
     await assertSucceeds(updateDoc(c1('employees', 'E1')(db), { active: true }));
   });
 
@@ -2071,5 +2098,107 @@ describe('worker phone and Aadhaar numbers (Phase 10)', () => {
     await assertFails(updateDoc(emp(as(P.newacc)), { phone: '9876543210' }));
     // Everyone reads it.
     await assertSucceeds(getDoc(emp(as(P.sup1))));
+  });
+});
+
+describe("the director's notes (Phase 10)", () => {
+  const c1 = (...path) => (db) => doc(db, 'companies', 'c1', ...path);
+  const notes = (db) => collection(db, 'companies', 'c1', 'notes');
+
+  beforeEach(async () => {
+    await seedCompany();
+    await seed(async (db) => {
+      await setDoc(c1('designations', 'acct')(db), {
+        name: 'Accountant',
+        access: 'accountant',
+        perms: ['employees.see', 'employees.deactivate'],
+      });
+      await setDoc(doc(db, 'users', P.acc1), {
+        companyId: 'c1',
+        role: 'accountant',
+        name: 'Meena',
+        phone: P.acc1,
+        teamIds: [],
+        active: true,
+        designationId: 'acct',
+        perms: ['employees.see', 'employees.deactivate'],
+      });
+      await setDoc(doc(db, 'users', P.owner), {
+        companyId: 'c1',
+        role: 'director',
+        name: 'Partner',
+        phone: P.owner,
+        teamIds: [],
+        active: true,
+        designationId: 'partner',
+      });
+      await setDoc(c1('employees', 'E1')(db), { empId: 'E1', name: 'Asha', designation: '', active: true });
+      await setDoc(c1('employees', 'E2')(db), { empId: 'E2', name: 'Ravi', designation: '', active: false });
+    });
+  });
+
+  test('deactivating someone leaves a note that director access reads', async () => {
+    await assertSucceeds(turnOff(as(P.acc1), P.acc1, 'E1', { active: false }));
+    const read = await getDocs(notes(as(P.ceo1)));
+    assert.equal(read.size, 1);
+    const note = read.docs[0].data();
+    assert.equal(note.empId, 'E1');
+    assert.equal(note.byPhone, P.acc1);
+    assert.equal(note.kind, 'deactivated');
+    await assertSucceeds(getDocs(notes(as(P.owner))));
+    // Not the accountant, supervisors or another firm.
+    await assertFails(getDocs(notes(as(P.acc1))));
+    await assertFails(getDocs(notes(as(P.sup1))));
+    await assertFails(getDocs(notes(as(P.ceo2))));
+  });
+
+  test('no deactivation without its note, and no note without one', async () => {
+    const db = as(P.acc1);
+    await assertFails(updateDoc(c1('employees', 'E1')(db), { active: false }));
+    // A note on its own, or for someone already inactive.
+    await assertFails(
+      setDoc(doc(notes(db)), {
+        kind: 'deactivated',
+        empId: 'E1',
+        empName: 'Asha',
+        byPhone: P.acc1,
+        byName: 'Meena',
+        at: serverTimestamp(),
+      }),
+    );
+    await assertFails(turnOff(db, P.acc1, 'E2', { name: 'Ravi K' }));
+    // In someone else's name, or the wrong kind.
+    await assertFails(turnOff(db, P.ceo1, 'E1', { active: false }));
+    const batch = writeBatch(db);
+    const note = doc(notes(db));
+    batch.set(note, {
+      kind: 'deleted',
+      empId: 'E1',
+      empName: 'Asha',
+      byPhone: P.acc1,
+      byName: 'Meena',
+      at: serverTimestamp(),
+    });
+    batch.update(c1('employees', 'E1')(db), { active: false, noteId: note.id });
+    await assertFails(batch.commit());
+  });
+
+  test('notes are never changed or removed', async () => {
+    await turnOff(as(P.ceo1), P.ceo1, 'E1', { active: false });
+    const [note] = (await getDocs(notes(as(P.ceo1)))).docs;
+    await assertFails(updateDoc(note.ref, { empName: 'x' }));
+    await assertFails(deleteDoc(note.ref));
+  });
+
+  test('everyone records when they last opened Notes, on their own profile only', async () => {
+    await assertSucceeds(
+      updateDoc(doc(as(P.ceo1), 'users', P.ceo1), { notesSeenAt: serverTimestamp() }),
+    );
+    await assertFails(
+      updateDoc(doc(as(P.ceo1), 'users', P.ceo1), { notesSeenAt: new Date(2030, 0, 1) }),
+    );
+    await assertFails(
+      updateDoc(doc(as(P.acc1), 'users', P.ceo1), { notesSeenAt: serverTimestamp() }),
+    );
   });
 });

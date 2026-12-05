@@ -12,6 +12,7 @@ import '../models/employee.dart';
 import '../models/geo.dart';
 import '../models/month.dart';
 import '../models/roster.dart';
+import '../models/worker_note.dart';
 
 /// What a supervisor reads and changes: the company's teams, its employees,
 /// each team's monthly list of people and the daily attendance. The director's
@@ -74,7 +75,9 @@ abstract class EmployeeRepository {
   });
 
   /// The Emp ID can't change: it's the record's key, and attendance refers
-  /// to it. [phone] is 10 digits or empty (removes it).
+  /// to it. [phone] is 10 digits or empty (removes it). Deactivating someone
+  /// active leaves a note for the director ([watchNotes]), in the same
+  /// write.
   Future<void> updateEmployee(
     String empId, {
     required String name,
@@ -82,6 +85,15 @@ abstract class EmployeeRepository {
     required String phone,
     required bool active,
   });
+
+  /// Notes for the director: workers deactivated (or deleted while
+  /// active), newest first. Director access only; the server refuses
+  /// anyone else.
+  Stream<List<WorkerNote>> watchNotes();
+
+  /// Records that the signed-in person has seen every note so far
+  /// (`notesSeenAt` on their profile).
+  Future<void> markNotesSeen();
 
   /// [empId]'s full Aadhaar number (12 digits), or null when none is saved.
   /// Only director access and [Perm.employeesEdit] may read it; the server
@@ -95,7 +107,8 @@ abstract class EmployeeRepository {
 
   /// Marks [empId] deleted (and inactive) and takes them off this month's
   /// and next month's lists. Their record stays, so past attendance keeps
-  /// their name (shown in red) and they can be restored. Director only.
+  /// their name (shown in red) and they can be restored. Deleting someone
+  /// still active leaves a note for the director ([watchNotes]).
   Future<void> deleteEmployee(String empId);
 
   /// Brings back someone deleted, active again, and (with [teamId]) puts

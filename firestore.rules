@@ -23,6 +23,9 @@ rules_version = '2';
 //                                   the employee record)
 //   companies/{companyId}/rosters   who works in a team each month
 //   companies/{companyId}/attendance one sheet per team per day
+//   companies/{companyId}/notes     notes for the director: a worker was
+//                                   deactivated (or deleted while active),
+//                                   by whom and when
 //   companies/{companyId}/deletedPeople people who logged in and were
 //                                   deleted, keyed by their number, so their
 //                                   past entries still show who they were
@@ -226,7 +229,8 @@ service cloud.firestore {
     function validUserFields(data) {
       return data.keys().hasOnly(
                ['companyId', 'role', 'name', 'phone', 'teamIds', 'active',
-                'createdAt', 'photo', 'designationId', 'canSeePay', 'perms'])
+                'createdAt', 'photo', 'designationId', 'canSeePay', 'perms',
+                'notesSeenAt'])
         && validPerms(data, data.role)
         && validPhoto(data)
         && (!('designationId' in data)
@@ -354,14 +358,17 @@ service cloud.firestore {
                        'designationId', 'canSeePay', 'perms'])
         && personChangeAllowed(phone, resource.data, request.resource.data);
 
-      // Anyone still active changes their own photo (My profile), and
-      // nothing else.
+      // Anyone still active changes their own photo (My profile), and the
+      // time they last opened Notes (director access), and nothing else.
       allow update: if hasPhone()
         && myPhone() == phone
         && resource.data.active == true
         && validUserFields(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['photo']);
+             .hasOnly(['photo', 'notesSeenAt'])
+        && (!('notesSeenAt' in request.resource.data)
+            || request.resource.data.notesSeenAt == request.time
+            || request.resource.data.notesSeenAt == resource.data.get('notesSeenAt', null));
 
       // Director access (and Custom access with people.delete, but not for
       // director access) deletes someone in their company (not the director
@@ -488,7 +495,7 @@ service cloud.firestore {
         function validEmployee(data) {
           return data.keys().hasOnly(
                    ['empId', 'name', 'designation', 'active', 'createdAt',
-                    'photo', 'deleted', 'phone', 'aadhaarLast4'])
+                    'photo', 'deleted', 'phone', 'aadhaarLast4', 'noteId'])
             // Their own phone: 10 digits. The Aadhaar number's last 4
             // digits, matching the full number kept apart (aadhaarMatches).
             && (!('phone' in data)
@@ -523,8 +530,21 @@ service cloud.firestore {
         // Details, photo, phone and Aadhaar need employees.edit, the Active
         // switch employees.deactivate, deleting and restoring
         // employees.delete (which also turns them off and on).
+        // Someone active being turned off (deactivated, or deleted) leaves a
+        // note for the director in the same write: a new noteId on the
+        // record, and that note (see notes below). noteId changes only then.
+        function noteLeft(before, after) {
+          let keys = after.diff(before).affectedKeys();
+          let turnedOff = before.active == true && after.active == false;
+          return turnedOff
+            ? (keys.hasAny(['noteId'])
+               && existsAfter(/databases/$(database)/documents/companies/$(companyId)/notes/$(after.noteId)))
+            : !keys.hasAny(['noteId']);
+        }
+
         function employeeChangeAllowed(keys, rights) {
-          return (!keys.hasAny(['name', 'designation', 'photo', 'phone',
+          return noteLeft(resource.data, request.resource.data)
+            && (!keys.hasAny(['name', 'designation', 'photo', 'phone',
                                 'aadhaarLast4'])
                   || 'employees.edit' in rights)
             && (!keys.hasAny(['aadhaarLast4'])
@@ -550,7 +570,7 @@ service cloud.firestore {
           && validEmployee(request.resource.data)
           && request.resource.data.diff(resource.data).affectedKeys()
                .hasOnly(['name', 'designation', 'active', 'photo', 'deleted',
-                         'phone', 'aadhaarLast4'])
+                         'phone', 'aadhaarLast4', 'noteId'])
           && employeeChangeAllowed(
                request.resource.data.diff(resource.data).affectedKeys(),
                rightsIn(companyId));
@@ -577,6 +597,37 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/companies/$(companyId)/employees/$(empId));
 
         allow delete: if can(companyId, 'rates.edit');
+      }
+
+      // Notes for the director (Phase 10): written only together with the
+      // change they describe (the employee record turned off now, naming
+      // this note), by whoever made it, at the server's time. Read by
+      // director access only; never changed.
+      match /notes/{noteId} {
+        function employeePath(empId) {
+          return /databases/$(database)/documents/companies/$(companyId)/employees/$(empId);
+        }
+
+        allow read: if isDirectorOf(companyId);
+
+        allow create: if isActiveMemberOf(companyId)
+          && request.resource.data.keys().hasOnly(
+               ['kind', 'empId', 'empName', 'byPhone', 'byName', 'at'])
+          && request.resource.data.kind in ['deactivated', 'deleted']
+          && request.resource.data.empId is string
+          && validName(request.resource.data.empName)
+          && request.resource.data.byPhone == myPhone()
+          && request.resource.data.byName is string
+          && request.resource.data.byName.size() <= 100
+          && request.resource.data.at == request.time
+          && exists(employeePath(request.resource.data.empId))
+          && get(employeePath(request.resource.data.empId)).data.active == true
+          && getAfter(employeePath(request.resource.data.empId)).data.active == false
+          && getAfter(employeePath(request.resource.data.empId)).data.get('noteId', '') == noteId
+          && (request.resource.data.kind == 'deleted')
+             == (getAfter(employeePath(request.resource.data.empId)).data.get('deleted', false) == true);
+
+        allow delete: if closedBy(companyId);
       }
 
       // Aadhaar numbers (Phase 10): 12 digits, the first not 0 or 1, kept
@@ -703,7 +754,7 @@ service cloud.firestore {
         allow read, write:
           if !(subcollection in ['designations', 'teams', 'employees',
                                  'rates', 'rosters', 'attendance',
-                                 'deletedPeople', 'aadhaar'])
+                                 'deletedPeople', 'aadhaar', 'notes'])
           && isDirectorOf(companyId);
       }
     }

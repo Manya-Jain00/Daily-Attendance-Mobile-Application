@@ -13,6 +13,7 @@ import '../models/geo.dart';
 import '../models/month.dart';
 import '../models/roster.dart';
 import '../models/worker_ids.dart';
+import '../models/worker_note.dart';
 import 'company_repository.dart';
 import 'employee_repository.dart';
 import 'firestore_helpers.dart';
@@ -156,12 +157,70 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     required String designation,
     required String phone,
     required bool active,
-  }) => guardFirestore(
-    () => _employees.doc(empId).update({
+  }) => guardFirestore(() async {
+    final ref = _employees.doc(empId);
+    final fields = <String, Object>{
       'name': name.trim(),
       'designation': designation.trim(),
       'phone': phone.isEmpty ? FieldValue.delete() : phone,
       'active': active,
+    };
+    if (active) return ref.update(fields);
+    // Deactivating: read first, so someone already inactive gets no note.
+    await _db.runTransaction((tx) async {
+      final before = await tx.get(ref);
+      final note = before.data()?['active'] == true
+          ? _addNote(tx.set, WorkerNoteKind.deactivated, empId, name.trim())
+          : null;
+      tx.update(ref, {...fields, 'noteId': ?note});
+    });
+  });
+
+  CollectionReference<Map<String, dynamic>> get _notes =>
+      _company.collection('notes');
+
+  /// Writes a note with [set] (a batch's or a transaction's) and returns its
+  /// id, which goes on the employee record in the same write: the rules
+  /// check the two together.
+  String _addNote(
+    void Function(DocumentReference<Map<String, dynamic>>, Map<String, dynamic>)
+    set,
+    WorkerNoteKind kind,
+    String empId,
+    String empName,
+  ) {
+    final ref = _notes.doc();
+    set(ref, {
+      'kind': kind.name,
+      'empId': empId,
+      'empName': empName.isEmpty ? empId : empName,
+      'byPhone': supervisor.phone,
+      'byName': supervisor.name,
+      'at': FieldValue.serverTimestamp(),
+    });
+    return ref.id;
+  }
+
+  @override
+  Stream<List<WorkerNote>> watchNotes() => friendlyErrors(
+    _notes
+        .orderBy('at', descending: true)
+        .limit(200)
+        .snapshots()
+        .map(
+          (q) =>
+              q.docs
+                  .map((d) => WorkerNote.fromMap(d.id, plainData(d.data())))
+                  .nonNulls
+                  .toList()
+                ..sort(WorkerNote.newestFirst),
+        ),
+  );
+
+  @override
+  Future<void> markNotesSeen() => guardFirestore(
+    () => _db.collection('users').doc(supervisor.phone).update({
+      'notesSeenAt': FieldValue.serverTimestamp(),
     }),
   );
 
@@ -207,8 +266,22 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
         .get();
     final teams = await _company.collection('teams').get();
     final rosters = saved.docs.map((d) => Roster.fromMap(d.data())).nonNulls;
-    final batch = _db.batch()
-      ..update(_employees.doc(empId), {'active': false, 'deleted': true});
+    final record = (await _employees.doc(empId).get()).data();
+    final batch = _db.batch();
+    // Someone still active: a note for the director.
+    final note = record?['active'] == true
+        ? _addNote(
+            batch.set,
+            WorkerNoteKind.deleted,
+            empId,
+            record?['name'] as String? ?? empId,
+          )
+        : null;
+    batch.update(_employees.doc(empId), {
+      'active': false,
+      'deleted': true,
+      'noteId': ?note,
+    });
     for (final r in rostersWithout(
       rosters,
       teams.docs.map((d) => d.id),
