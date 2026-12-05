@@ -457,27 +457,27 @@ A separate section of the app; daily attendance stays as it is. The firm buys ma
 
 How it works today: a supervisor buys a machine and tells the accountant; when a team needs a machine, the supervisor asks the accountant, who issues it.
 
-- [ ] **Add a machine (accountant only):** name, **purchase date** and **price**, plus the quantity bought. Supervisors make no entries at all
+- [ ] **Add a machine (accountant only):** name, **quantity bought**, **purchase date**, **total price** (for all of them together, not per machine), **supplier** and a **photo of the bill**. Supervisors make no entries at all, and who bought it is not recorded (director, 2026-12-05)
+- [ ] **Machine ID:** the app gives each machine entry its own ID (e.g. M-0001, M-0002, in order) when it's added. Nobody can change it, and it's never reused, even after a delete
+- [ ] **No corrections:** once saved, an entry can't be changed. Each machine has a **Note** where the accountant writes down any mistake ("price should be ₹42,000"). Notes are added, never changed, and each keeps its date and who wrote it (director, 2026-12-05)
 - [ ] **Issue (accountant only):** which machine, **quantity** (how many of it), **date issued**, the **supervisor** it was issued to, and the **team** it is for. The app checks there are enough in the store
 - [ ] **Return:** the accountant records machines coming back to the store
 - [ ] **Lost or broken:** if a machine is lost or broken before it is returned, the accountant records what happened, the date and how many; it leaves the store count
 - [ ] **Where everything is:** for each machine, how many were bought, how many are in the store, issued (to which team and supervisor, since when), lost or broken; and each machine's full history
 - [ ] **Who can do what:**
-  - Accountant: adds machines and issue, return, lost and broken entries; **can't delete** anything
-  - Director: sees everything, and is the only one who can **delete a machine or an issue entry**
+  - Accountant: adds machines, notes, and issue, return, lost and broken entries; **can't change or delete** anything
+  - Director and **"Same as director"** access: see everything, and are the only ones who can **delete a machine or an issue entry** (director, 2026-12-05)
+  - **Supervisor:** sees, read only, what is issued to **their own teams**, not other teams, and nothing else of the register (director, 2026-12-05)
   - Every entry saves when it was made and by whom, like attendance entries
-- [ ] **Excel file of the register**, for the director and the accountant to download: the machines (name, purchase date, price, quantity) and every issue, with what happened to it
-- [ ] Security rules (stored apart from attendance, e.g. `companies/{id}/machines` and `machineIssues`) and tests
-- [ ] The accountant's rights here are a new area in Phase 10's custom access ("Machinery: Add and change"), so they can be given to another designation later (e.g. a store keeper)
+- [ ] **Bill photos:** they need to stay readable, so they're kept larger than face photos (about 1,200 px, 150–300 KB). Saved in Firebase Storage (allowed on the Blaze plan; a few rupees a month for thousands of bills) or, if small enough, in Firestore like the face photos
+- [ ] **Excel file of the register**, for the director and the accountant to download: the machines (ID, name, quantity, purchase date, total price, supplier, notes) and every issue, with what happened to it
+- [ ] Security rules (stored apart from attendance, e.g. `companies/{id}/machines` and `machineIssues`; supervisors read only their own teams' issues) and tests
+- [ ] The accountant's rights here are a new area in Phase 10's custom access ("Machinery: Add"), so they can be given to another designation later (e.g. a store keeper)
 
 Questions for the director:
-- Is the price per machine or the total for all bought? Should the supplier, a bill photo or a photo of the machine be kept?
-- Which supervisor bought the machine: should that be recorded too?
-- Does each machine need its own ID or serial number, or are machines of the same name counted together (e.g. "Drill machine × 5")?
-- Can the accountant correct a mistake in an entry (e.g. a wrong date), even though they can't delete it?
-- Can a supervisor see what is issued to their teams (read only), or is the register hidden from supervisors?
+- Notes: only on each machine, or also on each issue entry (e.g. a wrong date or team on an issue)?
 - Is there an expected return date, with a warning when a machine is overdue?
-- Can "Same as director" access delete machines too, like everything else today, or only the director?
+- Should the Excel file show each machine's price per unit as well (total price ÷ quantity), for working out the cost of a lost or broken one?
 
 ### Milestones
 ```
