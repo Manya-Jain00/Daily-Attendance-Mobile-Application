@@ -284,12 +284,38 @@ void main() {
       repo
         ..isDirector = false
         ..myTeamIds = ['team-1'];
+      final asha = advance('E1', day(7), 1000, note: 'for a wedding');
       repo.advances.addAll([
-        advance('E1', day(7), 1000),
+        Advance(
+          id: asha.id,
+          empId: asha.empId,
+          empName: asha.empName,
+          date: asha.date,
+          amount: asha.amount,
+          note: asha.note,
+          byPhone: asha.byPhone,
+          byName: asha.byName,
+          notes: const [
+            AdvanceNote(
+              id: 'n1',
+              text: 'paid in cash',
+              byPhone: '+919800000009',
+              byName: 'Meena',
+            ),
+          ],
+        ),
         advance('E3', day(4), 200),
       ]);
       await openReports(tester);
       expect(find.text('Advance ₹1,000 · Balance to pay ₹800'), findsOneWidget);
+      // They see the note typed with it and the notes added later.
+      expect(
+        find.text(
+          '₹1,000 on 7 ${month.name.substring(0, 3)}: for a wedding\n'
+          '  Note by Meena: paid in cash',
+        ),
+        findsOneWidget,
+      );
       // Chitra is on Accounts, not theirs.
       expect(find.textContaining('₹200'), findsNothing);
       expect(find.text('Advance payments'), findsNothing);

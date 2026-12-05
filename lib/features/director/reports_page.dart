@@ -627,14 +627,21 @@ class _EmployeeCard extends StatelessWidget {
                       : null,
                 ),
               ),
-              Text(
-                [
-                  for (final a in row.advances)
+              // One line per advance, with its note and any notes added
+              // later, so supervisors (who have no Advance payments page)
+              // see them too.
+              for (final a in row.advances)
+                Text(
+                  [
                     '${moneyText(a.amount)} on ${a.date.day} '
-                        '${a.date.monthOf.name.substring(0, 3)}',
-                ].join(', '),
-                style: theme.textTheme.bodySmall?.copyWith(color: muted),
-              ),
+                        '${a.date.monthOf.name.substring(0, 3)}'
+                        '${a.note.isEmpty ? '' : ': ${a.note}'}',
+                    for (final n in a.notes)
+                      '  Note${n.byName.isEmpty ? '' : ' by ${n.byName}'}: '
+                          '${n.text}',
+                  ].join('\n'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
             ],
             const SizedBox(height: 4),
             Text(
