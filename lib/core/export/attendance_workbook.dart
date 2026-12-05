@@ -11,9 +11,12 @@ import 'xlsx.dart';
 /// 2. Each employee's block one after another: headings, one row for every
 ///    date (a date nobody marked them on says "Not marked")
 ///    (Date, Name (rate), In, Out, Time in hr, Dihadi, Amount, D*A, Note)
-///    and a yellow total.
-/// 3. Below the blocks, the team summary: each employee's Dihadi and Amount,
-///    and the grand total.
+///    and a yellow total. Someone given an advance in the period (Phase 12)
+///    then has a row for each advance (its date, amount and note) and a
+///    yellow Balance to pay: their total less the advances, as a formula.
+/// 3. Below the blocks, the team summary: each employee's Dihadi and Amount
+///    (and, when anyone had an advance, Advance and Balance to pay), and the
+///    grand total.
 ///
 /// Each employee's rate comes from the app ([ReportRow.rate]), or is left
 /// empty for the director to type. It sits in the Amount cell of their first
@@ -78,16 +81,31 @@ XlsxSheet attendanceSheet(
   ], height: 28);
   sheet.merge(title, 0, width - 1);
 
-  final totals = <(String, XlsxStyle, int)>[];
+  final blocks = <_Block>[];
   for (final row in report.rows) {
-    totals.add((
-      _name(row, withPay),
-      _nameStyle(row),
-      _addBlock(sheet, report.period, row, withPay),
-    ));
+    blocks.add(_addBlock(sheet, report.period, row, withPay));
   }
-  _addSummary(sheet, totals, withPay);
+  _addSummary(
+    sheet,
+    blocks,
+    withPay: withPay,
+    withAdvances: withPay && report.hasAdvances,
+  );
   return sheet;
+}
+
+/// Where one employee's block ended up, for the summary.
+class _Block {
+  const _Block(this.name, this.nameStyle, this.total, this.advances);
+
+  final String name;
+  final XlsxStyle nameStyle;
+
+  /// The yellow total row.
+  final int total;
+
+  /// The first and last advance rows, when they had any.
+  final (int, int)? advances;
 }
 
 /// Bold, or bold red for someone deleted.
@@ -140,8 +158,8 @@ const _widthsNoPay = <int, double>{
 
 /// One employee's block: headings, a row for every date of [period] and
 /// the yellow total. A date nobody marked them on shows "Not marked" and
-/// earns nothing. Returns the total row's number.
-int _addBlock(
+/// earns nothing. With pay, their advances and the balance follow.
+_Block _addBlock(
   XlsxSheet sheet,
   ReportPeriod period,
   ReportRow row,
@@ -226,7 +244,36 @@ int _addBlock(
     _text(null, XlsxStyle.totalBlank),
   ]);
   sheet.merge(total, 0, 4);
-  return total;
+  if (!withPay || row.advances.isEmpty) {
+    return _Block(name, nameStyle, total, null);
+  }
+
+  // Each advance: its date, "Advance", the amount under D*A, and its note.
+  final firstAdvance = sheet.nextRow;
+  for (final a in row.advances) {
+    sheet.addRow([
+      _text(sheetDate(a.date)),
+      _text('Advance'),
+      for (var i = 2; i < 7; i++) _text(null),
+      XlsxCell(a.amount, style: XlsxStyle.money),
+      _text(a.note),
+    ]);
+  }
+  final lastAdvance = sheet.nextRow - 1;
+  final balance = sheet.addRow([
+    _text('Balance to pay', XlsxStyle.totalLabel),
+    for (var i = 1; i < 7; i++) _text(null, XlsxStyle.totalBlank),
+    XlsxCell(
+      roundMoney((row.pay ?? 0) - row.advance),
+      style: XlsxStyle.totalMoney,
+      formula:
+          '${cellRef(7, total)}-SUM(${cellRef(7, firstAdvance)}:'
+          '${cellRef(7, lastAdvance)})',
+    ),
+    _text(null, XlsxStyle.totalBlank),
+  ]);
+  sheet.merge(balance, 0, 4);
+  return _Block(name, nameStyle, total, (firstAdvance, lastAdvance));
 }
 
 /// Amount and D*A for row [r]: the rate itself on the [first] day, then a
@@ -258,12 +305,14 @@ List<XlsxCell> _payCells(
 
 /// The team summary below the blocks, in columns B to D: Name, Dihadi and
 /// Amount, each picked up from the employee's total row, then the grand
-/// total.
+/// total. [withAdvances] adds Advance (their advance rows added up) and
+/// Balance to pay (Amount − Advance) in E and F.
 void _addSummary(
   XlsxSheet sheet,
-  List<(String, XlsxStyle, int)> totals,
-  bool withPay,
-) {
+  List<_Block> blocks, {
+  required bool withPay,
+  required bool withAdvances,
+}) {
   sheet
     ..addRow([])
     ..addRow([]);
@@ -272,9 +321,17 @@ void _addSummary(
     _text('Name', XlsxStyle.header),
     _text('Dihadi', XlsxStyle.header),
     if (withPay) _text('Amount', XlsxStyle.header),
+    if (withAdvances) ...[
+      _text('Advance', XlsxStyle.header),
+      _text('Balance to pay', XlsxStyle.header),
+    ],
   ]);
   final first = sheet.nextRow;
-  for (final (name, nameStyle, total) in totals) {
+  for (final _Block(:name, :nameStyle, :total, :advances) in blocks) {
+    final r = sheet.nextRow;
+    final advance = advances == null
+        ? 0.0
+        : _sumCached(sheet, 7, advances.$1, advances.$2);
     sheet.addRow([
       null,
       _text(name, nameStyle),
@@ -289,15 +346,27 @@ void _addSummary(
           style: XlsxStyle.money,
           formula: cellRef(7, total),
         ),
+      if (withAdvances) ...[
+        XlsxCell(
+          roundMoney(advance),
+          style: XlsxStyle.money,
+          formula: advances == null
+              ? null
+              : 'SUM(${cellRef(7, advances.$1)}:${cellRef(7, advances.$2)})',
+        ),
+        XlsxCell(
+          roundMoney((_cached(sheet, 7, total) ?? 0) - advance),
+          style: XlsxStyle.money,
+          formula: '${cellRef(3, r)}-${cellRef(4, r)}',
+        ),
+      ],
     ]);
   }
   final last = sheet.nextRow - 1;
   sheet.addRow([]);
   String sum(int col) =>
       last < first ? '0' : 'SUM(${cellRef(col, first)}:${cellRef(col, last)})';
-  double add(int col) =>
-      [for (var r = first; r <= last; r++) _cached(sheet, col, r) ?? 0]
-          .fold(0.0, (a, b) => a + b);
+  double add(int col) => _sumCached(sheet, col, first, last);
   sheet.addRow([
     null,
     _text('Total', XlsxStyle.totalLabel),
@@ -308,6 +377,18 @@ void _addSummary(
         style: XlsxStyle.totalMoney,
         formula: sum(3),
       ),
+    if (withAdvances) ...[
+      XlsxCell(
+        roundMoney(add(4)),
+        style: XlsxStyle.totalMoney,
+        formula: sum(4),
+      ),
+      XlsxCell(
+        roundMoney(add(5)),
+        style: XlsxStyle.totalMoney,
+        formula: sum(5),
+      ),
+    ],
   ]);
 }
 
@@ -318,3 +399,8 @@ double? _cached(XlsxSheet sheet, int column, int row) {
   final value = column < cells.length ? cells[column]?.value : null;
   return value is num ? value.toDouble() : null;
 }
+
+/// The numbers already in [column] of rows [from] to [to], added up.
+double _sumCached(XlsxSheet sheet, int column, int from, int to) =>
+    [for (var r = from; r <= to; r++) _cached(sheet, column, r) ?? 0]
+        .fold(0.0, (a, b) => a + b);

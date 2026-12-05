@@ -41,7 +41,7 @@ Everyone who logs in, besides the director who set up the company, is added on t
 |---|---|
 | **Same as director** | Everything the director does, except change the director who set up the company or delete the company |
 | **Supervisor** | What the Supervisor row below describes |
-| **Custom** | What the director ticks, area by area: attendance, employees, daily rates, teams, people, settings, reports (see Phase 10). Ready-made sets: **See only** (sees everything, changes nothing) and **Accountant** (the row below). Personnel and deleting the company stay with Same as director |
+| **Custom** | What the director ticks, area by area: attendance, employees, daily rates, teams, people, settings, reports, advance payments (see Phase 10). Ready-made sets: **See only** (sees everything, changes nothing) and **Accountant** (the row below). Personnel and deleting the company stay with Same as director |
 
 | Role | Can do |
 |---|---|
@@ -150,6 +150,7 @@ Each day's hours earn a share of a day's pay, the **Dihadi**. Pay = total Dihadi
 | **companies/{companyId}/deletedPeople** | People who logged in and were deleted, keyed by their number: name, number, when. Their profile is gone (the number is free), but entries they marked still show their name, in red |
 | **companies/{companyId}/rosters** | Each team's monthly list of people, keyed `{teamId}_{yyyy-MM}`: team, month, Emp IDs. A month with no list of its own uses the latest earlier month's, so a new month automatically starts with last month's people. Supervisors change their own teams' lists for this month or next; older ones only the director |
 | **companies/{companyId}/supervisorDays** | A supervisor's own attendance, one per supervisor per day, keyed `{phone}_{yyyy-MM-dd}`: number, name, date, and one entry like a worker's (status, in/out time, minutes, late flag, who saved it, when and where), plus where and when they marked in (`inAt`, `inLocation`) and out (`outAt`, `outLocation`). No pay. A supervisor saves only their own, for today; director access corrects any day. Read by director access, Custom access with Attendance: See, and each supervisor (their own only) |
+| **companies/{companyId}/advances** | Advance payments (Phase 12): Emp ID, name, the date given (`yyyy-MM-dd`), amount, an optional note, who entered it and when. Never changed: notes added later are kept in `notes` (a map; `lastNoteId` names the newest). Everyone in the company reads them, like rates; director access and Custom access with Advance payments: Add record them; only director access deletes one |
 | **companies/{companyId}/attendance** | One sheet per team per day, keyed `{teamId}_{yyyy-MM-dd}`: team, date, an entry per employee (status, in/out time, minutes worked, late flag; `guest` for someone lent from another team for the day; `workingIn` for someone absent because they worked in another team), who saved it last and when. One document per sheet, so a team's day is saved in one go. Every member can read all sheets (to see who was lent where); supervisors save their own teams' sheets within the edit window. The monthly report adds an employee's teams together |
 
 **Phone login setup** (Firebase console, once per project):
@@ -367,7 +368,7 @@ The app worked out Dihadi, but the director typed each daily rate in the Excel f
 - [x] Publish the updated security rules (rates), 2026-11-30
 - [ ] Check on the phone: set a rate on an employee, see their pay in Reports as the director and as an accountant, share the Excel file; log in as a supervisor and check the rate is nowhere
 - Kept simple: one **current rate** per worker, so changing a rate changes past reports too. If rates change mid-month often, later keep dated rates ("₹550 from 15 Nov") so each day is paid at the rate it had
-- Not included: advances (planned in Phase 12), deductions, bonuses
+- Not included: deductions, bonuses (advances are taken off from Phase 12)
 
 #### Personnel and designations (2026-11-30, director's request)
 The director wanted to add other kinds of people besides supervisors and accountants, each with its own access:
@@ -408,7 +409,7 @@ The director set up a company with one number, then had to start again with anot
 **Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
 
 ### Expanded scope (director's requests, 2026-12-05)
-Phase 10 is built (2026-12-05), to be tested on the emulator and released together with Phases 11–13; the rest is planned. More requests are still to come, so the order and contents may change before work starts. Each phase lists the questions to settle with the director first.
+Phases 10 and 11 are built and checked on the emulator (2026-12-05), Phase 12 is built (2026-12-06), and Phase 13 is planned. All are released together. More requests are still to come, so the order and contents may change before work starts. Each phase lists the questions to settle with the director first.
 
 ### Phase 10: Access levels and worker details
 Before Phase 10 a designation's access was Same as director, View only or Supervisor, with a "Can see pay" switch. The director wants:
@@ -423,7 +424,7 @@ Before Phase 10 a designation's access was Same as director, View only or Superv
   - **Settings:** See · Change (not Personnel, and never deleting the company)
   - **Reports and Excel:** See and share
   - Ticking a right ticks its area's See; unticking See unticks the area. Each See shows that tab; with nothing ticked the app says to ask the director
-  - Advance payments are added as an area in Phase 12, and machinery in Phase 13
+  - **Advance payments:** Add, and add notes to them (Phase 12; in the Accountant set). Machinery is added in Phase 13
 - [x] **View only** is now a ready-made Custom set, **See only**. A second ready-made set, **Accountant**, is the director's accountant below
 - [x] **"Can see pay" removed completely:** everyone in the app sees workers' daily rates and pay (director, 2026-12-05). The switch is gone from Personnel; the rules let everyone in the company read rates; `canSeePay` is removed from a profile the next time it's saved
 - [x] Security rules check each right on the server, not only in the app: every write needs the right (`rightsIn`/`can` in [firestore.rules](firestore.rules)), and a profile's access and rights must be its designation's, so nobody can give themselves or others rights no designation has (8 new rules tests; all 90 pass)
@@ -483,15 +484,21 @@ Built 2026-12-05, to be tested on the emulator and released together with Phases
 - [x] **A supervisor with no team** still marks themselves (the card shows above "No teams yet"). Their location and Map link are kept, but **no distance** is shown, since there's no fixed place they're meant to be (director, 2026-12-05). The same for an entry by someone who is no longer a supervisor. A faked location is still flagged
 
 ### Phase 12: Advance payments
-The director sometimes pays workers part of their wages in the middle of the 15-day pay period and wants to keep track of these payments:
-- [ ] **Record an advance:** worker, the **date it was given**, amount, a short note, and who entered it (time and name saved, like attendance entries). Workers are paid every 15 days; an advance given on, say, the 7th is recorded on the 7th and taken off the pay of the 15-day period that date falls in (director, 2026-12-05)
-- [ ] **No changes** once saved, and the accountant can't delete (director, 2026-12-05). A mistake is written in an add-only note on the advance. A **wrong advance** (e.g. ₹5,000 typed instead of ₹500) can be **deleted by the director or "Same as director" access**, as with machines, and then entered again correctly (2026-12-05)
-- [ ] **Who can do what:** the accountant (or any designation with "Advance payments: Add" in Phase 10) records advances. Supervisors see who got an advance, **the amount and the balance to pay**, read only, for their own teams' workers (director, 2026-12-05)
-- [ ] An advance is never more than the worker earns in the period (director, 2026-12-05), so nothing is carried forward. The app warns if an advance is more than what the worker has earned so far
-- [ ] A list of advances for any period, per worker and in total
-- [ ] **Reports:** each worker's pay shows Earned, Advance and **Balance to pay** (Earned − Advance)
-- [ ] **Excel:** the advance is shown in each worker's block and in the team summary, and subtracted from the total with a formula
-- [ ] Security rules (advances stored apart from employee records, like rates) and tests
+Built 2026-12-06, to be tested on the emulator and released together with Phases 10–13. The director sometimes pays workers part of their wages in the middle of the 15-day pay period and wants to keep track of these payments:
+- [x] **Record an advance:** worker, the **date it was given**, amount, a short note, and who entered it (time and name saved, like attendance entries). Workers are paid every 15 days (the 1st–15th and the 16th–end of the month); an advance given on, say, the 7th is recorded on the 7th and taken off the pay of the 15-day period that date falls in (director, 2026-12-05). The date can be today or up to about two months back. Before saving, the app shows what will be saved (worker, date, amount, which pay period) and that it can't be changed afterwards, so a ₹5,000 typed for ₹500 can be caught
+- [x] **No changes** once saved, and the accountant can't delete (director, 2026-12-05). A mistake is written in an add-only **note** on the advance (who and when kept; notes are never changed or removed). A **wrong advance** can be **deleted by the director or "Same as director" access**, and then entered again correctly
+- [x] **Who can do what:** a new right in Phase 10's Custom access, **Advance payments: Add, and add notes to them**, ticked in the ready-made **Accountant** set. Director access always can. Supervisors see, read only, each of their own teams' workers' advances, **the amount and the balance to pay**, on their Reports tab (director, 2026-12-05)
+  - Custom access with Add but without Reports gets an **Advances** tab of its own; everyone else opens **Advance payments** from Reports
+  - A designation already saved with the Accountant set doesn't get the new right by itself: the director ticks it, or picks the Accountant set again, in Settings → Personnel
+- [x] An advance is never more than the worker earns in the period (director, 2026-12-05), so nothing is carried forward. When saving, the app **warns** if the advance (with any earlier ones in the period) is more than the worker has earned so far ("₹200 over · Save anyway"); without a daily rate it says it can't check
+- [x] **A list of advances** (Reports → Advance payments) for any pay period (arrows step 1–15, 16–end) or any dates: per worker and in total, each with its note, who entered it and when, and its notes. "Add a note" and (director access) "Delete" are on each advance
+- [x] **Reports:** each worker's card shows **Advance** (with the dates) and **Balance to pay** (Earned − Advance, in red below zero), and the totals card Advances and Balance to pay. New **1–15** and **16–end** chips pick a pay period of the month shown. An advance for someone who isn't in the report (on no list and never marked) is pointed out, so it isn't missed
+- [x] **Excel:** under each worker's yellow total, a row for each advance (date, "Advance", amount, note) and a yellow **Balance to pay** (`total − SUM(advances)`, a formula). The team summary gets **Advance** and **Balance to pay** columns (Amount − Advance), with totals. A period with no advances gives exactly the same file as before
+- [x] Security rules (`companies/{id}/advances`, stored apart from employee records): Add needs the right; a worker of this company, an amount above ₹0 and up to ₹10,00,000, a date up to today, stamped with who and the server time; never changed except adding one note at a time (stamped the same way); deleted only by director access (and with the company). Everyone in the company reads them, like rates: the rules can't tell which team a worker is on in a given month, so the app shows supervisors only their own teams' workers. 5 new rules tests (all 113 pass)
+- [x] App tests: pay periods, an advance comes off the period it's dated in, the balance, the Excel rows, formulas and summary columns, the Reports cards and totals, a supervisor sees only their teams', the list per worker, See only changes nothing, adding notes, only the director deletes, the warning when over what was earned, the Advances tab (19 new; all 189 pass)
+- [ ] Emulator: the accountant adds an advance (and sees the warning), adds a note; the director sees it in Reports and the Excel file, deletes a wrong one; a supervisor sees the balance on their Reports tab
+- [ ] **Publish the rules together with the new APK** (with Phases 10 and 11)
+- [ ] Ask the director: should supervisors also see each advance's note, or only the amount and dates (now: amount and dates)?
 
 Feasibility: all of this is possible with the current setup (Flutter + Firestore). The director's phone notification needs Cloud Functions and Cloud Messaging, which the Blaze plan already allows. Order: Phase 10 first, because the accountant's new access, advances and the machinery register depend on it.
 
@@ -525,7 +532,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                          → 6 → 7   ← director dashboard + payroll ready
                               → 8   ← live in the firm
                                    → 9   ← director's changes after the demo
-                                        → 10 → 11 → 12   ← expanded scope (10 and 11 built)
+                                        → 10 → 11 → 12   ← expanded scope (10, 11 and 12 built)
                                         → 13   ← machinery register (planned)
 ```
 

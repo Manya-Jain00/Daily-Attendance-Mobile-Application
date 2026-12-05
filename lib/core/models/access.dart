@@ -41,7 +41,11 @@ enum Perm {
   settingsEdit('settings.edit'),
 
   /// Reports with Dihadi and pay, and the Excel file.
-  reportsSee('reports.see');
+  reportsSee('reports.see'),
+
+  /// Records advance payments and adds notes to them (Phase 12). Everyone
+  /// sees advances where they see pay; only director access deletes one.
+  advancesAdd('advances.add');
 
   const Perm(this.key);
 
@@ -79,12 +83,14 @@ enum Perm {
 
   /// The director's accountant (2026-12-05): sees everything, adds and
   /// changes workers and their daily wage, deactivates and reactivates them.
-  /// Doesn't mark attendance, and deletes nothing.
+  /// Doesn't mark attendance, and deletes nothing. Records advance
+  /// payments (Phase 12).
   static const accountant = {
     ...seeOnly,
     employeesEdit,
     employeesDeactivate,
     ratesEdit,
+    advancesAdd,
   };
 }
 
@@ -130,6 +136,9 @@ class PermArea {
       (Perm.settingsEdit, 'Change (not Personnel)'),
     ]),
     PermArea('Reports and Excel', [(Perm.reportsSee, 'See and share')]),
+    PermArea('Advance payments', [
+      (Perm.advancesAdd, 'Add, and add notes to them'),
+    ]),
   ];
 
   /// The area [perm] is in.

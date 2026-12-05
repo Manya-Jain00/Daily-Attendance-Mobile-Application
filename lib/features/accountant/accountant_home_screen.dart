@@ -10,6 +10,7 @@ import '../../shared/widgets/role_names_scope.dart';
 import '../../shared/widgets/role_shell.dart';
 import '../auth/auth_scope.dart';
 import '../auth/auth_service.dart';
+import '../director/advances_page.dart';
 import '../director/dashboard_page.dart';
 import '../director/people_page.dart';
 import '../director/reports_page.dart';
@@ -124,6 +125,19 @@ class _AccountantHomeScreenState extends State<AccountantHomeScreen> {
             page: ReportsPage(
               key: ObjectKey(attendance),
               repository: attendance,
+            ),
+          ),
+        // Advance payments open from Reports; without Reports, a tab of
+        // their own.
+        if (can(Perm.advancesAdd) && !can(Perm.reportsSee))
+          ShellTab(
+            label: 'Advances',
+            icon: Icons.payments_outlined,
+            selectedIcon: Icons.payments,
+            page: AdvancesPage(
+              key: ObjectKey(attendance),
+              repository: attendance,
+              asTab: true,
             ),
           ),
         if (can(Perm.settingsSee))

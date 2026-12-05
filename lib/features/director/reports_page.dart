@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/data/employee_repository.dart';
 import '../../core/export/attendance_workbook.dart';
 import '../../core/export/xlsx.dart';
+import '../../core/models/advance.dart';
 import '../../core/models/attendance.dart';
 import '../../core/models/attendance_report.dart';
 import '../../core/models/company.dart';
@@ -18,6 +19,7 @@ import '../../shared/widgets/load_state.dart';
 import '../../shared/widgets/month_selector.dart';
 import '../../shared/widgets/person_avatar.dart';
 import '../../shared/widgets/role_names_scope.dart';
+import 'advances_page.dart';
 
 /// Hands a finished file to the phone's share sheet (WhatsApp, email,
 /// Drive, …). [origin] is where the button is, for tablets.
@@ -114,6 +116,7 @@ class _ReportsPageState extends State<ReportsPage> {
   late ReportPeriod _period = ReportPeriod.month(Month.now().previous);
   late Stream<List<Roster>> _rosters;
   late Stream<List<AttendanceSheet>> _sheets;
+  late Stream<List<Advance>> _advances;
   bool _sharing = false;
 
   @override
@@ -127,6 +130,7 @@ class _ReportsPageState extends State<ReportsPage> {
     // Lists for the period's last month reach back 12 months.
     _rosters = _repo.watchRosters(period.to.monthOf);
     _sheets = _repo.watchAttendance(period.from, period.to);
+    _advances = _repo.watchAdvances(period.from, period.to);
   }
 
   void _show(ReportPeriod period) => setState(() => _watch(period));
@@ -186,48 +190,56 @@ class _ReportsPageState extends State<ReportsPage> {
             builder: (context, ratesSnap) =>
                 StreamBuilder<List<AttendanceSheet>>(
                   stream: _sheets,
-                  builder: (context, sheetsSnap) {
-                    final loading = loadStateFor([
-                      teamsSnap,
-                      employeesSnap,
-                      rostersSnap,
-                      ratesSnap,
-                      sheetsSnap,
-                    ]);
-                    final header = _PeriodBar(
-                      period: _period,
-                      onMonth: (m) => _show(ReportPeriod.month(m)),
-                      onPickDates: _pickDates,
-                    );
-                    if (loading != null) {
-                      return Column(
-                        children: [
-                          const SizedBox(height: 8),
-                          header,
-                          Expanded(child: loading),
-                        ],
-                      );
-                    }
-                    final mine = _repo.myTeamIds.toSet();
-                    final teams = [
-                      for (final t in teamsSnap.data!)
-                        if (!_ownTeamsOnly || mine.contains(t.id)) t,
-                    ];
-                    final report = AttendanceReport(
-                      period: _period,
-                      employees: employeesSnap.data!,
-                      rosters: rostersSnap.data!,
-                      teamIds: teams.map((t) => t.id),
-                      sheets: [
-                        for (final s in sheetsSnap.data!)
-                          if (!_ownTeamsOnly || mine.contains(s.teamId)) s,
-                      ],
-                      rates: ratesSnap.data!,
-                    );
-                    return _buildReport(header, report, {
-                      for (final t in teams) t.id: t.name,
-                    });
-                  },
+                  builder: (context, sheetsSnap) =>
+                      StreamBuilder<List<Advance>>(
+                        stream: _advances,
+                        builder: (context, advancesSnap) {
+                          final loading = loadStateFor([
+                            teamsSnap,
+                            employeesSnap,
+                            rostersSnap,
+                            ratesSnap,
+                            sheetsSnap,
+                            advancesSnap,
+                          ]);
+                          final header = _PeriodBar(
+                            period: _period,
+                            onMonth: (m) => _show(ReportPeriod.month(m)),
+                            onPickDates: _pickDates,
+                            onPeriod: _show,
+                          );
+                          if (loading != null) {
+                            return Column(
+                              children: [
+                                const SizedBox(height: 8),
+                                header,
+                                Expanded(child: loading),
+                              ],
+                            );
+                          }
+                          final mine = _repo.myTeamIds.toSet();
+                          final teams = [
+                            for (final t in teamsSnap.data!)
+                              if (!_ownTeamsOnly || mine.contains(t.id)) t,
+                          ];
+                          final report = AttendanceReport(
+                            period: _period,
+                            employees: employeesSnap.data!,
+                            rosters: rostersSnap.data!,
+                            teamIds: teams.map((t) => t.id),
+                            sheets: [
+                              for (final s in sheetsSnap.data!)
+                                if (!_ownTeamsOnly || mine.contains(s.teamId))
+                                  s,
+                            ],
+                            rates: ratesSnap.data!,
+                            advances: advancesSnap.data!,
+                          );
+                          return _buildReport(header, report, {
+                            for (final t in teams) t.id: t.name,
+                          });
+                        },
+                      ),
                 ),
           ),
         ),
@@ -242,10 +254,28 @@ class _ReportsPageState extends State<ReportsPage> {
   ) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
+    // Director and Custom access; supervisors see their workers' advances
+    // on each card below.
+    final advancesButton = _ownTeamsOnly
+        ? null
+        : OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    AdvancesPage(repository: _repo, period: report.period),
+              ),
+            ),
+            icon: const Icon(Icons.payments_outlined),
+            label: const Text('Advance payments'),
+          );
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
         header,
+        if (report.rows.isEmpty && advancesButton != null) ...[
+          advancesButton,
+          const SizedBox(height: 8),
+        ],
         if (report.rows.isEmpty)
           SizedBox(
             height: 320,
@@ -258,7 +288,7 @@ class _ReportsPageState extends State<ReportsPage> {
             ),
           )
         else ...[
-          _TotalsCard(report: report),
+          _TotalsCard(report: report, ownTeamsOnly: _ownTeamsOnly),
           const SizedBox(height: 12),
           Builder(
             builder: (context) => FilledButton.icon(
@@ -275,12 +305,19 @@ class _ReportsPageState extends State<ReportsPage> {
               label: const Text('Share as Excel file'),
             ),
           ),
+          if (advancesButton != null) ...[
+            const SizedBox(height: 8),
+            advancesButton,
+          ],
           const SizedBox(height: 8),
           Text(
             [
               'Dihadi: 8 hours is 1 day, rounded to the nearest half hour.',
               'Pay is Dihadi × the daily rate set on each '
                   "${namesOf(context).employee.word}'s details.",
+              if (report.hasAdvances)
+                'Advances given on these dates come off it: Balance to pay '
+                    'is pay less advances.',
               'Days nobody marked are not counted.',
               if (_ownTeamsOnly) 'Only your teams are shown.',
               if (!_ownTeamsOnly)
@@ -304,11 +341,15 @@ class _PeriodBar extends StatelessWidget {
     required this.period,
     required this.onMonth,
     required this.onPickDates,
+    required this.onPeriod,
   });
 
   final ReportPeriod period;
   final ValueChanged<Month> onMonth;
   final VoidCallback onPickDates;
+
+  /// A pay period (1–15 or 16–end) of the month shown.
+  final ValueChanged<ReportPeriod> onPeriod;
 
   @override
   Widget build(BuildContext context) {
@@ -336,6 +377,18 @@ class _PeriodBar extends StatelessWidget {
           spacing: 8,
           alignment: WrapAlignment.center,
           children: [
+            if (month != null) ...[
+              ActionChip(
+                label: const Text('1–15'),
+                onPressed: () =>
+                    onPeriod(payPeriodOf(Day(month.year, month.month, 1))),
+              ),
+              ActionChip(
+                label: const Text('16–end'),
+                onPressed: () =>
+                    onPeriod(payPeriodOf(Day(month.year, month.month, 16))),
+              ),
+            ],
             ActionChip(
               avatar: const Icon(Icons.date_range_outlined, size: 18),
               label: const Text('Custom dates'),
@@ -356,9 +409,12 @@ class _PeriodBar extends StatelessWidget {
 
 /// Everyone together: total Dihadi, and anything that needs a look.
 class _TotalsCard extends StatelessWidget {
-  const _TotalsCard({required this.report});
+  const _TotalsCard({required this.report, required this.ownTeamsOnly});
 
   final AttendanceReport report;
+
+  /// A supervisor's report: advances to other teams' workers aren't theirs.
+  final bool ownTeamsOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -377,6 +433,12 @@ class _TotalsCard extends StatelessWidget {
             'no daily rate, so their pay is not worked out. The '
             "${names.director.word} sets it on the ${names.employee.word}'s "
             'details.',
+      if (!ownTeamsOnly && report.advancesLeftOut.isNotEmpty)
+        '${report.advancesLeftOut.length} '
+            '${report.advancesLeftOut.length == 1 ? 'advance is' : 'advances are'} '
+            'for ${names.employee.words} on no team list and not marked on '
+            'these dates, so not taken off here: '
+            '${report.advancesLeftOut.map((a) => '${a.empName} ${moneyText(a.amount)}').join(', ')}.',
     ];
     Widget figure(String label, String value) => Expanded(
       child: Column(
@@ -414,6 +476,15 @@ class _TotalsCard extends StatelessWidget {
                 figure('Total pay', moneyText(report.pay)),
               ],
             ),
+            if (report.hasAdvances) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  figure('Advances', moneyText(report.advance)),
+                  figure('Balance to pay', moneyText(report.balance)),
+                ],
+              ),
+            ],
             for (final w in warnings) ...[
               const SizedBox(height: 8),
               Row(
@@ -542,6 +613,29 @@ class _EmployeeCard extends StatelessWidget {
                 '${moneyText(rate)} a day',
                 style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
+            if (row.advances.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                [
+                  'Advance ${moneyText(row.advance)}',
+                  if (row.balance case final balance?)
+                    'Balance to pay ${moneyText(balance)}',
+                ].join(' · '),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: (row.balance ?? 0) < 0
+                      ? theme.colorScheme.error
+                      : null,
+                ),
+              ),
+              Text(
+                [
+                  for (final a in row.advances)
+                    '${moneyText(a.amount)} on ${a.date.day} '
+                        '${a.date.monthOf.name.substring(0, 3)}',
+                ].join(', '),
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+            ],
             const SizedBox(height: 4),
             Text(
               extras.join(' · '),

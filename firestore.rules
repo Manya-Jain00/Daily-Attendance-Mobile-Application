@@ -28,6 +28,9 @@ rules_version = '2';
 //   companies/{companyId}/notes     notes for the director: a worker was
 //                                   deactivated (or deleted while active),
 //                                   by whom and when
+//   companies/{companyId}/advances  advance payments to workers (Phase 12):
+//                                   who, the date given, amount, note, who
+//                                   entered it; never changed, only noted
 //   companies/{companyId}/deletedPeople people who logged in and were
 //                                   deleted, keyed by their number, so their
 //                                   past entries still show who they were
@@ -132,7 +135,7 @@ service cloud.firestore {
               'rates.edit', 'teams.see', 'teams.edit', 'teams.delete',
               'people.see', 'people.edit', 'people.deactivate',
               'people.delete', 'settings.see', 'settings.edit',
-              'reports.see'];
+              'reports.see', 'advances.add'];
     }
 
     // Only Custom access has rights listed; the others have none.
@@ -870,6 +873,71 @@ service cloud.firestore {
         allow delete: if closedBy(companyId);
       }
 
+      // Advance payments (Phase 12): part of a worker's wages paid before
+      // pay day, taken off the pay of the period its date falls in.
+      // Everyone in the company reads them, like rates (the app shows a
+      // supervisor only their own teams' workers). Director access and
+      // Custom access with advances.add record one, stamped with who and the
+      // server time, for a worker of this company, dated up to today. Never
+      // changed: a mistake gets a note, added and never changed (notes is a
+      // map, and lastNoteId names the one note this write adds). Only
+      // director access deletes one, so a wrong advance can be entered
+      // again.
+      match /advances/{advanceId} {
+        function validNoteText(text) {
+          return text is string && text.trim().size() > 0 && text.size() <= 200;
+        }
+
+        function validAdvance(data) {
+          return data.keys().hasOnly(['empId', 'empName', 'date', 'amount',
+                                      'note', 'byPhone', 'byName', 'at'])
+            && data.empId is string
+            && exists(/databases/$(database)/documents/companies/$(companyId)/employees/$(data.empId))
+            && validName(data.empName)
+            && data.date is string
+            && data.date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+            // The phone's local date, so a day ahead for the time-zone gap.
+            && timestamp.date(int(data.date.split('-')[0]),
+                              int(data.date.split('-')[1]),
+                              int(data.date.split('-')[2]))
+                 <= request.time + duration.value(1, 'd')
+            && data.amount is number
+            && data.amount > 0
+            && data.amount <= 1000000
+            && (!('note' in data) || validNoteText(data.note))
+            && data.byPhone == myPhone()
+            && data.byName is string
+            && data.byName.size() <= 100
+            && data.at == request.time;
+        }
+
+        // One new note, the others exactly as they were.
+        function noteAdded(before, after) {
+          let added = after.notes.diff(before.get('notes', {}));
+          return after.diff(before).affectedKeys().hasOnly(['notes', 'lastNoteId'])
+            && after.notes is map
+            && after.notes.size() <= 50
+            && after.lastNoteId is string
+            && added.addedKeys() == [after.lastNoteId].toSet()
+            && added.changedKeys().size() == 0
+            && added.removedKeys().size() == 0
+            && after.notes[after.lastNoteId].keys().hasOnly(
+                 ['text', 'byPhone', 'byName', 'at'])
+            && validNoteText(after.notes[after.lastNoteId].text)
+            && after.notes[after.lastNoteId].byPhone == myPhone()
+            && after.notes[after.lastNoteId].byName is string
+            && after.notes[after.lastNoteId].byName.size() <= 100
+            && after.notes[after.lastNoteId].at == request.time;
+        }
+
+        allow read: if isActiveMemberOf(companyId);
+        allow create: if can(companyId, 'advances.add')
+          && validAdvance(request.resource.data);
+        allow update: if can(companyId, 'advances.add')
+          && noteAdded(resource.data, request.resource.data);
+        allow delete: if isDirectorOf(companyId);
+      }
+
       // Anything else under a company: only the director. The collections above
       // are left out here, or this would bypass their checks (rules that
       // match the same document are combined with OR). {subcollection}
@@ -880,7 +948,7 @@ service cloud.firestore {
           if !(subcollection in ['designations', 'teams', 'employees',
                                  'rates', 'rosters', 'attendance',
                                  'deletedPeople', 'aadhaar', 'notes',
-                                 'supervisorDays'])
+                                 'supervisorDays', 'advances'])
           && isDirectorOf(companyId);
       }
     }

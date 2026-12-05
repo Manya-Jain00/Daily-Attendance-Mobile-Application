@@ -631,7 +631,8 @@ void main() {
         'Sees attendance, employees, teams, people who log in, settings, and '
         'reports and Excel. Can also change: Employees: add and change, and '
         'their team lists; deactivate and turn back on. Daily rates and pay: '
-        'set and change daily rates.',
+        'set and change daily rates. Advance payments: add, and add notes '
+        'to them.',
       );
     });
 

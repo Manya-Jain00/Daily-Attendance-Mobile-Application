@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/access.dart';
+import '../models/advance.dart';
 import '../models/app_user.dart';
 import '../location/location_service.dart';
 import '../models/attendance.dart';
@@ -135,6 +136,30 @@ abstract class EmployeeRepository {
 
   /// Sets or (with null) removes [empId]'s daily rate ([Perm.ratesEdit]).
   Future<void> setRate(String empId, double? rate);
+
+  // ---- Advance payments (Phase 12) --------------------------------------
+
+  /// Advances given from [from] to [to] (their dates), both included.
+  /// Everyone in the company may read them, like rates.
+  Stream<List<Advance>> watchAdvances(Day from, Day to);
+
+  /// Records an advance to [empId] given on [date] ([Perm.advancesAdd]),
+  /// stamped with who entered it and the server time. Never changed after.
+  Future<void> addAdvance({
+    required String empId,
+    required String empName,
+    required Day date,
+    required double amount,
+    String note = '',
+  });
+
+  /// Adds a note to an advance, e.g. to point out a mistake
+  /// ([Perm.advancesAdd]). Notes are never changed or removed.
+  Future<void> addAdvanceNote(String advanceId, String text);
+
+  /// Deletes a wrong advance, so it can be entered again. Director access
+  /// only.
+  Future<void> deleteAdvance(String advanceId);
 
   /// Saves [teamId]'s list for [month].
   Future<void> saveRoster(String teamId, Month month, List<String> empIds);

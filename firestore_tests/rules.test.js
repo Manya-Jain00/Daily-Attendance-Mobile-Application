@@ -2474,3 +2474,152 @@ describe("supervisors' own attendance (Phase 11)", () => {
     await assertSucceeds(deleteDoc(ref(as(P.ceo1), P.sup1, dayKey())));
   });
 });
+
+describe('advance payments (Phase 12)', () => {
+  const c1 = (...path) => (db) => doc(db, 'companies', 'c1', ...path);
+  const today = new Date().toISOString().slice(0, 10);
+  const ph = { acct: P.acc1, viewer: P.new1, partner: P.owner };
+
+  beforeEach(async () => {
+    await seedCompany();
+    await seed(async (db) => {
+      await setDoc(c1('designations', 'acct')(db), {
+        name: 'Accountant',
+        access: 'accountant',
+        perms: [...SEE_ONLY, 'advances.add'],
+      });
+      await setDoc(c1('designations', 'viewer')(db), {
+        name: 'Viewer',
+        access: 'accountant',
+        perms: SEE_ONLY,
+      });
+      const person = (phone, role, designationId, perms = []) =>
+        setDoc(doc(db, 'users', phone), {
+          companyId: 'c1',
+          role,
+          name: designationId,
+          phone,
+          teamIds: [],
+          active: true,
+          designationId,
+          perms,
+        });
+      await person(ph.acct, 'accountant', 'acct', [...SEE_ONLY, 'advances.add']);
+      await person(ph.viewer, 'accountant', 'viewer', SEE_ONLY);
+      await person(ph.partner, 'director', 'partner');
+      await setDoc(c1('employees', 'E1')(db), {
+        empId: 'E1',
+        name: 'Asha',
+        designation: '',
+        active: true,
+      });
+      await setDoc(c1('advances', 'old')(db), {
+        empId: 'E1',
+        empName: 'Asha',
+        date: '2026-11-07',
+        amount: 5000,
+        byPhone: P.acc1,
+        byName: 'Meena',
+        at: new Date(),
+      });
+    });
+  });
+
+  const advance = (phone, extra = {}) => ({
+    empId: 'E1',
+    empName: 'Asha',
+    date: today,
+    amount: 500,
+    note: 'For a wedding',
+    byPhone: phone,
+    byName: 'Meena',
+    at: serverTimestamp(),
+    ...extra,
+  });
+  const add = (phone, extra) =>
+    setDoc(doc(collection(as(phone), 'companies', 'c1', 'advances')), advance(phone, extra));
+  const note = (phone, id = 'n1', extra = {}) =>
+    updateDoc(c1('advances', 'old')(as(phone)), {
+      [`notes.${id}`]: {
+        text: 'Should be ₹500',
+        byPhone: phone,
+        byName: 'Meena',
+        at: serverTimestamp(),
+        ...extra,
+      },
+      lastNoteId: id,
+    });
+
+  test('director access and advances.add record one; others are refused', async () => {
+    await assertSucceeds(add(ph.acct));
+    await assertSucceeds(add(P.ceo1));
+    await assertSucceeds(add(ph.partner));
+    await assertFails(add(ph.viewer));
+    await assertFails(add(P.sup1));
+    await assertFails(add(P.ceo2));
+  });
+
+  test('an advance must be valid: a worker of the company, an amount, up to today, stamped', async () => {
+    // A past date, and no note.
+    const { note: _, ...withoutNote } = advance(ph.acct, { date: '2026-11-07' });
+    await assertSucceeds(
+      setDoc(doc(collection(as(ph.acct), 'companies', 'c1', 'advances')), withoutNote),
+    );
+    await assertFails(add(ph.acct, { empId: 'NOBODY' }));
+    await assertFails(add(ph.acct, { amount: 0 }));
+    await assertFails(add(ph.acct, { amount: -100 }));
+    await assertFails(add(ph.acct, { amount: '500' }));
+    await assertFails(add(ph.acct, { amount: 2000000 }));
+    await assertFails(add(ph.acct, { date: '2099-01-01' }));
+    await assertFails(add(ph.acct, { date: '7-11-2026' }));
+    await assertFails(add(ph.acct, { byPhone: P.ceo1 }));
+    await assertFails(add(ph.acct, { at: new Date(2020, 0, 1) }));
+    await assertFails(add(ph.acct, { note: 'x'.repeat(201) }));
+    await assertFails(add(ph.acct, { extra: true }));
+  });
+
+  test('everyone in the company reads advances; other firms do not', async () => {
+    for (const phone of [P.ceo1, ph.acct, ph.viewer, P.sup1]) {
+      await assertSucceeds(getDoc(c1('advances', 'old')(as(phone))));
+    }
+    await assertFails(getDoc(c1('advances', 'old')(as(P.ceo2))));
+    await assertFails(getDoc(c1('advances', 'old')(as(P.sup2))));
+  });
+
+  test('a saved advance never changes; a note can be added, never changed or removed', async () => {
+    const ref = c1('advances', 'old');
+    await assertFails(updateDoc(ref(as(ph.acct)), { amount: 500 }));
+    await assertFails(updateDoc(ref(as(P.ceo1)), { date: '2026-11-08' }));
+    await assertSucceeds(note(ph.acct, 'n1'));
+    await assertSucceeds(note(P.ceo1, 'n2', { text: 'Checked' }));
+    // Changing or removing an earlier note, or two at once.
+    await assertFails(
+      updateDoc(ref(as(ph.acct)), {
+        'notes.n1': { text: 'Changed', byPhone: ph.acct, byName: 'Meena', at: serverTimestamp() },
+        lastNoteId: 'n1',
+      }),
+    );
+    await assertFails(updateDoc(ref(as(ph.acct)), { 'notes.n1': deleteField(), lastNoteId: 'n1' }));
+    await assertFails(
+      updateDoc(ref(as(ph.acct)), {
+        'notes.n3': { text: 'a', byPhone: ph.acct, byName: 'M', at: serverTimestamp() },
+        'notes.n4': { text: 'b', byPhone: ph.acct, byName: 'M', at: serverTimestamp() },
+        lastNoteId: 'n3',
+      }),
+    );
+    // Notes are stamped with the writer and the server time, and not empty.
+    await assertFails(note(ph.acct, 'n5', { byPhone: P.ceo1 }));
+    await assertFails(note(ph.acct, 'n6', { at: new Date(2020, 0, 1) }));
+    await assertFails(note(ph.acct, 'n7', { text: '  ' }));
+    // Without advances.add, no notes.
+    await assertFails(note(ph.viewer, 'n8'));
+    await assertFails(note(P.sup1, 'n9'));
+  });
+
+  test('only director access deletes an advance', async () => {
+    await assertFails(deleteDoc(c1('advances', 'old')(as(ph.acct))));
+    await assertFails(deleteDoc(c1('advances', 'old')(as(P.sup1))));
+    await assertFails(deleteDoc(c1('advances', 'old')(as(P.ceo2))));
+    await assertSucceeds(deleteDoc(c1('advances', 'old')(as(ph.partner))));
+  });
+});

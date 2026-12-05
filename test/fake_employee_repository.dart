@@ -5,6 +5,7 @@ import 'package:daily_attendance/core/data/company_repository.dart';
 import 'package:daily_attendance/core/data/employee_repository.dart';
 import 'package:daily_attendance/core/location/location_service.dart';
 import 'package:daily_attendance/core/models/access.dart';
+import 'package:daily_attendance/core/models/advance.dart';
 import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/models/attendance.dart';
 import 'package:daily_attendance/core/models/company.dart';
@@ -250,6 +251,83 @@ class FakeEmployeeRepository implements EmployeeRepository {
     } else {
       rates[empId] = rate;
     }
+    _changed();
+  }
+
+  // ---- Advance payments ---------------------------------------------------
+
+  final advances = <Advance>[];
+
+  /// The time advances and their notes are stamped with.
+  DateTime advanceAt = DateTime(2026, 11, 27, 11, 30);
+
+  @override
+  Stream<List<Advance>> watchAdvances(Day from, Day to) => _watch(
+    () => [
+      for (final a in advances)
+        if (!(a.date < from) && !(a.date > to)) a,
+    ]..sort(Advance.newestFirst),
+  );
+
+  @override
+  Future<void> addAdvance({
+    required String empId,
+    required String empName,
+    required Day date,
+    required double amount,
+    String note = '',
+  }) async {
+    if (failNextSave case final message?) {
+      failNextSave = null;
+      throw DataFailure(message);
+    }
+    advances.add(
+      Advance(
+        id: 'a${advances.length + 1}',
+        empId: empId,
+        empName: empName,
+        date: date,
+        amount: amount,
+        note: note.trim(),
+        byPhone: phone,
+        byName: name,
+        at: advanceAt,
+      ),
+    );
+    _changed();
+  }
+
+  @override
+  Future<void> addAdvanceNote(String advanceId, String text) async {
+    final i = advances.indexWhere((a) => a.id == advanceId);
+    final a = advances[i];
+    advances[i] = Advance(
+      id: a.id,
+      empId: a.empId,
+      empName: a.empName,
+      date: a.date,
+      amount: a.amount,
+      note: a.note,
+      byPhone: a.byPhone,
+      byName: a.byName,
+      at: a.at,
+      notes: [
+        ...a.notes,
+        AdvanceNote(
+          id: 'n${a.notes.length + 1}',
+          text: text.trim(),
+          byPhone: phone,
+          byName: name,
+          at: advanceAt,
+        ),
+      ],
+    );
+    _changed();
+  }
+
+  @override
+  Future<void> deleteAdvance(String advanceId) async {
+    advances.removeWhere((a) => a.id == advanceId);
     _changed();
   }
 

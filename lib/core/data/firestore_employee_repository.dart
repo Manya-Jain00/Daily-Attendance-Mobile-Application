@@ -4,8 +4,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../location/location_service.dart';
 import '../models/access.dart';
+import '../models/advance.dart';
 import '../models/app_user.dart';
 import '../models/attendance.dart';
+import '../models/attendance_report.dart';
 import '../models/company.dart';
 import '../models/day.dart';
 import '../models/employee.dart';
@@ -350,6 +352,69 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
         ? ref.delete()
         : ref.set({'rate': rate, 'updatedAt': FieldValue.serverTimestamp()});
   });
+
+  // ---- Advance payments (Phase 12) --------------------------------------
+
+  CollectionReference<Map<String, dynamic>> get _advances =>
+      _company.collection('advances');
+
+  /// A range on one field only, so no extra index is needed.
+  @override
+  Stream<List<Advance>> watchAdvances(Day from, Day to) => friendlyErrors(
+    _advances
+        .where('date', isGreaterThanOrEqualTo: from.key)
+        .where('date', isLessThanOrEqualTo: to.key)
+        .snapshots()
+        .map(
+          (q) =>
+              q.docs
+                  .map((d) => Advance.fromMap(d.id, plainData(d.data())))
+                  .nonNulls
+                  .toList()
+                ..sort(Advance.newestFirst),
+        ),
+  );
+
+  @override
+  Future<void> addAdvance({
+    required String empId,
+    required String empName,
+    required Day date,
+    required double amount,
+    String note = '',
+  }) => guardFirestore(
+    () => _advances.add({
+      'empId': empId,
+      'empName': empName.trim().isEmpty ? empId : empName.trim(),
+      'date': date.key,
+      'amount': roundMoney(amount),
+      if (note.trim().isNotEmpty) 'note': note.trim(),
+      'byPhone': supervisor.phone,
+      'byName': supervisor.name,
+      'at': FieldValue.serverTimestamp(),
+    }),
+  );
+
+  /// Notes are a map keyed by a new id, and `lastNoteId` names the one
+  /// added: the rules check that only that one is new.
+  @override
+  Future<void> addAdvanceNote(String advanceId, String text) =>
+      guardFirestore(() {
+        final id = _advances.doc().id;
+        return _advances.doc(advanceId).update({
+          'notes.$id': {
+            'text': text.trim(),
+            'byPhone': supervisor.phone,
+            'byName': supervisor.name,
+            'at': FieldValue.serverTimestamp(),
+          },
+          'lastNoteId': id,
+        });
+      });
+
+  @override
+  Future<void> deleteAdvance(String advanceId) =>
+      guardFirestore(() => _advances.doc(advanceId).delete());
 
   @override
   Future<void> saveRoster(String teamId, Month month, List<String> empIds) =>

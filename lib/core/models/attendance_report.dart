@@ -1,3 +1,4 @@
+import 'advance.dart';
 import 'attendance.dart';
 import 'day.dart';
 import 'day_value.dart';
@@ -109,7 +110,9 @@ class ReportRow {
     required this.teamIds,
     required List<EmployeeDay> days,
     this.rate,
-  }) : summary = HistorySummary(days),
+    List<Advance> advances = const [],
+  }) : advances = [...advances]..sort((a, b) => a.date.compareTo(b.date)),
+       summary = HistorySummary(days),
        days = [for (final d in days.reversed) ReportDay(d)]
          ..sort((a, b) => a.date.compareTo(b.date));
 
@@ -137,6 +140,16 @@ class ReportRow {
 
   /// Dihadi × rate, rounded to the paisa; null without a rate.
   double? get pay => rate == null ? null : roundMoney(dihadi * rate!);
+
+  /// Advances given to them on the period's dates, oldest first.
+  final List<Advance> advances;
+
+  /// The advances added up (₹).
+  double get advance => roundMoney(advances.fold(0, (s, a) => s + a.amount));
+
+  /// What is still to be paid: pay − advances. Null without a rate. Below
+  /// zero when they were given more than they earned.
+  double? get balance => pay == null ? null : roundMoney(pay! - advance);
 }
 
 /// Rounds to 2 decimal places (paise).
@@ -156,6 +169,7 @@ class AttendanceReport {
     required Iterable<String> teamIds,
     required Iterable<AttendanceSheet> sheets,
     Map<String, double> rates = const {},
+    Iterable<Advance> advances = const [],
   }) {
     final inPeriod = [
       for (final s in sheets)
@@ -182,6 +196,11 @@ class AttendanceReport {
       });
     }
 
+    final advancesOf = <String, List<Advance>>{};
+    for (final a in advances) {
+      if (period.contains(a.date)) (advancesOf[a.empId] ??= []).add(a);
+    }
+
     final rows = [
       for (final MapEntry(key: empId, value: teams) in teamsOf.entries)
         ReportRow(
@@ -191,12 +210,17 @@ class AttendanceReport {
           teamIds: teams.toList(),
           days: historyOf(empId, inPeriod),
           rate: rates[empId],
+          advances: advancesOf[empId] ?? const [],
         ),
     ]..sort((a, b) => Employee.compareByEmpId(a.employee, b.employee));
-    return AttendanceReport._(period, rows);
+    final listed = {for (final r in rows) r.employee.empId};
+    return AttendanceReport._(period, rows, [
+      for (final MapEntry(key: empId, value: list) in advancesOf.entries)
+        if (!listed.contains(empId)) ...list,
+    ]);
   }
 
-  AttendanceReport._(this.period, this.rows);
+  AttendanceReport._(this.period, this.rows, this.advancesLeftOut);
 
   final ReportPeriod period;
 
@@ -207,6 +231,20 @@ class AttendanceReport {
 
   /// Everyone's pay added up (people without a rate count as 0).
   double get pay => roundMoney(rows.fold(0, (sum, r) => sum + (r.pay ?? 0)));
+
+  /// Everyone's advances added up.
+  double get advance => roundMoney(rows.fold(0, (sum, r) => sum + r.advance));
+
+  /// Everyone's pay less their advances (people without a rate count as 0
+  /// pay, so their advances still come off).
+  double get balance => roundMoney(pay - advance);
+
+  /// Whether anyone in the report was given an advance.
+  bool get hasAdvances => rows.any((r) => r.advances.isNotEmpty);
+
+  /// Advances in the period for people who aren't in the report (on no
+  /// team's list and never marked), so they can be pointed out.
+  final List<Advance> advancesLeftOut;
 
   /// People with no daily rate set.
   List<ReportRow> get withoutRate => [

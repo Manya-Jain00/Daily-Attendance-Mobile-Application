@@ -88,7 +88,8 @@ String accessDescription(UserRole access) => switch (access) {
         'the company.',
   UserRole.accountant =>
     'You tick what they can do, area by area: attendance, employees, '
-        'daily rates, teams, people, settings and reports.',
+        'daily rates, teams, people, settings, reports and advance '
+        'payments.',
   UserRole.supervisor =>
     'Marks attendance for the teams they are given on the People tab, and '
         "sees their teams' pay in Reports.",
@@ -116,9 +117,10 @@ String permsDescription(Set<Perm> perms) {
   final does = [
     for (final area in PermArea.all)
       if ([
-        for (final (perm, label) in area.perms)
-          if (perm != area.see && perms.contains(perm)) _lowerFirst(label),
-      ] case final labels when labels.isNotEmpty)
+            for (final (perm, label) in area.perms)
+              if (perm != area.see && perms.contains(perm)) _lowerFirst(label),
+          ]
+          case final labels when labels.isNotEmpty)
         '${area.label}: ${labels.join('; ')}.',
   ];
   if (sees.isEmpty && does.isEmpty) {

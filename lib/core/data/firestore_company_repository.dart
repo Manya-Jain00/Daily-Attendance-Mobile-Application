@@ -361,6 +361,7 @@ class FirestoreCompanyRepository implements CompanyRepository {
     'designations',
     'deletedPeople',
     'notes',
+    'advances',
   ];
 
   @override
