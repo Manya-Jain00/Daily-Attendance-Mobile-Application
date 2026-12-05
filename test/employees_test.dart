@@ -311,7 +311,7 @@ void main() {
     expect(find.text('Employee'), findsOneWidget);
     expect(find.text('Save changes'), findsNothing);
     expect(find.byType(Switch), findsNothing);
-    expect(find.textContaining('Only the director can change'), findsOneWidget);
+    expect(find.textContaining('Only the director, and those they allow, can change'), findsOneWidget);
     final name = tester.widget<TextField>(
       find.descendant(
         of: find.widgetWithText(TextFormField, 'Name'),

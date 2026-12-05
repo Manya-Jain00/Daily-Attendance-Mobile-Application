@@ -104,6 +104,42 @@ String permsLabel(Set<Perm> perms) {
   return 'Custom';
 }
 
+/// What a Custom set of rights lets someone do, area by area, for the
+/// People form: "Sees attendance, employees, … Can also: Employees: add and
+/// change, …; deactivate and turn back on. Daily rates and pay: …".
+String permsDescription(Set<Perm> perms) {
+  final sees = [
+    for (final area in PermArea.all)
+      if (area.see case final see? when perms.contains(see))
+        _lowerFirst(area.label),
+  ];
+  final does = [
+    for (final area in PermArea.all)
+      if ([
+        for (final (perm, label) in area.perms)
+          if (perm != area.see && perms.contains(perm)) _lowerFirst(label),
+      ] case final labels when labels.isNotEmpty)
+        '${area.label}: ${labels.join('; ')}.',
+  ];
+  if (sees.isEmpty && does.isEmpty) {
+    return 'Nothing is ticked yet, so they see an empty screen.';
+  }
+  return [
+    if (sees.isNotEmpty) 'Sees ${_listed(sees)}.',
+    if (does.isNotEmpty) 'Can also change: ${does.join(' ')}',
+    if (does.isEmpty) 'Changes nothing.',
+  ].join(' ');
+}
+
+/// "a, b, and c" (the comma before "and" keeps "reports and Excel" whole).
+String _listed(List<String> items) => items.length < 2
+    ? items.join()
+    : '${items.sublist(0, items.length - 1).join(', ')}, and ${items.last}';
+
+/// "Reports and Excel" as "reports and Excel".
+String _lowerFirst(String s) =>
+    s.isEmpty ? s : s[0].toLowerCase() + s.substring(1);
+
 /// "Same as director", "Supervisor", or for Custom "See only" etc.
 String designationSummary(Designation d) => d.access == UserRole.accountant
     ? permsLabel(d.perms)

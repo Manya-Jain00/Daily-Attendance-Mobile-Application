@@ -628,8 +628,9 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
               Text(
                 [
                   if (!employee.active) 'Inactive: has left the company.',
-                  'Only the ${namesOf(context).director.word} can change these details or '
-                      'deactivate ${namesOf(context).employee.aWord}.',
+                  'Only the ${namesOf(context).director.word}, and those '
+                      'they allow, can change these details or deactivate '
+                      '${namesOf(context).employee.aWord}.',
                 ].join(' '),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,

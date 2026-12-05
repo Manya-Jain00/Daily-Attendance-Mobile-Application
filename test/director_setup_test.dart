@@ -624,6 +624,23 @@ void main() {
     });
   });
 
+  group('permsDescription', () {
+    test('the Accountant set: what they see and what they change', () {
+      expect(
+        permsDescription(Perm.accountant),
+        'Sees attendance, employees, teams, people who log in, settings, and '
+        'reports and Excel. Can also change: Employees: add and change, and '
+        'their team lists; deactivate and turn back on. Daily rates and pay: '
+        'set and change daily rates.',
+      );
+    });
+
+    test('See only changes nothing; nothing ticked says so', () {
+      expect(permsDescription(Perm.seeOnly), endsWith('Changes nothing.'));
+      expect(permsDescription({}), contains('empty screen'));
+    });
+  });
+
   group('GeoPoint.parse', () {
     test('reads coordinates copied from Google Maps', () {
       expect(

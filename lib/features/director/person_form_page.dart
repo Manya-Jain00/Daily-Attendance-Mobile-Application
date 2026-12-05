@@ -356,8 +356,11 @@ class _PersonFormPageState extends State<PersonFormPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              '${designationSummary(_designation)}. '
-              '${accessDescription(_designation.access)}',
+              _designation.access == UserRole.accountant
+                  ? '${designationSummary(_designation)}: '
+                        '${permsDescription(_designation.perms)}'
+                  : '${designationSummary(_designation)}. '
+                        '${accessDescription(_designation.access)}',
               style: theme.textTheme.bodySmall?.copyWith(color: muted),
             ),
             const SizedBox(height: 16),
