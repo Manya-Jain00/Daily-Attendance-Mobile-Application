@@ -55,3 +55,7 @@ ui-debug.log
 # Firebase config (project-specific; regenerate with `flutterfire configure`)
 /android/app/google-services.json
 /lib/firebase_options.dart
+
+# Firebase emulator test data (firebase emulators:start --import/--export-on-exit)
+/emulator-data/
+*-debug.log

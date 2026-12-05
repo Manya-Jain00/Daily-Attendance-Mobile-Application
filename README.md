@@ -17,6 +17,20 @@ flutterfire configure
 flutter run
 ```
 
+### Testing on this computer (no live data)
+
+Until Phases 10–13 are all finished, nothing new is deployed and no new APK is shipped (the app isn't in use yet, 2026-12-05). Each phase is tested on the Android emulator against the **Firebase emulators**, so the live project is never touched:
+
+```
+firebase emulators:start --project daily-attendance-b1b1e --import=./emulator-data --export-on-exit=./emulator-data
+flutter run --dart-define=EMULATORS=true
+```
+
+- The first command runs the login, the database (with this repo's `firestore.rules`) and the Cloud Function locally, at http://localhost:4000. It needs Java (Android Studio's: `JAVA_HOME=D:\Android studio\Android studio\jbr`) and `npm install` in `functions/` once. Test data is saved to `emulator-data/` (not in git) when it is stopped with Ctrl+C
+- Login codes aren't sent by SMS: any number works, and its code is in http://localhost:4000/auth (or the emulator's log)
+- Only debug builds can use the emulators; a release APK always uses the live project
+- The phone notification is the one thing it can't fully show: the function runs, but a real notification needs the live deploy
+
 ---
 
 ## Roles
@@ -391,7 +405,7 @@ The director set up a company with one number, then had to start again with anot
 **Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
 
 ### Expanded scope (director's requests, 2026-12-05)
-Phase 10's access levels are built (2026-12-05); the rest is planned. More requests are still to come, so the order and contents may change before work starts. Each phase lists the questions to settle with the director first.
+Phase 10 is built (2026-12-05), to be tested on the emulator and released together with Phases 11–13; the rest is planned. More requests are still to come, so the order and contents may change before work starts. Each phase lists the questions to settle with the director first.
 
 ### Phase 10: Access levels and worker details
 Before Phase 10 a designation's access was Same as director, View only or Supervisor, with a "Can see pay" switch. The director wants:
