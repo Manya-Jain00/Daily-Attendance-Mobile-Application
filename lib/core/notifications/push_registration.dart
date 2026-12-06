@@ -56,10 +56,8 @@ class PushRegistration {
   Future<void> _save(String phone, String token) async {
     final old = _token;
     _token = token;
-    await _device(token).set({
-      'phone': phone,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+    await _device(token)
+        .set({'phone': phone, 'updatedAt': FieldValue.serverTimestamp()});
     if (old != null && old != token) {
       await _device(old).delete();
     }

@@ -32,7 +32,10 @@ const useEmulators = kDebugMode && bool.fromEnvironment('EMULATORS');
 /// aren't sent by SMS: the Auth emulator shows them in its log and at
 /// http://localhost:4000/auth.
 Future<void> connectToEmulators() async {
-  const host = String.fromEnvironment('EMULATOR_HOST', defaultValue: '10.0.2.2');
+  const host = String.fromEnvironment(
+    'EMULATOR_HOST',
+    defaultValue: '10.0.2.2',
+  );
   await FirebaseAuth.instance.useAuthEmulator(host, 9099);
   FirebaseFirestore.instance.useFirestoreEmulator(host, 8080);
 }
