@@ -7,7 +7,8 @@
 library;
 
 /// Dihadi for 0 to 16 whole hours, exactly as the firm gave it. 8 hours is a
-/// full day; 3, 9, 11 and 15 hours earn the same as the hour beside them.
+/// full day; 3, 9, 11 and 15 hours earn the same as the hour beside them
+/// (15 and 16 hours are both 2).
 const _byHour = <double>[
   0, // 0 h
   0.125, // 1 h
@@ -24,7 +25,7 @@ const _byHour = <double>[
   1.5, // 12 h
   1.625, // 13 h
   1.75, // 14 h
-  1.75, // 15 h
+  2, // 15 h (changed from 1.75, 2026-12-08)
   2, // 16 h
 ];
 

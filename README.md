@@ -119,7 +119,7 @@ Each day's hours earn a share of a day's pay, the **Dihadi**. Pay = total Dihadi
 
 | Hours | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Dihadi | 0.125 | 0.25 | 0.5 | 0.5 | 0.625 | 0.75 | 0.875 | 1 | 1 | 1.25 | 1.25 | 1.5 | 1.625 | 1.75 | 1.75 | 2 |
+| Dihadi | 0.125 | 0.25 | 0.5 | 0.5 | 0.625 | 0.75 | 0.875 | 1 | 1 | 1.25 | 1.25 | 1.5 | 1.625 | 1.75 | 2 | 2 |
 
 - Hours are rounded to the nearest half hour (8 h 15 m → 8 h 30 m; 8 h 14 m → 8 h). A half hour adds 0.0625 (8 h 30 m and 9 h 30 m → 1.0625).
 - Past 16 hours, each hour adds 0.125.
@@ -413,6 +413,9 @@ The director set up a company with one number, then had to start again with anot
 - [x] **Fix: My profile showed the access, not the designation** (2026-12-05). Someone with the designation "IT" and Same as director access saw "Role: Director". The row is now "Designation" and shows their own ("IT"). The director who set up the company has none and still shows Director. No rules change (everyone in the company can already read designations). 3 new app tests (145 pass)
 - [ ] Check on the phone: open My profile as the "IT" person; it should say IT
 
+- [x] **Dihadi: 15 hours is now 2** (was 1.75), 2026-12-08. 16 hours stays 2, and past 16 hours each hour still adds 0.125. So 14 h 45 m to 16 h 14 m all earn 2; 15 h 30 m earns 2.0625
+- [ ] Check on the emulator: a 15-hour day shows Dihadi 2 in Reports and the Excel file
+
 **Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
 
 ### Expanded scope (director's requests, 2026-12-05)
@@ -541,6 +544,17 @@ How it works today: a supervisor buys a machine and tells the accountant; when a
 - [x] **No return date:** issues have no expected return date and no overdue warning (director, 2026-12-05)
 - Not included: machines broken while in the store (only those out with a team can be marked lost or broken); a store keeper's own designation (the rights are ready for one)
 
+### Phase 14: Browser version (for iPhone users)
+Planned 2026-12-08, not started. One person in the firm uses an iPhone. An iPhone app would need a Mac and an Apple Developer account ($99 a year), and no-code builders like AppCreator24 make Android apps only and can't take this app's code. So the same Flutter code is built as a **web app** instead: the iPhone user opens a link in Safari and adds it to the home screen, so it opens like an app. Hosting on Firebase Hosting is free at this size, and the Android APK stays as it is.
+
+- [ ] **Firebase web setup:** add a web app to the Firebase project, fill in the web settings in `firebase_options.dart`, and add the site's address to the domains allowed to log in
+- [ ] **SMS login in the browser:** the phone login uses `verifyPhoneNumber`, which works only on phones. The browser uses `signInWithPhoneNumber` instead, with a quick "I'm not a robot" check before the code is sent
+- [ ] **Pasting short Maps links:** `maps_link.dart` opens short `maps.app.goo.gl` links with `dart:io`, which browsers block. In the browser, ask for coordinates or the full Maps link instead, or open short links in a small Cloud Function (only the director sets locations, so only needed if the director uses the browser)
+- [ ] **Notifications (can come later):** browser notifications need a service worker and a web key in Firebase Cloud Messaging. On iPhone, Safari shows them only when the app is added to the home screen (iOS 16.4 or later)
+- [ ] **Check in Chrome on the computer:** location check-in (needs HTTPS, which Firebase Hosting gives), photo upload, sharing and downloading the Excel files, opening links, and screens on a wide window
+- [ ] **Release:** publish on Firebase Hosting only after the check in Chrome, then a short test on the iPhone (login, marking attendance, adding to the home screen)
+- Estimate: about 1 hour for a first version without notifications; 1–3 hours with notifications and fixes found in Chrome
+
 ### Milestones
 ```
 Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
@@ -549,6 +563,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                    → 9   ← director's changes after the demo
                                         → 10 → 11 → 12   ← expanded scope (built and checked)
                                         → 13   ← machinery register (built)
+                                        → 14   ← browser version for iPhone users (planned)
 ```
 
 ---
@@ -559,12 +574,11 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
 - Supervisors open the file, allow "Install unknown apps" once for that source (e.g. Drive), then install.
 - Updates: share a new APK and install it over the old one. Data is kept because it's stored online.
 - Share it only through one trusted channel, and tell supervisors not to install copies forwarded by others.
-- APKs work on **Android only**. If anyone uses an iPhone, a web version can be built from the same Flutter code.
+- APKs work on **Android only**. If anyone uses an iPhone, a web version can be built from the same Flutter code (Phase 14).
 - The app can move to the Play Store later ($25 one-time fee) without code changes.
 
 ## Future ideas (not in the first version)
 
 - Reminder notification for supervisors to mark attendance
-- Web version for iPhone users / desktop
 - Leave requests and approvals
 - Holiday calendar

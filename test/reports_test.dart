@@ -43,7 +43,7 @@ void main() {
         12: 1.5,
         13: 1.625,
         14: 1.75,
-        15: 1.75,
+        15: 2.0,
         16: 2.0,
       };
       table.forEach((hours, value) {
@@ -64,6 +64,12 @@ void main() {
       expect(dayValue(8 * 60 + 44), 1.0625); // 8 h 30 m
       expect(dayValue(8 * 60 + 45), 1.0); // 9 h
       expect(dayValue(14), 0);
+    });
+
+    test('15 hours is 2, like 16', () {
+      expect(dayValue(14 * 60 + 44), 1.8125); // 14 h 30 m
+      expect(dayValue(14 * 60 + 59), 2.0); // 15 h
+      expect(dayValue(15 * 60 + 30), 2.0625); // 15 h 30 m
     });
 
     test('past 16 hours, 1/8 a day per hour', () {
