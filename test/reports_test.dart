@@ -81,10 +81,17 @@ void main() {
       expect(dayValue(worked('07:00', '22:00')!), 2.0); // 14 h
     });
 
-    test('only the part of lunch they were there for', () {
-      expect(worked('09:00', '13:30'), 4 * 60);
-      expect(worked('13:30', '18:00'), 4 * 60);
-      expect(worked('13:15', '13:45'), 0);
+    test('coming at 1 or leaving at 2 still takes lunch off', () {
+      expect(worked('13:00', '18:00'), 4 * 60);
+      expect(worked('09:00', '14:00'), 4 * 60);
+    });
+
+    test('nothing comes off when they come or leave during lunch', () {
+      expect(worked('09:00', '13:30'), 4 * 60 + 30);
+      expect(worked('13:30', '18:00'), 4 * 60 + 30);
+      expect(worked('13:15', '13:45'), 30);
+      expect(worked('09:00', '13:59'), 4 * 60 + 59);
+      expect(worked('13:01', '18:00'), 4 * 60 + 59);
     });
 
     test('nothing comes off outside lunch', () {
@@ -101,17 +108,6 @@ void main() {
         'minutes': 540,
       })!;
       expect(entry.minutes, 480);
-    });
-
-    test('a day inside lunch saves no hours', () {
-      final entry = AttendanceEntry.mark(
-        AttendanceStatus.present,
-        inTime: '13:10',
-        outTime: '13:50',
-        settings: CompanySettings.defaults,
-      );
-      expect(entry.minutes, 0);
-      expect(entry.toMap().containsKey('minutes'), isFalse);
     });
   });
 

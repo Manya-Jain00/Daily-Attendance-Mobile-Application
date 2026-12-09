@@ -38,15 +38,14 @@ int? minutesOf(String? time) {
 const lunchStart = 13 * 60;
 const lunchEnd = 14 * 60;
 
-/// Minutes worked from [start] to [end] (minutes after midnight), less the
-/// part of lunch that falls between them; null unless [end] is after
-/// [start]. 9 AM to 6 PM is 8 hours; 9 AM to 1:30 PM is 4 hours.
+/// Minutes worked from [start] to [end] (minutes after midnight); null
+/// unless [end] is after [start]. The lunch hour comes off only when all of
+/// it falls between them: 9 AM to 6 PM is 8 hours. Someone who comes or
+/// leaves during lunch has no lunch taken off: 9 AM to 1:30 PM is 4 h 30 m.
 int? workedMinutes(int? start, int? end) {
   if (start == null || end == null || end <= start) return null;
-  final lunchFrom = start > lunchStart ? start : lunchStart;
-  final lunchTo = end < lunchEnd ? end : lunchEnd;
-  final lunch = lunchTo > lunchFrom ? lunchTo - lunchFrom : 0;
-  return end - start - lunch;
+  final hadLunch = start <= lunchStart && end >= lunchEnd;
+  return end - start - (hadLunch ? lunchEnd - lunchStart : 0);
 }
 
 /// Minutes after midnight to `HH:MM`.
@@ -160,7 +159,7 @@ class AttendanceEntry {
   final String? outTime;
 
   /// Time between in and out less lunch ([workedMinutes]), once both are
-  /// known. 0 when they were there only during lunch.
+  /// known.
   final int? minutes;
 
   /// Came in after the company's late cutoff.
@@ -251,8 +250,7 @@ class AttendanceEntry {
     'status': status.name,
     'inTime': ?inTime,
     'outTime': ?outTime,
-    // The rules take only more than 0 (a day inside lunch has 0).
-    if (minutes != null && minutes! > 0) 'minutes': minutes!,
+    'minutes': ?minutes,
     if (status.worked) 'late': late,
     if (guest) 'guest': true,
     'workingIn': ?workingIn,
