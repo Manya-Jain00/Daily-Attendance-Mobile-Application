@@ -34,6 +34,21 @@ int? minutesOf(String? time) {
   return int.parse(time.substring(0, 2)) * 60 + int.parse(time.substring(3));
 }
 
+/// Lunch, 1 PM to 2 PM (minutes after midnight). Not counted as work.
+const lunchStart = 13 * 60;
+const lunchEnd = 14 * 60;
+
+/// Minutes worked from [start] to [end] (minutes after midnight), less the
+/// part of lunch that falls between them; null unless [end] is after
+/// [start]. 9 AM to 6 PM is 8 hours; 9 AM to 1:30 PM is 4 hours.
+int? workedMinutes(int? start, int? end) {
+  if (start == null || end == null || end <= start) return null;
+  final lunchFrom = start > lunchStart ? start : lunchStart;
+  final lunchTo = end < lunchEnd ? end : lunchEnd;
+  final lunch = lunchTo > lunchFrom ? lunchTo - lunchFrom : 0;
+  return end - start - lunch;
+}
+
 /// Minutes after midnight to `HH:MM`.
 String timeOf(int minutes) =>
     '${(minutes ~/ 60).toString().padLeft(2, '0')}:'
@@ -127,7 +142,7 @@ class AttendanceEntry {
       status: status,
       inTime: start == null ? null : inTime,
       outTime: end == null ? null : outTime,
-      minutes: start != null && end != null && end > start ? end - start : null,
+      minutes: workedMinutes(start, end),
       late: start != null && start > minutesOf(settings.lateAfter)!,
       guest: guest,
     );
@@ -144,7 +159,8 @@ class AttendanceEntry {
   final String? inTime;
   final String? outTime;
 
-  /// Time between in and out, once both are known.
+  /// Time between in and out less lunch ([workedMinutes]), once both are
+  /// known. 0 when they were there only during lunch.
   final int? minutes;
 
   /// Came in after the company's late cutoff.
@@ -212,12 +228,17 @@ class AttendanceEntry {
     final status = AttendanceStatus.tryParse(raw['status']);
     if (status == null) return null;
     String? text(String key) => raw[key] is String ? raw[key] as String : null;
-    final minutes = raw['minutes'];
+    final stored = raw['minutes'];
+    // Worked out again from the times, so entries saved before lunch was
+    // taken off (2026-12-10) follow the rule too.
+    final minutes =
+        workedMinutes(minutesOf(text('inTime')), minutesOf(text('outTime'))) ??
+        (stored is int ? stored : null);
     return AttendanceEntry._(
       status: status,
       inTime: text('inTime'),
       outTime: text('outTime'),
-      minutes: minutes is int ? minutes : null,
+      minutes: minutes,
       late: raw['late'] == true,
       guest: raw['guest'] == true,
       workingIn: text('workingIn'),
@@ -230,7 +251,8 @@ class AttendanceEntry {
     'status': status.name,
     'inTime': ?inTime,
     'outTime': ?outTime,
-    'minutes': ?minutes,
+    // The rules take only more than 0 (a day inside lunch has 0).
+    if (minutes != null && minutes! > 0) 'minutes': minutes!,
     if (status.worked) 'late': late,
     if (guest) 'guest': true,
     'workingIn': ?workingIn,

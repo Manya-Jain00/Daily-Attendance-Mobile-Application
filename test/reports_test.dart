@@ -31,20 +31,18 @@ void main() {
         0: 0.0,
         1: 0.125,
         2: 0.25,
-        3: 0.5,
+        3: 0.375,
         4: 0.5,
         5: 0.625,
         6: 0.75,
         7: 0.875,
         8: 1.0,
-        9: 1.0,
+        9: 1.125,
         10: 1.25,
-        11: 1.25,
-        12: 1.5,
-        13: 1.625,
-        14: 1.75,
-        15: 2.0,
-        16: 2.0,
+        11: 1.5,
+        12: 1.625,
+        13: 1.75,
+        14: 2.0,
       };
       table.forEach((hours, value) {
         expect(dayValue(hours * 60), value, reason: '$hours h');
@@ -54,27 +52,66 @@ void main() {
     test('a half hour adds 0.0625', () {
       expect(dayValue(30), 0.0625);
       expect(dayValue(8 * 60 + 30), 1.0625);
-      expect(dayValue(9 * 60 + 30), 1.0625);
-      expect(dayValue(3 * 60 + 30), 0.5625);
+      expect(dayValue(9 * 60 + 30), 1.1875);
+      expect(dayValue(3 * 60 + 30), 0.4375);
     });
 
     test('rounds to the nearest half hour', () {
       expect(dayValue(8 * 60 + 14), 1.0); // 8 h
       expect(dayValue(8 * 60 + 15), 1.0625); // 8 h 30 m
       expect(dayValue(8 * 60 + 44), 1.0625); // 8 h 30 m
-      expect(dayValue(8 * 60 + 45), 1.0); // 9 h
+      expect(dayValue(8 * 60 + 45), 1.125); // 9 h
       expect(dayValue(14), 0);
     });
 
-    test('15 hours is 2, like 16', () {
-      expect(dayValue(14 * 60 + 44), 1.8125); // 14 h 30 m
-      expect(dayValue(14 * 60 + 59), 2.0); // 15 h
-      expect(dayValue(15 * 60 + 30), 2.0625); // 15 h 30 m
+    test('past 14 hours, 1/8 a day per hour', () {
+      expect(dayValue(15 * 60), 2.125);
+      expect(dayValue(16 * 60 + 30), 2.3125);
+    });
+  });
+
+  group('lunch (1 PM to 2 PM) is not counted', () {
+    int? worked(String inTime, String outTime) =>
+        workedMinutes(minutesOf(inTime), minutesOf(outTime));
+
+    test('the whole hour comes off when they work through it', () {
+      expect(worked('09:00', '18:00'), 8 * 60);
+      expect(dayValue(worked('09:00', '18:00')!), 1.0);
+      expect(dayValue(worked('08:00', '20:00')!), 1.5); // 11 h
+      expect(dayValue(worked('07:00', '22:00')!), 2.0); // 14 h
     });
 
-    test('past 16 hours, 1/8 a day per hour', () {
-      expect(dayValue(17 * 60), 2.125);
-      expect(dayValue(18 * 60 + 30), 2.3125);
+    test('only the part of lunch they were there for', () {
+      expect(worked('09:00', '13:30'), 4 * 60);
+      expect(worked('13:30', '18:00'), 4 * 60);
+      expect(worked('13:15', '13:45'), 0);
+    });
+
+    test('nothing comes off outside lunch', () {
+      expect(worked('09:00', '13:00'), 4 * 60);
+      expect(worked('14:00', '22:00'), 8 * 60);
+      expect(worked('18:00', '17:00'), null);
+    });
+
+    test('entries saved before the change follow it when read', () {
+      final entry = AttendanceEntry.fromMap({
+        'status': 'present',
+        'inTime': '09:00',
+        'outTime': '18:00',
+        'minutes': 540,
+      })!;
+      expect(entry.minutes, 480);
+    });
+
+    test('a day inside lunch saves no hours', () {
+      final entry = AttendanceEntry.mark(
+        AttendanceStatus.present,
+        inTime: '13:10',
+        outTime: '13:50',
+        settings: CompanySettings.defaults,
+      );
+      expect(entry.minutes, 0);
+      expect(entry.toMap().containsKey('minutes'), isFalse);
     });
   });
 
@@ -118,7 +155,7 @@ void main() {
         teamId: 'team-1',
         date: day(1),
         entries: {
-          // 12 h: 1.5
+          // 12 h less lunch, 11 h: 1.5
           'E10': worked(AttendanceStatus.present, '08:00', '20:00'),
           'E2': absent,
         },
@@ -127,11 +164,11 @@ void main() {
         teamId: 'team-1',
         date: day(2),
         entries: {
-          // 9 h, late: 1
+          // 9 h less lunch, 8 h, late: 1
           'E10': worked(AttendanceStatus.present, '10:00', '19:00'),
           'E2': absent,
           // Lent from Accounts: 8 h 20 m rounds to 8 h 30 m: 1.0625
-          'E3': worked(AttendanceStatus.present, '09:00', '17:20', guest: true),
+          'E3': worked(AttendanceStatus.present, '09:00', '18:20', guest: true),
         },
       ),
       AttendanceSheet(
@@ -145,8 +182,8 @@ void main() {
         entries: {
           // No out time: counts 0, flagged.
           'E10': worked(AttendanceStatus.present, '09:00', null),
-          // A short day (3 h 30 m) is still present: 0.5625
-          'E2': worked(AttendanceStatus.present, '09:00', '12:30'),
+          // A short day (4 h 30 m, before lunch) is still present: 0.5625
+          'E2': worked(AttendanceStatus.present, '08:00', '12:30'),
         },
       ),
       // Next month: not in this report.
@@ -285,7 +322,7 @@ void main() {
       expect(sheet, contains(text('Labour Suraj')));
       expect(sheet, contains(text(sheetDate(day(1)))));
       expect(sheet, contains(text(sheetDate(day(n)))));
-      expect(sheet, contains(text('12:00')));
+      expect(sheet, contains(text('11:00'))); // 8 to 8, less lunch
       // Suraj's day 1: 1.5, rate empty to type, D*A = Dihadi × Amount.
       expect(sheet, contains('<c r="F$s" s="5"><v>1.5</v></c>'));
       expect(sheet, contains('<c r="G$s" s="6"/>'));

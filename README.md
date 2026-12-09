@@ -117,12 +117,13 @@ The report shows, per employee: days present, absent, late marks, hours and **Di
 
 Each day's hours earn a share of a day's pay, the **Dihadi**. Pay = total Dihadi × the worker's daily rate (set by the director on the employee's details; only the director and accountants see it).
 
-| Hours | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Dihadi | 0.125 | 0.25 | 0.5 | 0.5 | 0.625 | 0.75 | 0.875 | 1 | 1 | 1.25 | 1.25 | 1.5 | 1.625 | 1.75 | 2 | 2 |
+| Hours | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Dihadi | 0.125 | 0.25 | 0.375 | 0.5 | 0.625 | 0.75 | 0.875 | 1 | 1.125 | 1.25 | 1.5 | 1.625 | 1.75 | 2 |
 
-- Hours are rounded to the nearest half hour (8 h 15 m → 8 h 30 m; 8 h 14 m → 8 h). A half hour adds 0.0625 (8 h 30 m and 9 h 30 m → 1.0625).
-- Past 16 hours, each hour adds 0.125.
+- **Lunch, 1 PM to 2 PM, isn't counted.** The hours are out-time − in-time, less the part of lunch between them: 9 AM – 6 PM is 8 h (1 Dihadi); 8 AM – 8 PM is 11 h (1.5); 9 AM – 1:30 PM is 4 h; 2 PM – 10 PM is 8 h. The app shows these hours everywhere (attendance, history, Reports, the Excel "Time in hr").
+- Hours are rounded to the nearest half hour (8 h 15 m → 8 h 30 m; 8 h 14 m → 8 h). A half hour adds 0.0625 (8 h 30 m → 1.0625).
+- Past 14 hours, each hour adds 0.125.
 - Absent earns 0. Late marks are shown but don't reduce pay.
 - A day with an in or out time missing earns 0 and is flagged, so it can be fixed.
 - The rule is in [day_value.dart](lib/core/models/day_value.dart).
@@ -415,6 +416,8 @@ The director set up a company with one number, then had to start again with anot
 
 - [x] **Dihadi: 15 hours is now 2** (was 1.75), 2026-12-08. 16 hours stays 2, and past 16 hours each hour still adds 0.125. So 14 h 45 m to 16 h 14 m all earn 2; 15 h 30 m earns 2.0625
 - [ ] Check on the emulator: a 15-hour day shows Dihadi 2 in Reports and the Excel file
+- [x] **Dihadi: lunch not counted, and the firm's new table** (2026-12-10). Lunch (1 PM to 2 PM) comes off the hours; if someone is there for only part of it, only that part comes off. New table: 3 h 0.375, 9 h 1.125, 11 h 1.5, 12 h 1.625, 13 h 1.75, 14 h 2, then 0.125 an hour (see "Pay rule: Dihadi"). Hours are worked out again from the in and out times when read, so **past days follow the new rule too** (their Reports change). A day inside lunch only saves no hours, as the rules take only hours above 0. No rules change. 5 new app tests (215 pass)
+- [ ] Check on the emulator: 9 AM – 6 PM shows 8 h and Dihadi 1; 8 AM – 8 PM shows 11 h and 1.5, in Reports and the Excel file
 
 **Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
 

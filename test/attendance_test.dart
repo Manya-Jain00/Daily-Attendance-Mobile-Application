@@ -27,7 +27,7 @@ void main() {
         outTime: '18:30',
         settings: rules,
       );
-      expect(onTime.minutes, 525);
+      expect(onTime.minutes, 465); // 8 h 45 m less lunch
       expect(onTime.late, isFalse);
 
       final late = AttendanceEntry.mark(

@@ -106,7 +106,7 @@ void main() {
       expect(summary.present, 1);
       expect(summary.absent, 1);
       expect(summary.late, 1);
-      expect(summary.minutes, 480);
+      expect(summary.minutes, 420); // 10 to 6, less lunch
     });
   });
 
@@ -217,12 +217,12 @@ void main() {
       await tap(tester, find.text('Asha'));
 
       expect(
-        find.text('1 day recorded · 1 late · 8 h 30 m worked'),
+        find.text('1 day recorded · 1 late · 7 h 30 m worked'),
         findsOneWidget,
       );
       expect(find.text('${today.longLabel} · Present'), findsOneWidget);
       expect(
-        find.text('Sales · 10:00 AM – 6:30 PM · 8 h 30 m'),
+        find.text('Sales · 10:00 AM – 6:30 PM · 7 h 30 m'),
         findsOneWidget,
       );
 

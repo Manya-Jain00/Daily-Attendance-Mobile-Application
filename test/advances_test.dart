@@ -74,16 +74,16 @@ void main() {
         AttendanceSheet(
           teamId: 'team-1',
           date: day(d),
-          // 8 h each: 1 Dihadi
+          // 8 h each (lunch off): 1 Dihadi
           entries: {
-            'E1': worked('09:00', '17:00'),
-            'E2': worked('09:00', '17:00'),
+            'E1': worked('09:00', '18:00'),
+            'E2': worked('09:00', '18:00'),
           },
         ),
       AttendanceSheet(
         teamId: 'team-2',
         date: day(4),
-        entries: {'E3': worked('09:00', '17:00')},
+        entries: {'E3': worked('09:00', '18:00')},
       ),
     ]);
     repo.rates.addAll({'E1': 600, 'E3': 500});
@@ -451,7 +451,7 @@ void main() {
         AttendanceSheet(
           teamId: 'team-1',
           date: today,
-          entries: {'E1': worked('09:00', '17:00')},
+          entries: {'E1': worked('09:00', '18:00')},
         ),
       );
       await openPage(tester);
@@ -510,7 +510,7 @@ void main() {
         AttendanceSheet(
           teamId: 'team-1',
           date: today,
-          entries: {'E1': worked('09:00', '17:00')},
+          entries: {'E1': worked('09:00', '18:00')},
         ),
       );
       await openPage(tester);
