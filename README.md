@@ -551,15 +551,33 @@ How it works today: a supervisor buys a machine and tells the accountant; when a
 - Not included: machines broken while in the store (only those out with a team can be marked lost or broken); a store keeper's own designation (the rights are ready for one)
 
 ### Phase 14: Browser version (for iPhone users)
-Planned 2026-12-08, not started. One person in the firm uses an iPhone. An iPhone app would need a Mac and an Apple Developer account ($99 a year), and no-code builders like AppCreator24 make Android apps only and can't take this app's code. So the same Flutter code is built as a **web app** instead: the iPhone user opens a link in Safari and adds it to the home screen, so it opens like an app. Hosting on Firebase Hosting is free at this size, and the Android APK stays as it is.
+Planned 2026-12-08, **live 2026-12-12** at **https://daily-attendance-b1b1e.web.app**. One person in the firm uses an iPhone. An iPhone app would need a Mac and an Apple Developer account ($99 a year), and no-code builders like AppCreator24 make Android apps only and can't take this app's code. So the same Flutter code is built as a **web app** instead: the iPhone user opens the link in Safari and adds it to the home screen, so it opens like an app. Firebase Hosting is free at this size, and the Android APK stays as it is.
 
-- [ ] **Firebase web setup:** add a web app to the Firebase project, fill in the web settings in `firebase_options.dart`, and add the site's address to the domains allowed to log in
-- [ ] **SMS login in the browser:** the phone login uses `verifyPhoneNumber`, which works only on phones. The browser uses `signInWithPhoneNumber` instead, with a quick "I'm not a robot" check before the code is sent
-- [ ] **Pasting short Maps links:** `maps_link.dart` opens short `maps.app.goo.gl` links with `dart:io`, which browsers block. In the browser, ask for coordinates or the full Maps link instead, or open short links in a small Cloud Function (only the director sets locations, so only needed if the director uses the browser)
-- [ ] **Notifications (can come later):** browser notifications need a service worker and a web key in Firebase Cloud Messaging. On iPhone, Safari shows them only when the app is added to the home screen (iOS 16.4 or later)
-- [ ] **Check in Chrome on the computer:** location check-in (needs HTTPS, which Firebase Hosting gives), photo upload, sharing and downloading the Excel files, opening links, and screens on a wide window
-- [ ] **Release:** publish on Firebase Hosting only after the check in Chrome, then a short test on the iPhone (login, marking attendance, adding to the home screen)
-- Estimate: about 1 hour for a first version without notifications; 1–3 hours with notifications and fixes found in Chrome
+- [x] **Firebase web setup:** a web app "daily_attendance (web)" is added to the Firebase project, its settings are in `firebase_options.dart`, and the `web/` folder has the app's name ("Daily Attendance", "Attendance" under the home-screen icon) and purple colour. `localhost` and `daily-attendance-b1b1e.web.app` were already allowed to log in (Authentication → Settings → Authorized domains)
+- [x] **SMS login in the browser:** the browser uses `signInWithPhoneNumber` instead of `verifyPhoneNumber`, with Firebase's invisible "I'm not a robot" check (a picture puzzle only if it isn't sure). Entering the code works as on the phone. If the check fails, the message shows Firebase's code and details
+- [x] **Pasting short Maps links:** the code that opens short `maps.app.goo.gl` links moved to `follow_link_io.dart`, used by the phone app only. In the browser, a short link asks for the numbers from Google Maps instead. Full Maps links and numbers work in both
+- [x] **Notifications off in the browser:** no permission prompt and no notification address is saved. Android notifications are unchanged
+- [x] **Android unchanged:** every change applies only in the browser (`kIsWeb`). Analyzer clean, all 223 app tests pass, the APK builds, and package versions weren't upgraded
+- [x] **Checked on the live site** (2026-12-12): login by SMS, the Dashboard, location (Settings → Move to where I am now, not saved), photos, Excel files, short Maps link message, narrow and wide windows, and on the iPhone in Safari (login, marking attendance, Add to Home Screen)
+- [ ] **Notifications (later):** browser notifications need a service worker and a web key in Firebase Cloud Messaging. On iPhone, Safari shows them only when the app is added to the home screen (iOS 16.4 or later)
+
+**How it works:**
+- The browser version is built from the same code as the APK. Whatever is on `main` when it's published goes live for browser users at once, with no install. So it can be ahead of the APK: it went live with Phase 15 and the Dihadi fixes of 2026-12-10, which Android phones on 1.1.0 don't have yet
+- It uses the same Firestore data and security rules as the app, so it can do nothing the app can't
+- Browsers check for the newest app files every time they open the site (`no-cache` in [firebase.json](firebase.json)), so an update shows up the next time someone opens it. Only the graphics engine (`canvaskit`), which doesn't change between versions, is kept for an hour
+
+**To publish an update** (only the website; rules, functions and the APK aren't touched):
+```
+flutter build web --release
+firebase deploy --only hosting --project daily-attendance-b1b1e
+```
+Build only when no `flutter run` is running or stopping: on 2026-12-12 a build made while the Chrome test app was closing was missing files and showed a white page.
+
+**Things to know:**
+- `lib/firebase_options.dart` is kept out of git, so the web settings exist only on this computer. On another computer, run `flutterfire configure` (Android + Web) or copy the file before building
+- **Login doesn't work on `localhost`** (`flutter run -d chrome`): Firebase rejects the robot check there (`invalid-app-credential`), because the project has no reCAPTCHA Enterprise and the older check fails on `localhost`. It works on the real address. So test on the site, or set up reCAPTCHA Enterprise (free up to 10,000 checks a month) to make `localhost` work
+- A computer's location is a rough guess from Wi-Fi, often a few hundred metres off. Phones use GPS
+- If a browser still shows a white page, Ctrl+Shift+R or an Incognito window loads the newest files
 
 ### Phase 15: Supervisor visits to several teams in a day
 Suggested by the director 2026-12-11; built and checked on the emulator 2026-12-11; the release is left. A supervisor can have several teams, each at its own site, and goes from one site to the next during the day. For example: Team A at site A from 9:00 AM to 12:00 PM, Team B at site B from 12:30 PM to 3:00 PM, then Team C at site C. Today (Phase 11) a supervisor marks **one** in and out a day, measured from the nearest of their teams' sites. Instead, they would mark **one visit per team**, each with its own in and out time and place.
@@ -665,7 +683,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                    → 9   ← director's changes after the demo
                                         → 10 → 11 → 12   ← expanded scope (built and checked)
                                         → 13   ← machinery register (built)
-                                        → 14   ← browser version for iPhone users (planned)
+                                        → 14   ← browser version for iPhone users (live)
                                         → 15   ← supervisor visits to several teams (suggested)
                                         → 16   ← borrowing a worker for some hours (suggested)
                                         → 17   ← workers with no team, and search (suggested)
@@ -681,7 +699,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
 - Supervisors open the file, allow "Install unknown apps" once for that source (e.g. Drive), then install.
 - Updates: share a new APK and install it over the old one. Data is kept because it's stored online.
 - Share it only through one trusted channel, and tell supervisors not to install copies forwarded by others.
-- APKs work on **Android only**. If anyone uses an iPhone, a web version can be built from the same Flutter code (Phase 14).
+- APKs work on **Android only**. iPhone users use the browser version at https://daily-attendance-b1b1e.web.app (Safari → Share → Add to Home Screen; Phase 14).
 - The app can move to the Play Store later ($25 one-time fee) without code changes.
 
 ## Future ideas (not in the first version)
