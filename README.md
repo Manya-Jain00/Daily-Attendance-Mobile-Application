@@ -562,7 +562,7 @@ Planned 2026-12-08, not started. One person in the firm uses an iPhone. An iPhon
 - Estimate: about 1 hour for a first version without notifications; 1–3 hours with notifications and fixes found in Chrome
 
 ### Phase 15: Supervisor visits to several teams in a day
-Suggested by the director 2026-12-11; built 2026-12-11, the check on the emulator and the release are left. A supervisor can have several teams, each at its own site, and goes from one site to the next during the day. For example: Team A at site A from 9:00 AM to 12:00 PM, Team B at site B from 12:30 PM to 3:00 PM, then Team C at site C. Today (Phase 11) a supervisor marks **one** in and out a day, measured from the nearest of their teams' sites. Instead, they would mark **one visit per team**, each with its own in and out time and place.
+Suggested by the director 2026-12-11; built and checked on the emulator 2026-12-11; the release is left. A supervisor can have several teams, each at its own site, and goes from one site to the next during the day. For example: Team A at site A from 9:00 AM to 12:00 PM, Team B at site B from 12:30 PM to 3:00 PM, then Team C at site C. Today (Phase 11) a supervisor marks **one** in and out a day, measured from the nearest of their teams' sites. Instead, they would mark **one visit per team**, each with its own in and out time and place.
 
 It can be done: each team already has its own site, and a supervisor's day already keeps an in place and an out place. The day would hold a list of visits instead of a single in and out.
 
@@ -573,7 +573,7 @@ It can be done: each team already has its own site, and a supervisor's day alrea
 - [x] **Old entries:** days saved with a single in and out (Phase 11) still show as they are
 - [x] **Old app:** phones on 1.1.0 still save one in and out a day. The rules must accept both until everyone has updated, or the update must go out to all supervisors on the same day. *Done: the rules accept both, so the new rules can be deployed first and phones can update when they like. A phone still on 1.1.0 sees the day's first In and last Out*
 - [x] Security rules and app tests
-- [ ] Check on the emulator: a supervisor visits 3 teams in a day; the director sees all 3 with their distances; a correction; an old single entry still shows
+- [x] Check on the emulator (2026-12-11): a supervisor visited 3 teams (Site A, B, C, each about 1–2 km apart); each In closed the open visit; the director saw all 3, each measured from its own team's site; a correction refused an overlap, then removed two visits, keeping the places; old single In/Out days still show (9 h, no lunch off): a supervisor visits 3 teams in a day; the director sees all 3 with their distances; a correction; an old single entry still shows
 
 **How it works:**
 - A day is still one record per supervisor. It now also has a list of visits (team, In and Out time, where each was marked) and the places where the phone was. A save can add one place, at the server's time, where the phone is now. A place can't be changed once it's saved, and the director's corrections never add one

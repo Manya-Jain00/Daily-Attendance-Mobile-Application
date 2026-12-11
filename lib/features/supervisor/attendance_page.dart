@@ -1782,10 +1782,13 @@ class _VisitCard extends StatelessWidget {
                   style: theme.textTheme.bodySmall?.copyWith(color: muted),
                 ),
               ],
-              if (here.isNotEmpty && elsewhere.isNotEmpty)
+              // Time so far: a visit still open isn't counted yet.
+              if (elsewhere.isNotEmpty && day!.visitMinutes > 0)
                 Text(
-                  'Here ${displayDuration(hereMinutes)} · '
-                  'all sites ${displayDuration(day!.visitMinutes)}',
+                  [
+                    if (hereMinutes > 0) 'Here ${displayDuration(hereMinutes)}',
+                    'all sites ${displayDuration(day!.visitMinutes)}',
+                  ].join(' · '),
                   style: theme.textTheme.bodySmall?.copyWith(color: muted),
                 ),
             ],
