@@ -559,7 +559,7 @@ Planned 2026-12-08, **live 2026-12-12** at **https://daily-attendance-b1b1e.web.
 - [x] **Notifications off in the browser:** no permission prompt and no notification address is saved. Android notifications are unchanged
 - [x] **Android unchanged:** every change applies only in the browser (`kIsWeb`). Analyzer clean, all 223 app tests pass, the APK builds, and package versions weren't upgraded
 - [x] **Checked on the live site** (2026-12-12): login by SMS, the Dashboard, location (Settings → Move to where I am now, not saved), photos, Excel files, short Maps link message, narrow and wide windows, and on the iPhone in Safari (login, marking attendance, Add to Home Screen)
-- [ ] **Notifications (later):** browser notifications need a service worker and a web key in Firebase Cloud Messaging. On iPhone, Safari shows them only when the app is added to the home screen (iOS 16.4 or later)
+- **Notifications: skipped** (2026-12-12). Alerts go only to director access, and the iPhone user is a supervisor, so nobody using the browser would get one. If someone with director access uses the browser later, it needs a web key in Firebase Cloud Messaging, a `firebase-messaging-sw.js` service worker, and `PushRegistration` turned on for the web. On iPhone, Safari shows them only when the app is added to the Home Screen (iOS 16.4 or later)
 
 **How it works:**
 - The browser version is built from the same code as the APK. Whatever is on `main` when it's published goes live for browser users at once, with no install. So it can be ahead of the APK: it went live with Phase 15 and the Dihadi fixes of 2026-12-10, which Android phones on 1.1.0 don't have yet
