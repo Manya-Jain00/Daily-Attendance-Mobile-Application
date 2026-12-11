@@ -6,9 +6,10 @@ import '../../shared/widgets/load_state.dart';
 import '../../shared/widgets/person_avatar.dart';
 import '../../shared/widgets/role_names_scope.dart';
 
-/// Supervisor: pick someone from another team who works in this team for just
-/// one day. They go on that day's sheet only, not on the monthly list, and
-/// show as absent on their own team's sheet. Pops the chosen [Employee].
+/// Supervisor: pick someone from another team who works in this team today,
+/// for the whole day or some hours (Phase 16; the next step asks which).
+/// They go on that day's sheet only, not on the monthly list. Pops the chosen
+/// [Employee].
 class PickGuestPage extends StatefulWidget {
   const PickGuestPage({
     super.key,
@@ -56,9 +57,11 @@ class _PickGuestPageState extends State<PickGuestPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
             child: Text(
-              'For one day only. They are marked present here and show as '
-              'absent on their own team\'s sheet. To move someone for the '
-              'whole month, use the ${namesOf(context).employee.titles} tab.',
+              'For today only: next you choose the whole day (they show as '
+              'absent on their own team\'s sheet) or some hours (they stay '
+              'on it, and each team pays for its own hours). To move someone '
+              'for the whole month, use the '
+              '${namesOf(context).employee.titles} tab.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

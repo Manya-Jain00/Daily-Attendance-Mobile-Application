@@ -1187,6 +1187,21 @@ describe('sample firm, end to end', () => {
         }),
       );
     }
+    // Phase 16: Sita borrows Ravi's E101 for some hours (4 to 7 PM) while he
+    // stays on Cutting's sheet. The app keeps the times apart; the rules
+    // accept the entry like any other.
+    await assertSucceeds(
+      saveDay(sita, P['m-sita'], 'sew', dayKey(), {
+        E201: present('09:30', '18:00', 510),
+        E101: { ...present('16:00', '19:00', 180), guest: true, forHours: true },
+      }),
+    );
+    await assertSucceeds(
+      saveDay(ravi, P['m-ravi'], 'cut', dayKey(), {
+        E101: present('09:00', '15:00', 300),
+        E102: present('09:50', '14:00', 250, true),
+      }),
+    );
     // Nobody marks another team's day, or one outside the edit window.
     await assertFails(saveDay(ravi, P['m-ravi'], 'sew', dayKey(), {}));
     await assertFails(saveDay(ravi, P['m-ravi'], 'cut', dayKey(-20), {}));

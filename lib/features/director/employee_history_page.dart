@@ -396,11 +396,13 @@ class _DayCard extends StatelessWidget {
     final entry = e.entry;
     final team = teamNames[e.teamId] ?? 'A deleted team';
     final parts = [
-      entry.guest ? '$team (lent for the day)' : team,
+      entry.forHours
+          ? '$team (lent for some hours)'
+          : entry.guest
+          ? '$team (lent for the day)'
+          : team,
       if (day.entries.length > 1) entry.status.label,
-      if (entry.status.worked)
-        '${entry.inTime == null ? '--:--' : displayTime(entry.inTime!)} – '
-            '${entry.outTime == null ? '--:--' : displayTime(entry.outTime!)}',
+      if (entry.status.worked) entry.timesText,
       if (entry.minutes != null) displayDuration(entry.minutes!),
     ];
     return parts.join(' · ');

@@ -91,8 +91,18 @@ class ReportDay {
     for (final e in day.entries) ?e.entry.outTime,
   ], (a, b) => a.compareTo(b) > 0);
 
-  /// Share of a day's pay the hours earn (absent earns nothing).
-  double get dihadi => status.worked ? dayValue(minutes) : 0;
+  /// Share of a day's pay the hours earn (absent earns nothing). Each
+  /// team's part is worked out on its own and added up (Phase 16: each team
+  /// pays its own part), so 9–3 in Team A and 4–7 in Team B is 0.625 +
+  /// 0.375.
+  double get dihadi => day.entries.fold(0, (sum, e) => sum + dihadiOf(e));
+
+  /// What one team's part of the day earns.
+  static double dihadiOf(TeamEntry part) =>
+      part.entry.status.worked ? dayValue(part.entry.minutes ?? 0) : 0;
+
+  /// Marked by more than one team that day.
+  bool get split => day.entries.length > 1;
 
   static String? _pick(List<String> times, bool Function(String, String) wins) {
     String? best;
@@ -131,6 +141,24 @@ class ReportRow {
 
   /// Sum of each day's share of pay.
   double get dihadi => days.fold(0, (sum, d) => sum + d.dihadi);
+
+  /// Dihadi earned in each team, for teams that marked them (in [teamIds]
+  /// order). Two or more when they worked in more than one team.
+  Map<String, double> get dihadiByTeam {
+    final byTeam = <String, double>{};
+    for (final d in days) {
+      for (final part in d.day.entries) {
+        byTeam[part.teamId] =
+            (byTeam[part.teamId] ?? 0) + ReportDay.dihadiOf(part);
+      }
+    }
+    return {
+      for (final t in teamIds)
+        if (byTeam.containsKey(t)) t: byTeam[t]!,
+      for (final e in byTeam.entries)
+        if (!teamIds.contains(e.key)) e.key: e.value,
+    };
+  }
 
   /// Days worked with an in or out time missing.
   int get timesMissing => days.where((d) => d.timeMissing).length;

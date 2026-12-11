@@ -608,6 +608,21 @@ class _EmployeeCard extends StatelessWidget {
                 color: row.rate == null ? AppColors.pending : null,
               ),
             ),
+            // Worked in more than one team: each team's part (Phase 16).
+            if (row.dihadiByTeam case final parts when parts.length > 1)
+              Text(
+                [
+                  for (final MapEntry(key: teamId, value: dihadi)
+                      in parts.entries)
+                    [
+                      '${teamNames[teamId] ?? 'A deleted team'} '
+                          '${dihadiText(dihadi)}',
+                      if (row.rate case final rate?)
+                        moneyText(roundMoney(dihadi * rate)),
+                    ].join(' = '),
+                ].join(' · '),
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
             if (row.rate case final rate?)
               Text(
                 '${moneyText(rate)} a day',

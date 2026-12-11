@@ -610,19 +610,31 @@ It can be done: each team already has its own site, and a supervisor's day alrea
 - [x] **A supervisor with no team** still marks one plain in and out, as now
 
 ### Phase 16: Borrowing a worker for some hours
-Suggested by the director 2026-12-11; not started. Today a worker can be borrowed by another team **for the whole day** only: Team B's supervisor adds them ("Add someone from another team"), and on Team A's sheet they show as absent, "Working in Team B". Instead, a worker can also be borrowed **for some hours**. For example: Worker A works in Team A from 9 AM to 3 PM and in Team B from 4 PM to 7 PM. Supervisor A marks the 9–3 on Team A's sheet and Supervisor B marks the 4–7 on Team B's.
+Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulator and the release are left. Until now a worker could be borrowed by another team **for the whole day** only: Team B's supervisor adds them ("Add someone from another team"), and on Team A's sheet they show as absent, "Working in Team B". Instead, a worker can also be borrowed **for some hours**. For example: Worker A works in Team A from 9 AM to 3 PM and in Team B from 4 PM to 7 PM. Supervisor A marks the 9–3 on Team A's sheet and Supervisor B marks the 4–7 on Team B's.
 
 It can be done: each team already has its own sheet a day, so the two supervisors never save over each other's entry. The work is in keeping the times apart and in working out Dihadi for the whole day.
 
-- [ ] **Borrow for some hours:** when Team B's supervisor adds someone from another team, they choose **Whole day** (as now) or **Some hours** and mark that worker's in and out on Team B's sheet. With some hours, the worker stays on Team A's sheet as normal, with a note "Also in Team B 4:00 PM – 7:00 PM"
-- [ ] **No overlap:** a worker's times on the two sheets can't overlap. The app checks the other team's entry before saving and says which one clashes ("Ramesh is in Team A until 3:00 PM"). The same check runs whoever saves second, and in the director's corrections
-- [ ] **Each team pays its own part** (director, 2026-12-11): Supervisor A pays the worker for Team A's hours and Supervisor B for Team B's. So Dihadi is worked out **separately for each part**, from the table, at the worker's daily rate: 9–3 is 5 h after lunch (0.625) in Team A, 4–7 is 3 h (0.375) in Team B. The gap between the parts (3–4 PM) isn't counted. The lunch rule is checked against each part
+- [x] **Borrow for some hours:** when Team B's supervisor adds someone from another team, they choose **Whole day** (as now) or **Some hours** and mark that worker's in and out on Team B's sheet. With some hours, the worker stays on Team A's sheet as normal, with a note "Also in Team B 4:00 PM – 7:00 PM"
+- [x] **No overlap:** a worker's times on the two sheets can't overlap. The app checks the other team's entry before saving and says which one clashes ("Ramesh is in Team A until 3:00 PM"). The same check runs whoever saves second, and in the director's corrections
+- [x] **Each team pays its own part** (director, 2026-12-11): Supervisor A pays the worker for Team A's hours and Supervisor B for Team B's. So Dihadi is worked out **separately for each part**, from the table, at the worker's daily rate: 9–3 is 5 h after lunch (0.625) in Team A, 4–7 is 3 h (0.375) in Team B. The gap between the parts (3–4 PM) isn't counted. The lunch rule is checked against each part
   - Up to 10 hours in all this is the same as adding the hours first (the table goes up 0.125 an hour). On a longer day it gives a little less: 6 h + 6 h is 0.75 + 0.75 = 1.5, where 12 h in one team is 1.625 (agreed: each team pays its own part)
-- [ ] **Excel (end of the 15 days):** the worker's block has **two rows on that date**, one per team, each with its team, in, out, hours, Dihadi and Amount, so nothing is counted twice. In the team summary at the bottom, the worker shows under **each team** with that team's Dihadi and Amount. Shared for one team, the file has only that team's part, which is what that supervisor pays
-- [ ] **Reports:** the worker's row shows their parts per team and the total. The Dashboard counts them present once for the day (as with whole-day borrowing now), and their history shows both parts
-- [ ] **Absent in Team A, hours in Team B:** paid only for Team B's hours, by Team B
-- [ ] **Old app:** phones on 1.1.0 would treat a worker borrowed for some hours as borrowed for the whole day, and saving Team A's sheet there would mark their 9–3 as absent. So all supervisors must update before anyone borrows for some hours
-- [ ] Security rules, app tests, and a check on the emulator: Supervisor A marks Ramesh 9–3, Supervisor B borrows him 4–7, an overlap is refused, Reports show 0.625 Dihadi in Team A and 0.375 in Team B, and the Excel file shows the two rows (and only Team B's when shared for Team B)
+- [x] **Excel (end of the 15 days):** the worker's block has **two rows on that date**, one per team, each with its team, in, out, hours, Dihadi and Amount, so nothing is counted twice. In the team summary at the bottom, the worker shows under **each team** with that team's Dihadi and Amount. Shared for one team, the file has only that team's part, which is what that supervisor pays
+- [x] **Reports:** the worker's row shows their parts per team and the total. The Dashboard counts them present once for the day (as with whole-day borrowing now), and their history shows both parts
+- [x] **Absent in Team A, hours in Team B:** paid only for Team B's hours, by Team B
+- [x] **Old app:** phones on 1.1.0 would treat a worker borrowed for some hours as borrowed for the whole day, and saving Team A's sheet there would mark their 9–3 as absent. So all supervisors must update before anyone borrows for some hours
+- [x] Security rules and app tests. *The rules don't check each entry (a sheet can hold 600 and a rule can't loop), so they needed no change; a rules test saves a some-hours entry. 17 new app tests*
+- [ ] Check on the emulator: Supervisor A marks Ramesh 9–3, Supervisor B borrows him 4–7, an overlap is refused, Reports show 0.625 Dihadi in Team A and 0.375 in Team B, and the Excel file shows the two rows (and only Team B's when shared for Team B)
+
+**How it works:**
+- A worker borrowed for some hours is saved on the borrowing team's sheet as a guest entry with `forHours: true`. Only a whole-day guest (without it) makes them "Working in Team B (absent here)" on their own team's sheet
+- **Add someone from another team** now asks **Whole day** or **Some hours**. With some hours it asks the In time (starting where their other part ends) and the Out time
+- Each sheet shows the other parts under the worker: "Also in Team B 4:00 PM – 7:00 PM"
+- **No overlap** is checked against the other teams' saved sheets: when an In or Out time is picked, and again on Save (the other team may have saved in between). A part with no Out time yet counts as its In time only. The director's corrections use the same screen, so the same check
+- A part borrowed for some hours is **never marked late**: they come when they're needed
+- **Dihadi is worked out for each team's part** and added up, on every day someone is marked by more than one team (also two teams' lists, not only borrowing), so each team's part matches what that team pays
+- **Excel:** a split day has a row per team, earliest first, with the team in the Note (instead of "Worked in two teams"). In the summary, someone who worked in more than one team in the period has a line per team, "Ramesh (600) · Team B", whose Dihadi and Amount add up that team's rows. Their advances come off on their own team's line. A supervisor's file has only their teams' sheets, so only their part
+- **Reports page:** a worker who worked in more than one team shows each team's Dihadi (and pay): "Team A 0.625 = ₹375 · Team B 0.375 = ₹225"
+- **History:** each part shows its team, "(lent for some hours)", times and hours
 
 **Settled with the director (2026-12-11):**
 - [x] **More than two teams in a day** is allowed (Team A, then B, then C). Each team marks and pays its own part, the times can't overlap across any of them, and the Excel block has one row per team on that date. The note on each sheet lists the others ("Also in Team B 12–3, Team C 4–7")
@@ -675,6 +687,24 @@ Two ways to do it:
 - [x] **A: one ID per kind of machine, with Buy more**
 - [x] **Old entries are joined by the director, never automatically:** on a machine's page, **Join into another machine** (director access only, like deleting) moves its purchase, issues, returns, losses and notes under the machine picked. Joining M-0007 into M-0003 makes M-0003 show 12 sticks. M-0007 isn't reused, and M-0003 shows "(was M-0007)" so old Excel files and notes still make sense. Same names aren't always the same machine (two sizes of "Drill"), and the same machine can be spelled differently ("Stick", "Sticks"), so the app doesn't guess
 
+### Phase 20: Firm chat
+Suggested 2026-12-12; not started. A single **group chat for everyone who logs in** (the director, supervisors and the Accountant set), like a notice board the whole firm can talk on. Workers don't log in, so they aren't in it. There are no private 1-to-1 chats and no team groups.
+
+It can be done with what the app already has: messages are kept in Firestore and appear live, as attendance does. Photos are shrunk and kept in the message itself, as bill photos are (no paid Storage plan). The "new message" alert uses the same Cloud Function and phone notifications as the alerts from Phase 12.
+
+- [ ] **Chat tab:** a **Chat** button for everyone who logs in, showing messages oldest to newest with the sender's name, designation (as set in Settings > Personnel), photo and time. Your own messages are on the right. It opens at the newest message, and older ones load as you scroll up
+- [ ] **Send text and photos:** a text box, plus a photo from the camera or gallery, shrunk to about 1,200 px like a bill's photo so the writing on site stays readable. Tap a photo to see it full screen
+- [ ] **New-message alert** on Android phones: "Name: first words of the message" (or "Name sent a photo"), not to the sender. Tapping it opens the chat. The browser version gets no alert (browser notifications were skipped in Phase 14); it shows new messages when opened
+- [ ] **Unread count** on the Chat button, from the last message each person has seen
+- [ ] **Deleting:** a person can delete their own message, and the director can delete anyone's. It shows "Message deleted"
+- [ ] **Leaving the firm:** someone taken out of Personnel can't read or send any more; their old messages stay with their name
+- [ ] Security rules: only people who log in can read; you can only send as yourself; text and photo size limits; no changing a message after it's sent (only deleting). Rules tests for each
+- [ ] App tests, and a check on the emulator and the live browser version: send text and a photo from a supervisor, see it live on the director's phone with an alert, delete it
+
+**To settle with the director:**
+- [ ] Keep messages forever, or delete them after some months (e.g. 6) to keep the data small?
+- [ ] Can anyone send, or should some people (e.g. the Accountant set) only read?
+
 ### Milestones
 ```
 Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
@@ -684,11 +714,12 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 10 → 11 → 12   ← expanded scope (built and checked)
                                         → 13   ← machinery register (built)
                                         → 14   ← browser version for iPhone users (live)
-                                        → 15   ← supervisor visits to several teams (suggested)
-                                        → 16   ← borrowing a worker for some hours (suggested)
+                                        → 15   ← supervisor visits to several teams (built)
+                                        → 16   ← borrowing a worker for some hours (built)
                                         → 17   ← workers with no team, and search (suggested)
                                         → 18   ← machinery issued to a supervisor (suggested)
                                         → 19   ← machinery totals across purchases (suggested)
+                                        → 20   ← firm chat (suggested)
 ```
 
 ---

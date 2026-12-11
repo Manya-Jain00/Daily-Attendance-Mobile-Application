@@ -120,6 +120,7 @@ class AttendanceEntry {
     this.minutes,
     this.late = false,
     this.guest = false,
+    this.forHours = false,
     this.workingIn,
     this.stamp,
   });
@@ -131,9 +132,15 @@ class AttendanceEntry {
     String? outTime,
     required CompanySettings settings,
     bool guest = false,
+    bool forHours = false,
   }) {
+    forHours = guest && forHours;
     if (!status.worked) {
-      return AttendanceEntry._(status: status, guest: guest);
+      return AttendanceEntry._(
+        status: status,
+        guest: guest,
+        forHours: forHours,
+      );
     }
     final start = minutesOf(inTime);
     final end = minutesOf(outTime);
@@ -142,8 +149,12 @@ class AttendanceEntry {
       inTime: start == null ? null : inTime,
       outTime: end == null ? null : outTime,
       minutes: workedMinutes(start, end),
-      late: start != null && start > minutesOf(settings.lateAfter)!,
+      // Someone borrowed for some hours comes when they're needed: never
+      // late.
+      late:
+          !forHours && start != null && start > minutesOf(settings.lateAfter)!,
       guest: guest,
+      forHours: forHours,
     );
   }
 
@@ -165,8 +176,14 @@ class AttendanceEntry {
   /// Came in after the company's late cutoff.
   final bool late;
 
-  /// Not on this team's monthly list: lent from another team for the day.
+  /// Not on this team's monthly list: lent from another team for the day,
+  /// or for [forHours].
   final bool guest;
+
+  /// A [guest] borrowed for some hours only (Phase 16): they stay on their
+  /// own team's sheet as normal, and each team marks and pays its own part.
+  /// Without it a guest is borrowed for the whole day.
+  final bool forHours;
 
   /// Set when absent because they worked in this other team for the day.
   final String? workingIn;
@@ -185,6 +202,7 @@ class AttendanceEntry {
       outTime: outTime,
       settings: settings,
       guest: guest,
+      forHours: forHours,
     );
     return AttendanceEntry._(
       status: entry.status,
@@ -193,6 +211,7 @@ class AttendanceEntry {
       minutes: entry.minutes,
       late: entry.late,
       guest: guest,
+      forHours: forHours,
       stamp: stamp,
     );
   }
@@ -205,6 +224,7 @@ class AttendanceEntry {
     minutes: minutes,
     late: late,
     guest: guest,
+    forHours: forHours,
     workingIn: workingIn,
     stamp: stamp,
   );
@@ -220,6 +240,7 @@ class AttendanceEntry {
     outTime: outTime,
     settings: settings,
     guest: guest,
+    forHours: forHours,
   );
 
   static AttendanceEntry? fromMap(Object? raw) {
@@ -240,6 +261,7 @@ class AttendanceEntry {
       minutes: minutes,
       late: raw['late'] == true,
       guest: raw['guest'] == true,
+      forHours: raw['guest'] == true && raw['forHours'] == true,
       workingIn: text('workingIn'),
       stamp: EntryStamp.fromMap(raw),
     );
@@ -253,6 +275,7 @@ class AttendanceEntry {
     'minutes': ?minutes,
     if (status.worked) 'late': late,
     if (guest) 'guest': true,
+    if (forHours) 'forHours': true,
     'workingIn': ?workingIn,
   };
 
@@ -265,11 +288,26 @@ class AttendanceEntry {
       other.minutes == minutes &&
       other.late == late &&
       other.guest == guest &&
+      other.forHours == forHours &&
       other.workingIn == workingIn;
 
   @override
-  int get hashCode =>
-      Object.hash(status, inTime, outTime, minutes, late, guest, workingIn);
+  int get hashCode => Object.hash(
+    status,
+    inTime,
+    outTime,
+    minutes,
+    late,
+    guest,
+    forHours,
+    workingIn,
+  );
+
+  /// "9:00 AM – 3:00 PM" (or "9:00 AM – --:--" while the out time is
+  /// missing).
+  String get timesText =>
+      '${inTime == null ? '--:--' : displayTime(inTime!)} – '
+      '${outTime == null ? '--:--' : displayTime(outTime!)}';
 }
 
 /// A team's attendance for one day, as stored in
@@ -328,18 +366,74 @@ class DaySheets {
   final Day date;
   final Map<String, AttendanceSheet> byTeam;
 
-  /// The team (other than [teamId]) that borrowed [empId] for the day and
-  /// marked them as working there, or null.
+  /// The team (other than [teamId]) that borrowed [empId] for the whole day
+  /// and marked them as working there, or null. Borrowing for some hours
+  /// doesn't count: they stay on their own team's sheet.
   String? lentTo(String empId, String teamId) {
     for (final sheet in byTeam.values) {
       if (sheet.teamId == teamId) continue;
       final entry = sheet.entries[empId];
-      if (entry != null && entry.guest && entry.status.worked) {
+      if (entry != null &&
+          entry.guest &&
+          !entry.forHours &&
+          entry.status.worked) {
         return sheet.teamId;
       }
     }
     return null;
   }
+
+  /// Where else [empId] is marked present today, other than [teamId]: each
+  /// other team's entry, earliest first. Used for "Also in Team B 4:00 PM –
+  /// 7:00 PM" and to stop times overlapping.
+  List<(String teamId, AttendanceEntry entry)> alsoIn(
+    String empId,
+    String teamId,
+  ) {
+    final parts = <(String, AttendanceEntry)>[
+      for (final sheet in byTeam.values)
+        if (sheet.teamId != teamId)
+          if (sheet.entries[empId] case final entry?
+              when entry.status.worked && entry.workingIn == null)
+            (sheet.teamId, entry),
+    ];
+    parts.sort(
+      (a, b) =>
+          (minutesOf(a.$2.inTime) ?? 0).compareTo(minutesOf(b.$2.inTime) ?? 0),
+    );
+    return parts;
+  }
+}
+
+/// The first of [others] whose times overlap [entry]'s, or null. Only
+/// present entries with an in time are checked. While an out time is
+/// missing, that entry is just its in time: the in time can't fall inside
+/// the other one.
+(String teamId, AttendanceEntry entry)? clashOf(
+  AttendanceEntry entry,
+  Iterable<(String teamId, AttendanceEntry entry)> others,
+) {
+  final start = minutesOf(entry.inTime);
+  if (!entry.status.worked || start == null) return null;
+  final end = minutesOf(entry.outTime);
+  for (final other in others) {
+    final o = other.$2;
+    final oStart = minutesOf(o.inTime);
+    if (!o.status.worked || oStart == null) continue;
+    final oEnd = minutesOf(o.outTime);
+    final bool overlaps;
+    if (end != null && oEnd != null) {
+      overlaps = start < oEnd && oStart < end;
+    } else if (end != null) {
+      overlaps = oStart >= start && oStart < end;
+    } else if (oEnd != null) {
+      overlaps = start >= oStart && start < oEnd;
+    } else {
+      overlaps = start == oStart;
+    }
+    if (overlaps) return other;
+  }
+  return null;
 }
 
 /// How far a team's sheet for a day has got.

@@ -11,6 +11,7 @@ class SheetRow {
     required this.entry,
     this.lentTo,
     this.guest = false,
+    this.alsoIn = const [],
   });
 
   final String empId;
@@ -26,8 +27,13 @@ class SheetRow {
   /// can't be marked.
   final String? lentTo;
 
-  /// Borrowed from another team for the day (not on this team's list).
+  /// Borrowed from another team for the day or some hours (not on this
+  /// team's list).
   final bool guest;
+
+  /// Their present entries in other teams today, earliest first (e.g. borrowed
+  /// by Team B from 4 to 7 PM). Times here can't overlap these.
+  final List<(String teamId, AttendanceEntry entry)> alsoIn;
 
   String get name => employee?.name ?? empId;
 
@@ -63,6 +69,7 @@ List<SheetRow> sheetRows({
         employee: employee,
         entry: lentTo == null ? entry : AttendanceEntry.workingIn(lentTo),
         lentTo: lentTo,
+        alsoIn: lentTo == null ? day.alsoIn(id, teamId) : const [],
       ),
     );
   }
@@ -75,6 +82,7 @@ List<SheetRow> sheetRows({
           employee: employees[e.key],
           entry: e.value,
           guest: true,
+          alsoIn: day.alsoIn(e.key, teamId),
         ),
   ]..sort((a, b) => compareNatural(a.empId, b.empId));
   return [...rows, ...guests];

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../models/attendance.dart';
 import '../models/attendance_report.dart';
 import '../models/role_names.dart';
 import 'xlsx.dart';
@@ -11,12 +12,16 @@ import 'xlsx.dart';
 /// 2. Each employee's block one after another: headings, one row for every
 ///    date (a date nobody marked them on says "Not marked")
 ///    (Date, Name (rate), In, Out, Time in hr, Dihadi, Amount, D*A, Note)
-///    and a yellow total. Someone given an advance in the period (Phase 12)
+///    and a yellow total. A day they worked in two or more teams (Phase 16)
+///    has a row per team, earliest first, each with its own times, Dihadi
+///    and Amount and the team in the Note. Someone given an advance in the period (Phase 12)
 ///    then has a row for each advance (its date, amount and note) and a
 ///    yellow Balance to pay: their total less the advances, as a formula.
 /// 3. Below the blocks, the team summary: each employee's Dihadi and Amount
 ///    (and, when anyone had an advance, Advance and Balance to pay), and the
-///    grand total.
+///    grand total. Someone who worked in more than one team has a line per
+///    team ("Name · Team B") with that team's Dihadi and Amount; their
+///    advances come off on the first line.
 ///
 /// Each employee's rate comes from the app ([ReportRow.rate]), or is left
 /// empty for the director to type. It sits in the Amount cell of their first
@@ -83,7 +88,7 @@ XlsxSheet attendanceSheet(
 
   final blocks = <_Block>[];
   for (final row in report.rows) {
-    blocks.add(_addBlock(sheet, report.period, row, withPay));
+    blocks.add(_addBlock(sheet, report.period, row, withPay, teamNames));
   }
   _addSummary(
     sheet,
@@ -96,13 +101,22 @@ XlsxSheet attendanceSheet(
 
 /// Where one employee's block ended up, for the summary.
 class _Block {
-  const _Block(this.name, this.nameStyle, this.total, this.advances);
+  const _Block(
+    this.name,
+    this.nameStyle,
+    this.total,
+    this.advances, [
+    this.teamRows = const {},
+  ]);
 
   final String name;
   final XlsxStyle nameStyle;
 
   /// The yellow total row.
   final int total;
+
+  /// Team name -> its day rows, when they worked in more than one team.
+  final Map<String, List<int>> teamRows;
 
   /// The first and last advance rows, when they had any.
   final (int, int)? advances;
@@ -164,7 +178,12 @@ _Block _addBlock(
   ReportPeriod period,
   ReportRow row,
   bool withPay,
+  Map<String, String> teamNames,
 ) {
+  String teamName(String id) => teamNames[id] ?? 'A deleted team';
+  final teamRows = <String, List<int>>{};
+  // Rows of days marked by one team only, with that team.
+  final singleRows = <(int, String)>[];
   final name = _name(row, withPay);
   final nameStyle = _nameStyle(row);
   sheet.addRow([
@@ -203,12 +222,51 @@ _Block _addBlock(
         ..merge(r, 2, 4);
       continue;
     }
+    if (day.split) {
+      // A row per team, earliest first.
+      final parts = [...day.day.entries]
+        ..sort(
+          (a, b) => (minutesOf(a.entry.inTime) ?? 0).compareTo(
+            minutesOf(b.entry.inTime) ?? 0,
+          ),
+        );
+      for (final part in parts) {
+        final r = sheet.nextRow;
+        final entry = part.entry;
+        final dihadi = ReportDay.dihadiOf(part);
+        (teamRows[teamName(part.teamId)] ??= []).add(r);
+        sheet.addRow([
+          _text(sheetDate(day.date)),
+          _text(name, nameStyle),
+          if (entry.status.worked) ...[
+            _text(entry.inTime, XlsxStyle.textRight),
+            _text(entry.outTime, XlsxStyle.textRight),
+            _text(
+              entry.minutes == null ? null : hoursAndMinutes(entry.minutes!),
+              XlsxStyle.textRight,
+            ),
+          ] else ...[
+            _text(entry.status.label, XlsxStyle.textCenter),
+            _text(null),
+            _text(null),
+          ],
+          XlsxCell(dihadi, style: XlsxStyle.decimal),
+          if (withPay) ..._payCells(row, r, first, rateCell, dihadi),
+          _text(
+            [
+              teamName(part.teamId),
+              if (entry.late) 'Late',
+              if (entry.status.worked && entry.minutes == null) 'Time missing',
+            ].join(', '),
+          ),
+        ]);
+        if (!entry.status.worked) sheet.merge(r, 2, 4);
+      }
+      continue;
+    }
+    singleRows.add((r, teamName(day.day.entries.first.teamId)));
     final worked = day.status.worked;
-    final notes = [
-      if (day.late) 'Late',
-      if (day.timeMissing) 'Time missing',
-      if (day.day.entries.length > 1) 'Worked in two teams',
-    ];
+    final notes = [if (day.late) 'Late', if (day.timeMissing) 'Time missing'];
     sheet.addRow([
       _text(sheetDate(day.date)),
       _text(name, nameStyle),
@@ -244,8 +302,26 @@ _Block _addBlock(
     _text(null, XlsxStyle.totalBlank),
   ]);
   sheet.merge(total, 0, 4);
+  // The summary splits them by team only when they worked in more than one.
+  if (teamRows.isNotEmpty) {
+    for (final (r, team) in singleRows) {
+      (teamRows[team] ??= []).add(r);
+    }
+  }
+  // Their own (list) team first, so advances come off there.
+  final order = [for (final t in row.teamIds) teamName(t)];
+  int rank(String team) {
+    final i = order.indexOf(team);
+    return i < 0 ? order.length : i;
+  }
+
+  final byTeam = {
+    for (final team
+        in teamRows.keys.toList()..sort((a, b) => rank(a).compareTo(rank(b))))
+      team: (teamRows[team]!..sort()),
+  };
   if (!withPay || row.advances.isEmpty) {
-    return _Block(name, nameStyle, total, null);
+    return _Block(name, nameStyle, total, null, byTeam);
   }
 
   // Each advance: its date, "Advance", the amount under D*A, and its note
@@ -275,7 +351,7 @@ _Block _addBlock(
     _text(null, XlsxStyle.totalBlank),
   ]);
   sheet.merge(balance, 0, 4);
-  return _Block(name, nameStyle, total, (firstAdvance, lastAdvance));
+  return _Block(name, nameStyle, total, (firstAdvance, lastAdvance), byTeam);
 }
 
 /// Amount and D*A for row [r]: the rate itself on the [first] day, then a
@@ -329,40 +405,69 @@ void _addSummary(
     ],
   ]);
   final first = sheet.nextRow;
-  for (final _Block(:name, :nameStyle, :total, :advances) in blocks) {
-    final r = sheet.nextRow;
-    final advance = advances == null
-        ? 0.0
-        : _sumCached(sheet, 7, advances.$1, advances.$2);
-    sheet.addRow([
-      null,
-      _text(name, nameStyle),
-      XlsxCell(
-        _cached(sheet, 5, total),
-        style: XlsxStyle.decimal,
-        formula: cellRef(5, total),
-      ),
-      if (withPay)
-        XlsxCell(
-          _cached(sheet, 7, total),
-          style: XlsxStyle.money,
-          formula: cellRef(7, total),
-        ),
-      if (withAdvances) ...[
-        XlsxCell(
-          roundMoney(advance),
-          style: XlsxStyle.money,
-          formula: advances == null
-              ? null
-              : 'SUM(${cellRef(7, advances.$1)}:${cellRef(7, advances.$2)})',
-        ),
-        XlsxCell(
-          roundMoney((_cached(sheet, 7, total) ?? 0) - advance),
-          style: XlsxStyle.money,
-          formula: '${cellRef(3, r)}-${cellRef(4, r)}',
-        ),
-      ],
-    ]);
+  for (final _Block(:name, :nameStyle, :total, :advances, :teamRows)
+      in blocks) {
+    // One line, or a line per team: (label, Dihadi, Amount) with formulas.
+    final lines = <(String, XlsxCell, XlsxCell)>[
+      if (teamRows.isEmpty)
+        (
+          name,
+          XlsxCell(
+            _cached(sheet, 5, total),
+            style: XlsxStyle.decimal,
+            formula: cellRef(5, total),
+          ),
+          XlsxCell(
+            _cached(sheet, 7, total),
+            style: XlsxStyle.money,
+            formula: cellRef(7, total),
+          ),
+        )
+      else
+        for (final MapEntry(key: team, value: rows) in teamRows.entries)
+          (
+            '$name · $team',
+            XlsxCell(
+              _sumRows(sheet, 5, rows),
+              style: XlsxStyle.decimal,
+              formula: rows.map((r) => cellRef(5, r)).join('+'),
+            ),
+            XlsxCell(
+              roundMoney(_sumRows(sheet, 7, rows)),
+              style: XlsxStyle.money,
+              formula: rows.map((r) => cellRef(7, r)).join('+'),
+            ),
+          ),
+    ];
+    for (final (i, (label, dihadi, amount)) in lines.indexed) {
+      final r = sheet.nextRow;
+      // Advances come off once, on their first line.
+      final theirAdvances = i == 0 ? advances : null;
+      final advance = theirAdvances == null
+          ? 0.0
+          : _sumCached(sheet, 7, theirAdvances.$1, theirAdvances.$2);
+      sheet.addRow([
+        null,
+        _text(label, nameStyle),
+        dihadi,
+        if (withPay) amount,
+        if (withAdvances) ...[
+          XlsxCell(
+            roundMoney(advance),
+            style: XlsxStyle.money,
+            formula: theirAdvances == null
+                ? null
+                : 'SUM(${cellRef(7, theirAdvances.$1)}:'
+                      '${cellRef(7, theirAdvances.$2)})',
+          ),
+          XlsxCell(
+            roundMoney(((amount.value as num?) ?? 0) - advance),
+            style: XlsxStyle.money,
+            formula: '${cellRef(3, r)}-${cellRef(4, r)}',
+          ),
+        ],
+      ]);
+    }
   }
   final last = sheet.nextRow - 1;
   sheet.addRow([]);
@@ -401,6 +506,10 @@ double? _cached(XlsxSheet sheet, int column, int row) {
   final value = column < cells.length ? cells[column]?.value : null;
   return value is num ? value.toDouble() : null;
 }
+
+/// The numbers already in [column] of [rows], added up.
+double _sumRows(XlsxSheet sheet, int column, List<int> rows) =>
+    rows.fold(0.0, (sum, r) => sum + (_cached(sheet, column, r) ?? 0));
 
 /// The numbers already in [column] of rows [from] to [to], added up.
 double _sumCached(XlsxSheet sheet, int column, int from, int to) =>

@@ -77,6 +77,7 @@ class _AttendancePageState extends State<AttendancePage> {
   /// The rows and settings as last drawn, for the button handlers.
   List<SheetRow> _rows = const [];
   CompanySettings _rules = CompanySettings.defaults;
+  Map<String, String> _teamNames = const {};
 
   /// Numbers of people deleted from the company: entries they marked show
   /// their name in red. Left empty if it can't be read.
@@ -410,6 +411,7 @@ class _AttendancePageState extends State<AttendancePage> {
         outTime: old?.outTime,
         settings: _rules,
         guest: row.guest,
+        forHours: old?.forHours ?? false,
       ),
     );
   }
@@ -423,6 +425,7 @@ class _AttendancePageState extends State<AttendancePage> {
           inTime: _rules.officeStart,
           settings: _rules,
           guest: row.guest,
+          forHours: row.entry?.forHours ?? false,
         ),
   });
 
@@ -461,7 +464,24 @@ class _AttendancePageState extends State<AttendancePage> {
       showMessage(context, 'The out time must be after the in time.');
       return;
     }
-    _set(row.empId, current.withTimes(inTime, outTime, _rules));
+    final changed = current.withTimes(inTime, outTime, _rules);
+    if (clashOf(changed, row.alsoIn) case final clash?) {
+      showMessage(context, _clashText(row.name, clash));
+      return;
+    }
+    _set(row.empId, changed);
+  }
+
+  /// "Ramesh is in Team A from 9:00 AM until 3:00 PM. Times in two teams
+  /// can't overlap."
+  String _clashText(String name, (String, AttendanceEntry) clash) {
+    final (teamId, entry) = clash;
+    final team = _teamNames[teamId] ?? 'another team';
+    final when = entry.outTime == null
+        ? 'from ${displayTime(entry.inTime!)} (no out time yet)'
+        : 'from ${displayTime(entry.inTime!)} until '
+              '${displayTime(entry.outTime!)}';
+    return '$name is in $team $when. Times in two teams can\'t overlap.';
   }
 
   /// One out time for everyone present who doesn't have one yet.
@@ -519,15 +539,79 @@ class _AttendancePageState extends State<AttendancePage> {
       ),
     );
     if (picked == null || !mounted) return;
-    _set(
-      picked.empId,
-      AttendanceEntry.mark(
-        AttendanceStatus.present,
-        inTime: _rules.officeStart,
-        settings: _rules,
-        guest: true,
+    final forHours = await showDialog<bool>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text('${picked.name} in ${team.name}'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, false),
+            child: const ListTile(
+              leading: Icon(Icons.today_outlined),
+              title: Text('Whole day'),
+              subtitle: Text('Absent on their own team\'s sheet today'),
+            ),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, true),
+            child: const ListTile(
+              leading: Icon(Icons.schedule_outlined),
+              title: Text('Some hours'),
+              subtitle: Text(
+                'They stay on their own team\'s sheet. Each team pays '
+                'for its own hours',
+              ),
+            ),
+          ),
+        ],
       ),
     );
+    if (forHours == null || !mounted) return;
+    if (!forHours) {
+      _set(
+        picked.empId,
+        AttendanceEntry.mark(
+          AttendanceStatus.present,
+          inTime: _rules.officeStart,
+          settings: _rules,
+          guest: true,
+        ),
+      );
+      return;
+    }
+    // Some hours: their times here, starting after their other parts.
+    final others = data.day.alsoIn(picked.empId, team.id);
+    final lastOut = [for (final (_, e) in others) ?minutesOf(e.outTime)]
+        .fold<int?>(null, (a, b) => a == null || b > a ? b : a);
+    final inTime = await _askTime(
+      'In time in ${team.name} · ${picked.name}',
+      lastOut == null ? null : timeOf(lastOut),
+      _rules.officeStart,
+    );
+    if (inTime == null || !mounted) return;
+    final outTime = await _askTime(
+      'Out time in ${team.name} · ${picked.name}',
+      null,
+      _rules.officeEnd,
+    );
+    if (!mounted) return;
+    if (outTime != null && minutesOf(outTime)! <= minutesOf(inTime)!) {
+      showMessage(context, 'The out time must be after the in time.');
+      return;
+    }
+    final entry = AttendanceEntry.mark(
+      AttendanceStatus.present,
+      inTime: inTime,
+      outTime: outTime,
+      settings: _rules,
+      guest: true,
+      forHours: true,
+    );
+    if (clashOf(entry, others) case final clash?) {
+      showMessage(context, _clashText(picked.name, clash));
+      return;
+    }
+    _set(picked.empId, entry);
   }
 
   /// For each employee: which teams they're on this month, and whether
@@ -566,6 +650,16 @@ class _AttendancePageState extends State<AttendancePage> {
         'away today, mark yourself Absent.',
       );
       return;
+    }
+    // Times can't overlap another team's (the other team may have saved
+    // since these were set).
+    for (final row in _rows) {
+      final entry = row.entry;
+      if (entry == null || row.lentTo != null) continue;
+      if (clashOf(entry, row.alsoIn) case final clash?) {
+        showMessage(context, _clashText(row.name, clash));
+        return;
+      }
     }
     setState(() => _saving = true);
     try {
@@ -732,6 +826,7 @@ class _AttendancePageState extends State<AttendancePage> {
     final teamId = _selectedFrom(myTeams, data);
     final team = myTeams.firstWhere((t) => t.id == teamId);
     final teamNames = {for (final t in teams) t.id: t.name};
+    _teamNames = teamNames;
     final today = Day.today();
     final editable = _repo.correctsAnyDay
         ? !(_date > today)
@@ -848,6 +943,10 @@ class _AttendancePageState extends State<AttendancePage> {
             lentToName: row.lentTo == null
                 ? null
                 : teamNames[row.lentTo] ?? 'another team',
+            alsoIn: [
+              for (final (teamId, entry) in row.alsoIn)
+                '${teamNames[teamId] ?? 'another team'} ${entry.timesText}',
+            ],
             onStatus: (status) => _mark(row, status),
             onInTime: () => _pickTime(row, isIn: true),
             onOutTime: () => _pickTime(row, isIn: false),
@@ -1050,6 +1149,7 @@ class _RowCard extends StatelessWidget {
     required this.siteIsOwn,
     this.deletedPhones = const {},
     required this.lentToName,
+    this.alsoIn = const [],
     required this.onStatus,
     required this.onInTime,
     required this.onOutTime,
@@ -1073,6 +1173,9 @@ class _RowCard extends StatelessWidget {
   /// People deleted from the company, shown in red as who marked an entry.
   final Set<String> deletedPhones;
   final String? lentToName;
+
+  /// "Team B 4:00 PM – 7:00 PM": where else they work today.
+  final List<String> alsoIn;
   final ValueChanged<AttendanceStatus> onStatus;
   final VoidCallback onInTime;
   final VoidCallback onOutTime;
@@ -1091,7 +1194,10 @@ class _RowCard extends StatelessWidget {
         if (employee != null && employee.designation.isNotEmpty)
           employee.designation,
       ].join(' · '),
-      if (row.guest) 'From another team today',
+      if (row.guest)
+        entry?.forHours ?? false
+            ? 'From another team, some hours'
+            : 'From another team today',
       if (employee != null && !employee.active && !employee.deleted)
         'No longer active',
     ];
@@ -1163,6 +1269,22 @@ class _RowCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
+            if (alsoIn.isNotEmpty && lentToName == null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    Icon(Icons.swap_horiz, size: 20, color: muted),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Also in ${alsoIn.join(', ')}',
+                        style: TextStyle(color: muted),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             if (lentToName != null)
               Row(
                 children: [

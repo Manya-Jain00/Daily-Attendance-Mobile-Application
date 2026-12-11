@@ -332,6 +332,7 @@ void main() {
       expect(find.text('Dev'), findsNothing);
       expect(find.text('E3\nIn Legal'), findsOneWidget);
       await tap(tester, find.text('Chitra'));
+      await tap(tester, find.text('Whole day'));
 
       expect(find.textContaining('From another team today'), findsOneWidget);
       await tap(
@@ -340,7 +341,99 @@ void main() {
       );
       final guest = repo.savedSheet('team-1', today)!.entries['E3']!;
       expect(guest.guest, isTrue);
+      expect(guest.forHours, isFalse);
       expect(guest.status, AttendanceStatus.present);
+    });
+
+    testWidgets('borrows someone for some hours (Phase 16)', (tester) async {
+      // Legal marked Chitra 9 AM to 3 PM.
+      repo.sheets.add(
+        AttendanceSheet(
+          teamId: 'team-9',
+          date: today,
+          entries: {
+            'E3': AttendanceEntry.mark(
+              AttendanceStatus.present,
+              inTime: '09:00',
+              outTime: '15:00',
+              settings: rules,
+            ),
+          },
+        ),
+      );
+      await start(tester);
+      await tap(tester, find.text('Add someone from another team'));
+      await tap(tester, find.text('Chitra'));
+      await tap(tester, find.text('Some hours'));
+      // The in time starts where Legal's part ends; the out time at office
+      // end.
+      await tap(tester, find.text('OK'));
+      await tap(tester, find.text('OK'));
+
+      expect(
+        find.textContaining('From another team, some hours'),
+        findsOneWidget,
+      );
+      expect(find.text('Also in Legal 9:00 AM – 3:00 PM'), findsOneWidget);
+      await tap(
+        tester,
+        find.widgetWithText(FilledButton, 'Save (2 not marked)'),
+      );
+      final guest = repo.savedSheet('team-1', today)!.entries['E3']!;
+      expect(guest.guest, isTrue);
+      expect(guest.forHours, isTrue);
+      expect(guest.inTime, '15:00');
+      expect(guest.outTime, rules.officeEnd);
+    });
+
+    testWidgets('times overlapping another team are not saved', (tester) async {
+      repo.sheets.addAll([
+        AttendanceSheet(
+          teamId: 'team-1',
+          date: today,
+          entries: {
+            'E3': AttendanceEntry.mark(
+              AttendanceStatus.present,
+              inTime: '14:00',
+              outTime: '18:00',
+              settings: rules,
+              guest: true,
+              forHours: true,
+            ),
+          },
+        ),
+        // Legal saved 9 to 3 afterwards.
+        AttendanceSheet(
+          teamId: 'team-9',
+          date: today,
+          entries: {
+            'E3': AttendanceEntry.mark(
+              AttendanceStatus.present,
+              inTime: '09:00',
+              outTime: '15:00',
+              settings: rules,
+            ),
+          },
+        ),
+      ]);
+      await start(tester);
+      // Borrowed for some hours: still on Legal's sheet, not "lent".
+      expect(find.text('Also in Legal 9:00 AM – 3:00 PM'), findsOneWidget);
+
+      await tap(tester, statusButton('Asha', 'Present'));
+      await tap(
+        tester,
+        find.widgetWithText(FilledButton, 'Save (1 not marked)'),
+      );
+      expect(
+        find.text(
+          "Chitra is in Legal from 9:00 AM until 3:00 PM. Times in two teams "
+          "can't overlap.",
+        ),
+        findsOneWidget,
+      );
+      // Only the sheet as it was before: Asha isn't saved.
+      expect(repo.savedSheet('team-1', today)!.entries['E1'], isNull);
     });
 
     testWidgets('a supervisor with several teams sees which are done', (
