@@ -610,10 +610,10 @@ Suggested by the director 2026-12-11; not started. A worker can already be in th
 - [ ] Security rules: let the director (and the Accountant set, which adds workers) add a worker without putting them on a list in the same write. Rules tests for both
 - [ ] App tests, and a check on the emulator: add a worker with No team, find them by search and with the No team chip, put them on Team A, check they're gone from No team
 
-**Questions for the director:**
-- [ ] Who can see the **No team** list and search everyone: the director and accountant only, or supervisors too (today a supervisor sees only their own teams' workers, plus the "Add to team" list)?
-- [ ] Should a supervisor be able to **borrow** a worker with no team for the day or some hours, without putting them on their team's list?
-- [ ] The team lists are kept **by month**. Does "No team" mean no team **this month**, or none ever (for example, someone hired but not started yet)?
+**Settled with the director (2026-12-11):**
+- [x] **Everyone** can search all workers and see the No team list: director, accountants, other staff and supervisors. Supervisors already read every worker's details (for "Add to team"), so the rules don't change for this. Rates and pay show only to those allowed to see pay, as now
+- [x] **A supervisor can borrow a worker with no team** for the day or for some hours (Phase 16) without putting them on their team's list. That team marks and pays them for those hours, and they stay on No team
+- [x] **"No team" means no team this month:** not on any team's list for the month on screen (lists are kept by month), even if they were on one before
 
 ### Milestones
 ```
