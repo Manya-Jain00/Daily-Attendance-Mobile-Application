@@ -696,14 +696,14 @@ It can be done with what the app already has: messages are kept in Firestore and
 - [ ] **Send text and photos:** a text box, plus a photo from the camera or gallery, shrunk to about 1,200 px like a bill's photo so the writing on site stays readable. Tap a photo to see it full screen
 - [ ] **New-message alert** on Android phones: "Name: first words of the message" (or "Name sent a photo"), not to the sender. Tapping it opens the chat. The browser version gets no alert (browser notifications were skipped in Phase 14); it shows new messages when opened
 - [ ] **Unread count** on the Chat button, from the last message each person has seen
-- [ ] **Deleting:** a person can delete their own message, and the director can delete anyone's. It shows "Message deleted"
+- [ ] **No deleting:** once sent, a message stays. Nobody can delete or change it, the director included, so the chat is a full record of what was said
 - [ ] **Leaving the firm:** someone taken out of Personnel can't read or send any more; their old messages stay with their name
-- [ ] Security rules: only people who log in can read; you can only send as yourself; text and photo size limits; no changing a message after it's sent (only deleting). Rules tests for each
-- [ ] App tests, and a check on the emulator and the live browser version: send text and a photo from a supervisor, see it live on the director's phone with an alert, delete it
+- [ ] Security rules: only people who log in can read; you can only send as yourself; text and photo size limits; no changing or deleting a message after it's sent, by anyone. Rules tests for each
+- [ ] App tests, and a check on the emulator and the live browser version: send text and a photo from a supervisor, see it live on the director's phone with an alert, and check that nobody can delete it
 
-**To settle with the director:**
-- [ ] Keep messages forever, or delete them after some months (e.g. 6) to keep the data small?
-- [ ] Can anyone send, or should some people (e.g. the Accountant set) only read?
+**Settled (2026-12-12):**
+- [x] **Everyone can send:** the director, every supervisor and the Accountant set can all read and send. Nobody is read-only
+- [x] **Messages are kept forever:** nobody can delete a sent message, and the app never clears old ones. Text messages are small; photos (about 150–300 KB each) are what make the data grow. Firestore keeps 1 GB free, which is about 3,000–6,000 photos; past that it costs about ₹15 a GB a month on the Blaze plan
 
 ### Milestones
 ```
