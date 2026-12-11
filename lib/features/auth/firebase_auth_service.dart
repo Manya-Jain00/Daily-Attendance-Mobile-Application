@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 
 import '../../core/data/firestore_helpers.dart' show photoValue, plainData;
 import '../../core/models/app_user.dart';
@@ -181,8 +181,10 @@ class FirebaseAuthService extends AuthService {
       final result = await _auth.signInWithPhoneNumber(phone);
       return CodeSent(phone: phone, verificationId: result.verificationId);
     } on FirebaseAuthException catch (e) {
+      debugPrint('Browser login failed: ${e.code}: ${e.message}');
       throw AuthFailure(_authMessage(e));
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Browser login failed: $e');
       throw const AuthFailure('Could not send the code. Try again.');
     }
   }
@@ -289,8 +291,12 @@ String _authMessage(FirebaseAuthException e) => switch (e.code) {
   'network-request-failed' =>
     'No internet connection. Check your connection and try again.',
   'captcha-check-failed' || 'invalid-app-credential' =>
-    'The "I’m not a robot" check did not pass. Reload the page and '
-        'try again.',
+    [
+      'The "I’m not a robot" check did not pass (${e.code}). Reload the '
+          'page and try again.',
+      if (e.message case final m? when m.trim().isNotEmpty)
+        'Details: ${m.trim()}',
+    ].join('\n'),
   'unauthorized-domain' =>
     'This web address is not allowed to log in. Contact the app admin.',
   'app-not-authorized' || 'missing-client-identifier' =>
