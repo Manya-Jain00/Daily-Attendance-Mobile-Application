@@ -615,6 +615,22 @@ Suggested by the director 2026-12-11; not started. A worker can already be in th
 - [x] **A supervisor can borrow a worker with no team** for the day or for some hours (Phase 16) without putting them on their team's list. That team marks and pays them for those hours, and they stay on No team
 - [x] **"No team" means no team this month:** not on any team's list for the month on screen (lists are kept by month), even if they were on one before
 
+### Phase 18: Machinery issued to a supervisor, not a team
+Suggested by the director 2026-12-11; not started. Today (Phase 13) the accountant issues machines to a **team**: they pick the supervisor, then one of that supervisor's teams, and every supervisor of that team sees the entry. Instead, machines are issued to the **supervisor**, who is responsible for them wherever they go (a supervisor moves between sites, see Phase 15).
+
+- [ ] **Issue to a supervisor:** on a machine's page, **Issue to a supervisor**: quantity, date and the supervisor. No team is asked for, so a supervisor with no team can be given machines too (today they're pointed to the People tab)
+- [ ] **The supervisor sees** everything issued to **them**: how many are still with them, returns, losses and notes, read only, as now. A second supervisor of the same team no longer sees it
+- [ ] **Where everything is:** each machine shows how many are with each supervisor (instead of each team). The Issued tab and the Excel Issues sheet list the supervisor first; the team column stays for old entries and is left empty for new ones
+- [ ] **Old entries:** every issue entry already saves the supervisor's number and name, so past entries move over by themselves: they show under that supervisor, with their team still shown
+- [ ] **Returns, lost and broken** work as now
+- [ ] **Old app:** supervisors on 1.1.0 look up machines by their teams, so they wouldn't see entries made without a team. The rules let a supervisor read an entry that names them **or** one of their teams, until everyone has updated. The accountant should update before issuing to supervisors
+- [ ] Security rules (an issue names a supervisor of this company, team optional; a supervisor reads entries naming them), rules tests, app tests, and a check on the emulator: issue to a supervisor with no team, they see it, another supervisor of the same team doesn't, an old team entry shows under its supervisor
+
+**Questions for the director:**
+- [ ] Should the issue still say **which team or site** the machines are for (optional, for information), or just the supervisor?
+- [ ] Should machines move **straight from one supervisor to another** (a "Hand over" entry), or always go back to the store first, as now?
+- [ ] When a supervisor who still has machines is **deactivated or deleted**, should the app stop it until they're returned or handed over, or just warn?
+
 ### Milestones
 ```
 Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
@@ -627,6 +643,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 15   ← supervisor visits to several teams (suggested)
                                         → 16   ← borrowing a worker for some hours (suggested)
                                         → 17   ← workers with no team, and search (suggested)
+                                        → 18   ← machinery issued to a supervisor (suggested)
 ```
 
 ---
