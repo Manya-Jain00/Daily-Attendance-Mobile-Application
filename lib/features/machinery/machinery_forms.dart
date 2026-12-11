@@ -328,8 +328,9 @@ class _AddMachinePageState extends State<AddMachinePage> {
   }
 }
 
-/// Issues some of [machine] to a supervisor for one of their teams. Pops
-/// with true once saved.
+/// Issues some of [machine] to a supervisor, who is responsible for them
+/// wherever they go (Phase 18). One of their teams can be noted, for
+/// information. Pops with true once saved.
 class IssueMachinePage extends StatefulWidget {
   const IssueMachinePage({
     super.key,
@@ -360,6 +361,8 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
       ? widget.machine.purchaseDate
       : Day.today();
   AppUser? _supervisor;
+
+  /// The team or site noted; null for none.
   Team? _team;
   bool _triedSave = false;
   bool _busy = false;
@@ -374,9 +377,7 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
     setState(() => _triedSave = true);
     final supervisor = _supervisor;
     final team = _team;
-    if (!_form.currentState!.validate() || supervisor == null || team == null) {
-      return;
-    }
+    if (!_form.currentState!.validate() || supervisor == null) return;
     final m = widget.machine;
     final quantity = int.parse(_quantity.text.trim());
     setState(() => _busy = true);
@@ -397,7 +398,8 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
         context,
         title: 'Issue $quantity × ${m.name}?',
         lines: [
-          '${m.id}, to ${supervisor.name} for ${team.name}, on '
+          '${m.id}, to ${supervisor.name}'
+              '${team == null ? '' : ' for ${team.name}'}, on '
               '${_date.longLabel}.',
           '${inStore - quantity} will be left in the store.',
         ],
@@ -425,7 +427,7 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
     final names = namesOf(context);
     final m = widget.machine;
     return Scaffold(
-      appBar: const BrandAppBar(title: 'Issue to a team'),
+      appBar: BrandAppBar(title: 'Issue to ${names.supervisor.aWord}'),
       body: StreamBuilder<List<AppUser>>(
         stream: _supervisors,
         builder: (context, supSnap) => StreamBuilder<List<Team>>(
@@ -513,28 +515,34 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
                   const SizedBox(height: 16),
                   if (_supervisor != null && theirTeams.isEmpty)
                     Text(
-                      '${_supervisor!.name} has no teams. Give them a team '
-                      'on the People tab first: they see what is issued to '
-                      'their teams.',
-                      style: TextStyle(color: theme.colorScheme.error),
+                      '${_supervisor!.name} has no teams. The machines are '
+                      'issued to them.',
+                      style: TextStyle(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     )
                   else
-                    DropdownButtonFormField<Team>(
+                    DropdownButtonFormField<String>(
                       key: ValueKey(_supervisor?.phone),
-                      initialValue: _team,
-                      decoration: InputDecoration(
-                        labelText: 'Team it is for',
-                        errorText: _triedSave && _team == null
-                            ? 'Pick the team'
-                            : null,
+                      initialValue: _team?.id ?? '',
+                      decoration: const InputDecoration(
+                        labelText: 'Team or site it is for (optional)',
+                        helperText:
+                            'Only noted: the machines are with the '
+                            'person they are issued to.',
                       ),
                       items: [
+                        const DropdownMenuItem(value: '', child: Text('None')),
                         for (final t in theirTeams)
-                          DropdownMenuItem(value: t, child: Text(t.name)),
+                          DropdownMenuItem(value: t.id, child: Text(t.name)),
                       ],
                       onChanged: _busy || _supervisor == null
                           ? null
-                          : (t) => setState(() => _team = t),
+                          : (id) => setState(
+                              () => _team = theirTeams
+                                  .where((t) => t.id == id)
+                                  .firstOrNull,
+                            ),
                     ),
                   const SizedBox(height: 24),
                   FilledButton.icon(
@@ -627,7 +635,9 @@ class _IssueEventDialogState extends State<IssueEventDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${i.machineName} (${i.machineId}), ${i.teamName}: '
+                '${i.machineName} (${i.machineId}), with '
+                '${i.supervisorName.isEmpty ? 'the supervisor' : i.supervisorName}'
+                '${i.hasTeam ? ' (${i.teamName})' : ''}: '
                 '${i.out} still out. This can\'t be changed afterwards.',
               ),
               TextFormField(

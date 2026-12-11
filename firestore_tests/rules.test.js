@@ -2806,7 +2806,7 @@ describe('advance payments (Phase 12)', () => {
 describe('machinery register (Phase 13)', () => {
   const c1 = (...path) => (db) => doc(db, 'companies', 'c1', ...path);
   const today = new Date().toISOString().slice(0, 10);
-  const ph = { acct: P.acc1, viewer: P.new1, partner: P.owner, sup: P.sup3 };
+  const ph = { acct: P.acc1, viewer: P.new1, partner: P.owner, sup: P.sup3, sup2: P.newsup };
   const ADD = [...SEE_ONLY, 'machinery.see', 'machinery.add'];
 
   beforeEach(async () => {
@@ -2837,11 +2837,14 @@ describe('machinery register (Phase 13)', () => {
       await person(ph.viewer, 'accountant', 'viewer', [...SEE_ONLY, 'machinery.see']);
       await person(ph.partner, 'director', 'partner');
       await person(ph.sup, 'supervisor', 'supervisor', [], ['t1']);
+      await person(ph.sup2, 'supervisor', 'supervisor', [], ['t1', 't2']);
       // View only from before Phase 10: the Accountant designation has no
       // perms list.
       await person(P.newacc, 'accountant', 'accountant', SEE_ONLY);
       await setDoc(c1('teams', 't2')(db), { name: 'Site 2' });
-      // M-0001 already added, issued twice: to t1 and to t2.
+      // M-0001 already added and issued: to sup for t1 ('mine'), to sup for
+      // no team ('noteam'), to sup2 for t2 ('theirs'), and to sup2 for t1
+      // ('shared', sup's team too).
       await setDoc(c1('counters', 'machines')(db), { last: 1 });
       await setDoc(c1('machines', 'M-0001')(db), {
         name: 'Drill machine',
@@ -2852,21 +2855,23 @@ describe('machinery register (Phase 13)', () => {
         byName: 'Meena',
         at: new Date(),
       });
-      const issued = (teamId) => ({
+      const issued = (teamId, supervisorPhone = P.sup3) => ({
         machineId: 'M-0001',
         machineName: 'Drill machine',
-        quantity: 3,
+        quantity: 1,
         date: '2026-11-10',
-        supervisorPhone: P.sup3,
+        supervisorPhone,
         supervisorName: 'Suresh',
         teamId,
-        teamName: 'Sales',
+        teamName: teamId ? 'Sales' : '',
         byPhone: P.acc1,
         byName: 'Meena',
         at: new Date(),
       });
-      await setDoc(c1('machineIssues', 'mine')(db), issued('t1'));
-      await setDoc(c1('machineIssues', 'theirs')(db), issued('t2'));
+      await setDoc(c1('machineIssues', 'mine')(db), { ...issued('t1'), quantity: 3 });
+      await setDoc(c1('machineIssues', 'noteam')(db), issued(''));
+      await setDoc(c1('machineIssues', 'theirs')(db), issued('t2', P.newsup));
+      await setDoc(c1('machineIssues', 'shared')(db), issued('t1', P.newsup));
     });
   });
 
@@ -2991,13 +2996,29 @@ describe('machinery register (Phase 13)', () => {
     await assertFails(getDoc(c1('machines', 'M-0001')(as(P.newacc))));
   });
 
-  test("a supervisor reads only their own teams' issue entries", async () => {
+  test('a supervisor reads the issue entries issued to them (Phase 18)', async () => {
     const db = as(ph.sup);
     await assertSucceeds(getDoc(c1('machineIssues', 'mine')(db)));
+    await assertSucceeds(getDoc(c1('machineIssues', 'noteam')(db)));
     await assertFails(getDoc(c1('machineIssues', 'theirs')(db)));
     const issues = collection(db, 'companies', 'c1', 'machineIssues');
+    const own = await assertSucceeds(
+      getDocs(query(issues, where('supervisorPhone', '==', ph.sup))),
+    );
+    assert.deepEqual(own.docs.map((d) => d.id).sort(), ['mine', 'noteam']);
+    await assertFails(getDocs(query(issues, where('supervisorPhone', '==', ph.sup2))));
+    // sup2 reads theirs and the entry without a team isn't theirs.
+    await assertSucceeds(getDoc(c1('machineIssues', 'theirs')(as(ph.sup2))));
+    await assertFails(getDoc(c1('machineIssues', 'noteam')(as(ph.sup2))));
+  });
+
+  test("until everyone updates, the 1.1.0 app still reads its teams' entries", async () => {
+    const db = as(ph.sup);
+    // Issued to sup2 for t1, sup's team too.
+    await assertSucceeds(getDoc(c1('machineIssues', 'shared')(db)));
+    const issues = collection(db, 'companies', 'c1', 'machineIssues');
     const mine = await assertSucceeds(getDocs(query(issues, where('teamId', 'in', ['t1']))));
-    assert.equal(mine.size, 1);
+    assert.equal(mine.size, 2);
     await assertFails(getDocs(issues));
     await assertFails(getDocs(query(issues, where('teamId', 'in', ['t1', 't2']))));
     await assertFails(getDoc(c1('machineIssues', 'mine')(as(P.sup1))));
@@ -3048,6 +3069,21 @@ describe('machinery register (Phase 13)', () => {
     await assertFails(addIssue(ph.acct, { date: '2099-01-01' }));
     await assertFails(addIssue(ph.acct, { byPhone: P.ceo1 }));
     await assertFails(addIssue(ph.acct, { extra: 1 }));
+  });
+
+  test('issuing to a supervisor, the team or site only noted (Phase 18)', async () => {
+    const none = { teamId: '', teamName: '' };
+    await assertSucceeds(addIssue(ph.acct, none));
+    // A supervisor with no team at all.
+    await assertSucceeds(addIssue(ph.acct, { ...none, supervisorPhone: P.sup1 }));
+    await assertSucceeds(addIssue(ph.acct, { supervisorPhone: ph.sup2, teamId: 't2' }));
+    // A team name without a team, or a team that isn't theirs.
+    await assertFails(addIssue(ph.acct, { teamId: '', teamName: 'Sales' }));
+    await assertFails(addIssue(ph.acct, { teamName: '' }));
+    await assertFails(addIssue(ph.acct, { teamId: 't2' }));
+    // Only to a supervisor of this company.
+    await assertFails(addIssue(ph.acct, { ...none, supervisorPhone: ph.acct }));
+    await assertFails(addIssue(ph.acct, { ...none, supervisorPhone: P.sup2 }));
   });
 
   test('returns, losses and breakages are added one at a time, never changed', async () => {

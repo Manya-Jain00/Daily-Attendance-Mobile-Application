@@ -12,20 +12,21 @@ import '../../core/phone_number.dart';
 import '../../core/theme/app_colors.dart';
 import '../../shared/widgets/brand_app_bar.dart';
 import '../../shared/widgets/load_state.dart';
+import '../../shared/widgets/role_names_scope.dart';
 import '../director/reports_page.dart'
     show ShareFile, moneyText, shareWithPhone;
 import '../supervisor/attendance_page.dart' show markedTimeText;
 import 'machinery_forms.dart';
 
 /// The machinery register (Phase 13), opened from the wrench in the top
-/// bar. The firm buys machines and lends them to teams, like a library
-/// lends books.
+/// bar. The firm buys machines and lends them to supervisors, like a
+/// library lends books (to teams before Phase 18).
 ///
 /// Director access and [Perm.machinerySee] see every machine entry, where
 /// its machines are and every issue entry; [Perm.machineryAdd] adds
 /// machines and issue, return, lost and broken entries and notes; only
 /// director access deletes. A supervisor sees, read only, what is issued to
-/// their own teams.
+/// them.
 class MachineryPage extends StatelessWidget {
   const MachineryPage({
     super.key,
@@ -46,7 +47,7 @@ class MachineryPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!repository.seesAllTeams) {
-      return _TeamMachinesPage(repository: repository);
+      return _MyMachinesPage(repository: repository);
     }
     return _RegisterPage(repository: repository, share: share);
   }
@@ -241,11 +242,14 @@ class _IssueList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final names = namesOf(context);
     if (issues.isEmpty) {
-      return const EmptyState(
+      return EmptyState(
         icon: Icons.local_shipping_outlined,
         title: 'Nothing issued yet',
-        message: 'Machines issued to teams show here, newest first.',
+        message:
+            'Machines issued to ${names.supervisor.words} show here, newest '
+            'first.',
       );
     }
     final out = [
@@ -264,7 +268,7 @@ class _IssueList extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
       children: [
-        if (out.isNotEmpty) heading('Out with teams'),
+        if (out.isNotEmpty) heading('Out with ${names.supervisor.words}'),
         for (final i in out)
           IssueCard(issue: i, repository: repository, showMachine: true),
         if (done.isNotEmpty) heading('All back, lost or broken'),
@@ -411,6 +415,8 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final stock = MachineStock.of(m, issues);
+    final names = namesOf(context);
+    final withEach = MachineStock.bySupervisor(m, issues);
     Widget fact(String label, String value) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -478,11 +484,41 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
                   runSpacing: 8,
                   children: [
                     _Count('In store', stock.inStore, AppColors.present),
-                    _Count('Out with teams', stock.out, AppColors.blue),
+                    _Count(
+                      'Out with ${names.supervisor.words}',
+                      stock.out,
+                      AppColors.blue,
+                    ),
                     _Count('Lost', stock.lost, AppColors.absent),
                     _Count('Broken', stock.broken, AppColors.pending),
                   ],
                 ),
+                if (withEach.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  for (final s in withEach)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.person_outline,
+                            size: 18,
+                            color: AppColors.blue,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              whoText(s.phone, s.name, _repo.myPhone),
+                            ),
+                          ),
+                          Text(
+                            '${s.out} with them',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
                 if (_canAdd) ...[
                   const SizedBox(height: 12),
                   FilledButton.icon(
@@ -491,7 +527,9 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
                         : null,
                     icon: const Icon(Icons.local_shipping_outlined),
                     label: Text(
-                      stock.inStore > 0 ? 'Issue to a team' : 'None in store',
+                      stock.inStore > 0
+                          ? 'Issue to ${names.supervisor.aWord}'
+                          : 'None in store',
                     ),
                   ),
                 ],
@@ -601,17 +639,18 @@ class _BillRow extends StatelessWidget {
 
 // ---- Supervisors -----------------------------------------------------------
 
-/// What is issued to a supervisor's own teams, read only.
-class _TeamMachinesPage extends StatefulWidget {
-  const _TeamMachinesPage({required this.repository});
+/// What is issued to a supervisor, read only (Phase 18: to them, wherever
+/// they go, not to their teams).
+class _MyMachinesPage extends StatefulWidget {
+  const _MyMachinesPage({required this.repository});
 
   final EmployeeRepository repository;
 
   @override
-  State<_TeamMachinesPage> createState() => _TeamMachinesPageState();
+  State<_MyMachinesPage> createState() => _MyMachinesPageState();
 }
 
-class _TeamMachinesPageState extends State<_TeamMachinesPage> {
+class _MyMachinesPageState extends State<_MyMachinesPage> {
   late final _issues = widget.repository.watchMachineIssues();
 
   @override
@@ -626,13 +665,10 @@ class _TeamMachinesPageState extends State<_TeamMachinesPage> {
           if (loading != null) return loading;
           final issues = snap.data!;
           if (issues.isEmpty) {
-            return EmptyState(
+            return const EmptyState(
               icon: Icons.construction_outlined,
               title: 'No machines issued',
-              message: widget.repository.myTeamIds.isEmpty
-                  ? 'You have no teams yet. Machines issued to your teams '
-                        'will show here.'
-                  : 'Machines the accountant issues to your teams show here.',
+              message: 'Machines the accountant issues to you show here.',
             );
           }
           final out = issues.fold(0, (s, i) => s + (i.out > 0 ? i.out : 0));
@@ -640,7 +676,7 @@ class _TeamMachinesPageState extends State<_TeamMachinesPage> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
               Text(
-                '$out ${out == 1 ? 'machine' : 'machines'} with your teams now',
+                '$out ${out == 1 ? 'machine' : 'machines'} with you now',
                 style: theme.textTheme.titleMedium,
               ),
               for (final i in issues)
@@ -753,13 +789,21 @@ class IssueCard extends StatelessWidget {
     }
   }
 
+  /// "Ravi (Sector 122)", or "Ravi" when no team was noted.
+  String get _toText => [
+    issue.supervisorName.isEmpty
+        ? PhoneNumber.format(issue.supervisorPhone)
+        : issue.supervisorName,
+    if (issue.hasTeam) '(${issue.teamName})',
+  ].join(' ');
+
   Future<void> _note(BuildContext context) async {
     final text = await showDialog<String>(
       context: context,
       builder: (_) => NoteDialog(
         about:
-            '${issue.quantity} × ${issue.machineName} issued to '
-            '${issue.teamName} on ${issue.date.label}.',
+            '${issue.quantity} × ${issue.machineName} issued to $_toText on '
+            '${issue.date.label}.',
       ),
     );
     if (text == null || text.trim().isEmpty || !context.mounted) return;
@@ -777,7 +821,7 @@ class IssueCard extends StatelessWidget {
       title: 'Delete this issue entry?',
       message:
           '${issue.quantity} × ${issue.machineName} (${issue.machineId}) '
-          'issued to ${issue.teamName} on ${issue.date.longLabel}, with what '
+          'issued to $_toText on ${issue.date.longLabel}, with what '
           'came back or was lost or broken. If something was wrong, issue it '
           'again correctly afterwards.',
     );
@@ -817,9 +861,9 @@ class IssueCard extends StatelessWidget {
                   ),
                   Text(
                     [
+                      'To ${whoText(i.supervisorPhone, i.supervisorName, me)}',
+                      if (i.hasTeam) i.teamName,
                       if (showMachine) i.date.label,
-                      i.teamName,
-                      'to ${whoText(i.supervisorPhone, i.supervisorName, me)}',
                     ].join(' · '),
                   ),
                   Text(

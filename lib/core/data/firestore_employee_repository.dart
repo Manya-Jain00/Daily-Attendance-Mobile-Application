@@ -452,14 +452,13 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     ),
   );
 
-  /// A supervisor may only read their own teams' entries, so they ask for
-  /// just those (the rules check each team asked for).
+  /// A supervisor may only read the entries issued to them, so they ask
+  /// for just those (the rules check the number asked for).
   @override
   Stream<List<MachineIssue>> watchMachineIssues() {
     Query<Map<String, dynamic>> query = _machineIssues;
     if (!seesAllTeams) {
-      if (myTeamIds.isEmpty) return Stream.value(const []);
-      query = query.where('teamId', whereIn: myTeamIds.take(30).toList());
+      query = query.where('supervisorPhone', isEqualTo: supervisor.phone);
     }
     return friendlyErrors(
       query.snapshots().map(
@@ -564,7 +563,7 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     required int quantity,
     required Day date,
     required AppUser supervisor,
-    required Team team,
+    Team? team,
   }) => guardFirestore(
     () => _machineIssues.add({
       'machineId': machine.id,
@@ -575,8 +574,14 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
       'supervisorName': supervisor.name.trim().isEmpty
           ? supervisor.phone
           : supervisor.name.trim(),
-      'teamId': team.id,
-      'teamName': team.name.trim().isEmpty ? team.id : team.name.trim(),
+      // Empty when no team or site is noted: still a string, so the
+      // 1.1.0 app reads it.
+      'teamId': team?.id ?? '',
+      'teamName': team == null
+          ? ''
+          : team.name.trim().isEmpty
+          ? team.id
+          : team.name.trim(),
       ..._stamp(),
     }),
   );

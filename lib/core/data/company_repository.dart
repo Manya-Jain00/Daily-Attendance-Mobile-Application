@@ -7,6 +7,7 @@ import '../models/app_user.dart';
 import '../models/company.dart';
 import '../models/designation.dart';
 import '../models/geo.dart';
+import '../models/machine.dart';
 
 /// Everything the director's setup screens read and change in their own
 /// company: the company itself, its teams, its designations (Settings →
@@ -91,6 +92,12 @@ abstract class CompanyRepository {
   /// kept: their name and number go on [watchDeletedPeople]. Not for the
   /// director who set up the company, or yourself.
   Future<void> deletePerson(AppUser person);
+
+  /// The issue entries with machines still out with the supervisor [phone]
+  /// (Phase 18), to warn before they are deactivated or deleted. Empty
+  /// when there are none, or when this person can't see the machinery
+  /// register.
+  Future<List<MachineIssue>> machinesWith(String phone);
 
   /// Deletes the company and everything in it: people (their numbers are
   /// free again), employees, teams, designations, rates, lists and

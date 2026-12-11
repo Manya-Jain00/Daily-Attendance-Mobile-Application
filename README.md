@@ -656,15 +656,18 @@ Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulato
 - [x] **"No team" means no team this month:** not on any team's list for the month on screen (lists are kept by month), even if they were on one before
 
 ### Phase 18: Machinery issued to a supervisor, not a team
-Suggested by the director 2026-12-11; not started. Today (Phase 13) the accountant issues machines to a **team**: they pick the supervisor, then one of that supervisor's teams, and every supervisor of that team sees the entry. Instead, machines are issued to the **supervisor**, who is responsible for them wherever they go (a supervisor moves between sites, see Phase 15).
+Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulator and the release are left. Until now (Phase 13) the accountant issued machines to a **team**: they pick the supervisor, then one of that supervisor's teams, and every supervisor of that team sees the entry. Instead, machines are issued to the **supervisor**, who is responsible for them wherever they go (a supervisor moves between sites, see Phase 15).
 
-- [ ] **Issue to a supervisor:** on a machine's page, **Issue to a supervisor**: quantity, date, the supervisor, and **which team or site it's for** (optional, for information: one of that supervisor's teams, or none). A supervisor with no team can be given machines too (today they're pointed to the People tab)
-- [ ] **The supervisor sees** everything issued to **them**: how many are still with them, returns, losses and notes, read only, as now. A second supervisor of the same team no longer sees it
-- [ ] **Where everything is:** each machine shows how many are with each supervisor (instead of each team). The Issued tab and the Excel Issues sheet list the supervisor first; the team column shows the team or site noted (empty when none was)
-- [ ] **Old entries:** every issue entry already saves the supervisor's number and name, so past entries move over by themselves: they show under that supervisor, with their team still shown
-- [ ] **Returns, lost and broken** work as now
-- [ ] **Old app:** supervisors on 1.1.0 look up machines by their teams, so they wouldn't see entries made without a team. The rules let a supervisor read an entry that names them **or** one of their teams, until everyone has updated. The accountant should update before issuing to supervisors
-- [ ] Security rules (an issue names a supervisor of this company, team optional; a supervisor reads entries naming them), rules tests, app tests, and a check on the emulator: issue to a supervisor with no team, they see it, another supervisor of the same team doesn't, an old team entry shows under its supervisor
+- [x] **Issue to a supervisor:** on a machine's page, **Issue to a supervisor**: quantity, date, the supervisor, and **which team or site it's for** (optional, for information: one of that supervisor's teams, or none). A supervisor with no team can be given machines too (today they're pointed to the People tab)
+- [x] **The supervisor sees** everything issued to **them**: how many are still with them, returns, losses and notes, read only, as now. A second supervisor of the same team no longer sees it
+- [x] **Where everything is:** each machine shows how many are with each supervisor (instead of each team). The Issued tab and the Excel Issues sheet list the supervisor first; the team column shows the team or site noted (empty when none was)
+- [x] **Old entries:** every issue entry already saves the supervisor's number and name, so past entries move over by themselves: they show under that supervisor, with their team still shown
+- [x] **Returns, lost and broken** work as now
+- [x] **Old app:** supervisors on 1.1.0 look up machines by their teams, so they wouldn't see entries made without a team. The rules let a supervisor read an entry that names them **or** one of their teams, until everyone has updated. The accountant should update before issuing to supervisors
+- [x] Security rules (an issue names a supervisor of this company; the team is optional and, when given, one of theirs; a supervisor reads entries naming them, or their teams' for the 1.1.0 app), rules tests and app tests (2026-12-12)
+- [x] **Deactivate or delete with a warning:** "Ravi still has 3 × Drill machine (M-0004). The machines stay listed under them until the accountant records them as returned, lost or broken", then **Deactivate anyway** / **Delete anyway**. Custom access that can't see the register gets no warning
+- [ ] **Deploy the rules first** (`firebase deploy --only firestore:rules`), before anyone uses an app with Phase 18: it asks for machines by the supervisor's number, which the old rules refuse
+- [ ] Check on the emulator: issue to a supervisor with no team, they see it, another supervisor of the same team doesn't, an old team entry shows under its supervisor; deactivate a supervisor who still has machines
 
 **Settled with the director (2026-12-11):**
 - [x] **The team or site is still noted** on an issue, for information (director, 2026-12-11). It doesn't decide who sees the entry: only the supervisor does

@@ -1002,7 +1002,7 @@ service cloud.firestore {
 
       // ---- Machinery register (Phase 13) ---------------------------------
       // Director access and machinery.see read it all; a supervisor reads
-      // only the issue entries for their own teams, nothing else. Custom
+      // only the issue entries issued to them (Phase 18), nothing else. Custom
       // access with machinery.add adds machines (under the next ID from the
       // counter), issues them, records returns, losses and breakages, and
       // adds notes, each stamped with who and the server time. Nothing is
@@ -1103,13 +1103,19 @@ service cloud.firestore {
             && data.quantity <= machine.quantity
             && validPastDate(data.date)
             && data.date >= machine.purchaseDate
-            && data.teamId is string
-            && exists(/databases/$(database)/documents/companies/$(companyId)/teams/$(data.teamId))
-            && validName(data.teamName)
             && validPhone(data.supervisorPhone)
             && exists(userPath(data.supervisorPhone))
             && get(userPath(data.supervisorPhone)).data.companyId == companyId
+            && get(userPath(data.supervisorPhone)).data.role == 'supervisor'
             && validName(data.supervisorName)
+            // Phase 18: the team or site is only noted, and may be left
+            // empty. When given, it is one of the supervisor's teams.
+            && data.teamId is string
+            && data.teamName is string
+            && ((data.teamId == '' && data.teamName == '')
+                || (exists(/databases/$(database)/documents/companies/$(companyId)/teams/$(data.teamId))
+                    && data.teamId in get(userPath(data.supervisorPhone)).data.get('teamIds', [])
+                    && validName(data.teamName)))
             && stampedNow(data);
         }
 
@@ -1137,10 +1143,14 @@ service cloud.firestore {
             && stampedNow(e);
         }
 
+        // A supervisor reads what is issued to them. Until everyone has
+        // the Phase 18 app, also their teams' entries: the 1.1.0 app looks
+        // them up by team.
         allow read: if seesMachinery()
           || (isActiveMemberOf(companyId)
               && isSupervisor()
-              && resource.data.teamId in me().teamIds);
+              && (resource.data.supervisorPhone == myPhone()
+                  || resource.data.teamId in me().teamIds));
         allow create: if can(companyId, 'machinery.add')
           && validIssue(request.resource.data);
         allow update: if can(companyId, 'machinery.add')

@@ -7,6 +7,7 @@ import '../models/app_user.dart';
 import '../models/company.dart';
 import '../models/designation.dart';
 import '../models/geo.dart';
+import '../models/machine.dart';
 import '../models/month.dart';
 import '../models/roster.dart';
 import 'company_repository.dart';
@@ -335,6 +336,25 @@ class FirestoreCompanyRepository implements CompanyRepository {
   @override
   Future<void> setPersonActive(String phone, bool active) =>
       guardFirestore(() => _users.doc(phone).update({'active': active}));
+
+  @override
+  Future<List<MachineIssue>> machinesWith(String phone) async {
+    try {
+      final q = await _company
+          .collection('machineIssues')
+          .where('supervisorPhone', isEqualTo: phone)
+          .get();
+      return [
+        for (final d in q.docs)
+          if (MachineIssue.fromMap(d.id, plainData(d.data())) case final i?
+              when i.out > 0)
+            i,
+      ]..sort(MachineIssue.newestFirst);
+    } on FirebaseException {
+      // Custom access without the register: no warning, as before.
+      return const [];
+    }
+  }
 
   @override
   Future<void> deletePerson(AppUser person) => guardFirestore(

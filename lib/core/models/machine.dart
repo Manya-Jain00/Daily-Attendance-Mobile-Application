@@ -107,7 +107,7 @@ class Machine {
   static int byId(Machine a, Machine b) => a.id.compareTo(b.id);
 }
 
-/// What happened to machines while they were out with a team.
+/// What happened to machines while they were out with a supervisor.
 enum IssueEventKind {
   returned('Returned', 'returned'),
   lost('Lost', 'lost'),
@@ -176,11 +176,15 @@ class IssueEvent {
   }
 }
 
-/// Machines lent to a team (Phase 13), kept in
-/// `companies/{id}/machineIssues`: which machine, how many, when, the
-/// supervisor they were issued to and the team they are for. Returns and
-/// losses are added to it later ([events]); nothing else ever changes.
-/// Director access deletes a wrong one.
+/// Machines lent to a supervisor, kept in `companies/{id}/machineIssues`:
+/// which machine, how many, when, the supervisor they were issued to (who
+/// is responsible for them wherever they go, Phase 18) and, for
+/// information, the team or site they are for. Returns and losses are added
+/// to it later ([events]); nothing else ever changes. Director access
+/// deletes a wrong one.
+///
+/// Before Phase 18 they were issued to a team, always with a team; the
+/// supervisor was saved too, so those entries show under that supervisor.
 class MachineIssue {
   const MachineIssue({
     required this.id,
@@ -210,9 +214,11 @@ class MachineIssue {
   final Day date;
   final String supervisorPhone;
   final String supervisorName;
+
+  /// The team or site it's for, noted for information; empty when none was.
   final String teamId;
 
-  /// The team's name when it was issued.
+  /// The team's name when it was issued; empty when none was noted.
   final String teamName;
   final String byPhone;
   final String byName;
@@ -231,7 +237,10 @@ class MachineIssue {
   int get lost => _count(IssueEventKind.lost);
   int get broken => _count(IssueEventKind.broken);
 
-  /// Still with the team.
+  /// Whether a team or site was noted.
+  bool get hasTeam => teamId.isNotEmpty;
+
+  /// Still with the supervisor.
   int get out => quantity - returned - lost - broken;
 
   static MachineIssue? fromMap(String id, Map<String, dynamic> data) {
@@ -240,12 +249,10 @@ class MachineIssue {
     final date = data['date'] is String
         ? Day.tryParse(data['date'] as String)
         : null;
-    final teamId = data['teamId'];
     final supervisorPhone = data['supervisorPhone'];
     if (machineId is! String ||
         quantity is! num ||
         date == null ||
-        teamId is! String ||
         supervisorPhone is! String) {
       return null;
     }
@@ -266,7 +273,7 @@ class MachineIssue {
       date: date,
       supervisorPhone: supervisorPhone,
       supervisorName: text('supervisorName'),
-      teamId: teamId,
+      teamId: text('teamId'),
       teamName: text('teamName'),
       byPhone: text('byPhone'),
       byName: text('byName'),
@@ -295,6 +302,27 @@ class MachineIssue {
         notes: notes ?? this.notes,
       );
 
+  /// What [issues] still have out, added up for each supervisor, most
+  /// first (then by name). Those with none out are left out.
+  static List<({String phone, String name, int out})> outBySupervisor(
+    Iterable<MachineIssue> issues,
+  ) {
+    final out = <String, int>{};
+    final names = <String, String>{};
+    for (final i in [...issues]..sort(newestFirst)) {
+      if (i.out <= 0) continue;
+      out[i.supervisorPhone] = (out[i.supervisorPhone] ?? 0) + i.out;
+      names.putIfAbsent(i.supervisorPhone, () => i.supervisorName);
+    }
+    return [
+      for (final MapEntry(:key, :value) in out.entries)
+        (phone: key, name: names[key]!, out: value),
+    ]..sort((a, b) {
+      final most = b.out.compareTo(a.out);
+      return most != 0 ? most : a.name.compareTo(b.name);
+    });
+  }
+
   /// Newest date first, then the latest entered first.
   static int newestFirst(MachineIssue a, MachineIssue b) {
     final byDate = b.date.compareTo(a.date);
@@ -304,7 +332,7 @@ class MachineIssue {
 }
 
 /// Where a machine entry's machines are: bought = in store + out with
-/// teams + lost + broken.
+/// supervisors + lost + broken.
 class MachineStock {
   const MachineStock({
     required this.bought,
@@ -337,6 +365,15 @@ class MachineStock {
   final int out;
   final int lost;
   final int broken;
+
+  /// How many of [machine]'s are with each supervisor now, most first:
+  /// their number, their name (from their latest entry) and how many.
+  static List<({String phone, String name, int out})> bySupervisor(
+    Machine machine,
+    Iterable<MachineIssue> issues,
+  ) => MachineIssue.outBySupervisor(
+    issues.where((i) => i.machineId == machine.id),
+  );
 
   /// "5 bought · 2 in store · 2 out · 1 broken".
   String get summary => [

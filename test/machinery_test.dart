@@ -72,6 +72,8 @@ void main() {
     int quantity = 3,
     String teamId = 'team-1',
     String teamName = 'Sector 122',
+    String supervisorPhone = '+919000000011',
+    String supervisorName = 'Ravi',
     List<IssueEvent> events = const [],
     List<AddedNote> notes = const [],
   }) => MachineIssue(
@@ -80,8 +82,8 @@ void main() {
     machineName: 'Drill machine',
     quantity: quantity,
     date: Day(2026, 11, 10),
-    supervisorPhone: '+919000000011',
-    supervisorName: 'Ravi',
+    supervisorPhone: supervisorPhone,
+    supervisorName: supervisorName,
     teamId: teamId,
     teamName: teamName,
     byPhone: '+919800000009',
@@ -257,7 +259,13 @@ void main() {
       expect(files['xl/workbook.xml'], contains('name="Issues"'));
       expect(sheet, contains('Sector 122'));
       expect(sheet, contains('Ravi'));
-      expect(sheet, contains('<f>C2-G2-H2-I2</f>'));
+      // The supervisor first, then the team or site noted.
+      expect(
+        sheet.indexOf('Supervisor'),
+        lessThan(sheet.indexOf('Team or site')),
+      );
+      expect(sheet.indexOf('Ravi'), lessThan(sheet.indexOf('Sector 122')));
+      expect(sheet, contains('<f>E2-G2-H2-I2</f>'));
       expect(
         sheet,
         contains('1 returned 20-11-2026; 1 lost 20-11-2026 (Left at the site)'),
@@ -351,7 +359,7 @@ void main() {
       expect(repo.machines, isEmpty);
     });
 
-    testWidgets('issuing: the supervisor, their team, and no more than in '
+    testWidgets('issuing: the supervisor, a team noted, and no more than in '
         'store', (tester) async {
       repo.machines.add(machine('M-0001', quantity: 5));
       repo.machineIssues.add(issue('i1', quantity: 3));
@@ -360,7 +368,7 @@ void main() {
       await tap(tester, find.text('Drill machine · M-0001'));
       expect(find.text('₹8,400'), findsOneWidget);
 
-      await tap(tester, find.text('Issue to a team'));
+      await tap(tester, find.text('Issue to a supervisor'));
       expect(find.text('2 in the store'), findsOneWidget);
       await fill(tester, 'Quantity', '3');
       await tap(tester, find.text('Issue'));
@@ -371,7 +379,8 @@ void main() {
       await tap(tester, find.byType(DropdownButtonFormField<AppUser>));
       await tap(tester, find.text('Kiran').last);
       // Kiran has two teams, so neither is picked for them.
-      await tap(tester, find.byType(DropdownButtonFormField<Team>));
+      expect(find.text('None'), findsOneWidget);
+      await tap(tester, find.byType(DropdownButtonFormField<String>));
       expect(find.text('Sector 122'), findsNothing);
       await tap(tester, find.text('Office').last);
       await tap(tester, find.text('Issue'));
@@ -388,11 +397,37 @@ void main() {
       expect(added.teamId, 'team-3');
       expect(added.teamName, 'Office');
       expect(find.text('None in store'), findsOneWidget);
+      // Where they are: with each supervisor.
+      expect(find.text('Out with supervisors'), findsOneWidget);
+      expect(find.text('3 with them'), findsOneWidget); // Ravi
+      expect(find.text('2 with them'), findsOneWidget); // Kiran
     });
 
-    testWidgets("a supervisor with one team gets it picked; none: explained", (
+    testWidgets('the team is only noted: none, or one of theirs', (
       tester,
     ) async {
+      repo.machines.add(machine('M-0001'));
+      await openPage(tester);
+      await tap(tester, find.text('Drill machine · M-0001'));
+      await tap(tester, find.text('Issue to a supervisor'));
+      await fill(tester, 'Quantity', '1');
+      await tap(tester, find.byType(DropdownButtonFormField<AppUser>));
+      await tap(tester, find.text('Kiran').last);
+      await tap(tester, find.text('Issue'));
+      // Kiran's issue: no team noted.
+      expect(find.textContaining('to Kiran, on'), findsOneWidget);
+      await tap(tester, find.text('Save'));
+      final added = repo.machineIssues.single;
+      expect(added.supervisorPhone, kiran.phone);
+      expect(added.teamId, '');
+      expect(added.hasTeam, isFalse);
+      expect(find.text('Issued.'), findsOneWidget);
+      // No team noted: just who has them.
+      expect(find.text('To Kiran'), findsOneWidget);
+    });
+
+    testWidgets("a supervisor with one team gets it picked; none: issued to "
+        'them', (tester) async {
       repo.supervisors.add(
         const AppUser(
           phone: '+919000000013',
@@ -404,13 +439,22 @@ void main() {
       repo.machines.add(machine('M-0001'));
       await openPage(tester);
       await tap(tester, find.text('Drill machine · M-0001'));
-      await tap(tester, find.text('Issue to a team'));
+      await tap(tester, find.text('Issue to a supervisor'));
       await tap(tester, find.byType(DropdownButtonFormField<AppUser>));
       await tap(tester, find.text('Ravi').last);
       expect(find.text('Sector 122'), findsOneWidget);
       await tap(tester, find.byType(DropdownButtonFormField<AppUser>));
       await tap(tester, find.text('Suresh').last);
-      expect(find.textContaining('Suresh has no teams'), findsOneWidget);
+      expect(
+        find.text('Suresh has no teams. The machines are issued to them.'),
+        findsOneWidget,
+      );
+      await fill(tester, 'Quantity', '2');
+      await tap(tester, find.text('Issue'));
+      await tap(tester, find.text('Save'));
+      final added = repo.machineIssues.single;
+      expect(added.supervisorName, 'Suresh');
+      expect(added.teamName, '');
     });
 
     testWidgets('returns, losses and notes are added; nothing is changed', (
@@ -511,12 +555,12 @@ void main() {
       await openPage(tester);
       expect(find.text('Add machine'), findsNothing);
       await tap(tester, find.text('Issued'));
-      expect(find.text('Out with teams'), findsOneWidget);
+      expect(find.text('Out with supervisors'), findsOneWidget);
       expect(find.text('3 × Drill machine · M-0001'), findsOneWidget);
       expect(find.byTooltip('More for this issue entry'), findsNothing);
       await tap(tester, find.text('Machines'));
       await tap(tester, find.text('Drill machine · M-0001'));
-      expect(find.text('Issue to a team'), findsNothing);
+      expect(find.text('Issue to a supervisor'), findsNothing);
       expect(find.text('Add a note'), findsNothing);
       expect(find.byTooltip('Delete this machine entry'), findsNothing);
     });
@@ -574,21 +618,33 @@ void main() {
       expect(unzip(bytes!)['xl/worksheets/sheet1.xml'], contains('M-0001'));
     });
 
-    testWidgets("a supervisor sees only their own teams' entries, read only", (
+    testWidgets('a supervisor sees what is issued to them, read only', (
       tester,
     ) async {
       repo
         ..isAccountant = false
+        ..phone = ravi.phone
         ..myTeamIds = ['team-1'];
       repo.machineIssues.addAll([
         issue('i1', quantity: 3, events: [event(IssueEventKind.returned, 1)]),
-        issue('i2', teamId: 'team-2', teamName: 'Noida site'),
+        // To Ravi with no team, and an old entry for his team, issued to him.
+        issue('i2', quantity: 1, teamId: '', teamName: ''),
+        // To Kiran for Ravi's team: Kiran's, not Ravi's.
+        issue(
+          'i3',
+          quantity: 4,
+          teamName: 'Kiran site',
+          supervisorPhone: kiran.phone,
+          supervisorName: 'Kiran',
+        ),
       ]);
       await openPage(tester);
       expect(find.text('Machinery'), findsOneWidget);
-      expect(find.text('2 machines with your teams now'), findsOneWidget);
+      expect(find.text('3 machines with you now'), findsOneWidget);
       expect(find.text('3 × Drill machine · M-0001'), findsOneWidget);
-      expect(find.textContaining('Noida site'), findsNothing);
+      expect(find.text('1 × Drill machine · M-0001'), findsOneWidget);
+      expect(find.textContaining('Kiran'), findsNothing);
+      expect(find.textContaining('To you · Sector 122'), findsOneWidget);
       expect(find.byTooltip('More for this issue entry'), findsNothing);
       expect(find.byTooltip('Share as Excel'), findsNothing);
     });

@@ -7,6 +7,7 @@ import '../../core/models/access.dart';
 import '../../core/models/app_user.dart';
 import '../../core/models/company.dart';
 import '../../core/models/designation.dart';
+import '../../core/models/machine.dart';
 import '../../core/phone_number.dart';
 import '../../shared/widgets/brand_app_bar.dart';
 import '../../shared/widgets/error_banner.dart';
@@ -193,18 +194,52 @@ class _PersonFormPageState extends State<PersonFormPage> {
     }
   }
 
+  /// "Suresh still has 3 × Drill machine (M-0004). …", or null when no
+  /// machines are out with [person] (Phase 18).
+  Future<String?> _machinesWarning(AppUser person) async {
+    final List<MachineIssue> issues;
+    try {
+      issues = await widget.repository.machinesWith(person.phone);
+    } on DataFailure {
+      return null;
+    }
+    if (issues.isEmpty) return null;
+    final out = <String, ({String name, int count})>{};
+    for (final i in issues) {
+      final had = out[i.machineId]?.count ?? 0;
+      out[i.machineId] = (name: i.machineName, count: had + i.out);
+    }
+    final ids = out.keys.toList()..sort();
+    final list = [
+      for (final id in ids) '${out[id]!.count} × ${out[id]!.name} ($id)',
+    ];
+    final what = list.length == 1
+        ? list.single
+        : '${list.take(list.length - 1).join(', ')} and ${list.last}';
+    return '${person.name} still has $what. The machines stay listed under '
+        'them until the accountant records them as returned, lost or '
+        'broken.';
+  }
+
   Future<void> _delete() async {
     final person = widget.person!;
     final theme = Theme.of(context);
+    setState(() => _busy = true);
+    final machines = await _machinesWarning(person);
+    if (!mounted) return;
+    setState(() => _busy = false);
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Delete ${person.name}?'),
         content: Text(
-          'They are logged out and ${PhoneNumber.format(person.phone)} is '
-          'free again, so it can be added to this or another company. The '
-          'attendance they marked is kept, with their name in red. To bring '
-          'them back, add the number again.',
+          [
+            ?machines,
+            'They are logged out and ${PhoneNumber.format(person.phone)} is '
+                'free again, so it can be added to this or another company. '
+                'The attendance they marked is kept, with their name in red. '
+                'To bring them back, add the number again.',
+          ].join('\n\n'),
         ),
         actions: [
           TextButton(
@@ -218,7 +253,7 @@ class _PersonFormPageState extends State<PersonFormPage> {
               foregroundColor: theme.colorScheme.onError,
             ),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            child: Text(machines == null ? 'Delete' : 'Delete anyway'),
           ),
         ],
       ),
@@ -242,13 +277,21 @@ class _PersonFormPageState extends State<PersonFormPage> {
   }
 
   Future<bool> _confirmDeactivate() async {
+    final person = widget.person!;
+    setState(() => _busy = true);
+    final machines = await _machinesWarning(person);
+    if (!mounted) return false;
+    setState(() => _busy = false);
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Deactivate ${widget.person!.name}?'),
-        content: const Text(
-          "They will be logged out and can't use the app until you turn "
-          'them back on. Their past attendance entries are kept.',
+        title: Text('Deactivate ${person.name}?'),
+        content: Text(
+          [
+            ?machines,
+            "They will be logged out and can't use the app until you turn "
+                'them back on. Their past attendance entries are kept.',
+          ].join('\n\n'),
         ),
         actions: [
           TextButton(
@@ -258,7 +301,7 @@ class _PersonFormPageState extends State<PersonFormPage> {
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(64, 40)),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Deactivate'),
+            child: Text(machines == null ? 'Deactivate' : 'Deactivate anyway'),
           ),
         ],
       ),

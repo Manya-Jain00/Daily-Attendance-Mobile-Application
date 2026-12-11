@@ -12,9 +12,10 @@ import 'xlsx.dart';
 ///    total price, price per machine as a formula (total ÷ quantity, to
 ///    value a lost or broken one), supplier), where its machines are now
 ///    (in store, out, lost, broken) and its notes, with yellow totals.
-/// 2. **Issues**: every issue entry, newest first: the machine, how many,
-///    when, the team and supervisor, what came back or was lost or broken
-///    (and when), what is still out, and its notes.
+/// 2. **Issues**: every issue entry, newest first: the supervisor it was
+///    issued to and the team or site noted (Phase 18), the machine, how
+///    many, when, what came back or was lost or broken (and when), what is
+///    still out, and its notes.
 Uint8List machineryWorkbook(
   List<Machine> machines,
   List<MachineIssue> issues,
@@ -110,12 +111,12 @@ XlsxSheet machinesSheet(List<Machine> machines, List<MachineIssue> issues) {
 }
 
 const _issueHeadings = [
+  'Supervisor',
+  'Team or site',
   'Machine ID',
   'Machine',
   'Quantity',
   'Date issued',
-  'Team',
-  'Supervisor',
   'Returned',
   'Lost',
   'Broken',
@@ -128,19 +129,21 @@ const _issueHeadings = [
 /// The Issues sheet of [machineryWorkbook]. Still out is a formula:
 /// Quantity − Returned − Lost − Broken.
 XlsxSheet issuesSheet(List<MachineIssue> issues) {
-  final sheet = XlsxSheet('Issues', columnWidths: const {1: 28, 10: 45, 12: 45})
-    ..freezeRows = 1;
+  final sheet = XlsxSheet(
+    'Issues',
+    columnWidths: const {0: 20, 1: 20, 3: 28, 10: 45, 12: 45},
+  )..freezeRows = 1;
   sheet.addRow([for (final h in _issueHeadings) _text(h, XlsxStyle.header)]);
   sheet.filterRow = 1;
   for (final i in [...issues]..sort(MachineIssue.newestFirst)) {
     final row = sheet.nextRow;
     sheet.addRow([
+      _text(i.supervisorName.isEmpty ? i.supervisorPhone : i.supervisorName),
+      _text(i.teamName),
       _text(i.machineId),
       _text(i.machineName),
       _count(i.quantity),
       _text(sheetDate(i.date)),
-      _text(i.teamName),
-      _text(i.supervisorName),
       _count(i.returned),
       _count(i.lost),
       _count(i.broken),
@@ -148,7 +151,7 @@ XlsxSheet issuesSheet(List<MachineIssue> issues) {
         i.out,
         style: XlsxStyle.count,
         formula:
-            '${cellRef(2, row)}-${cellRef(6, row)}-'
+            '${cellRef(4, row)}-${cellRef(6, row)}-'
             '${cellRef(7, row)}-${cellRef(8, row)}',
       ),
       _text(

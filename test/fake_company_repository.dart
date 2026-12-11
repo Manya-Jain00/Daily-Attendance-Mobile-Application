@@ -7,6 +7,7 @@ import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/models/company.dart';
 import 'package:daily_attendance/core/models/designation.dart';
 import 'package:daily_attendance/core/models/geo.dart';
+import 'package:daily_attendance/core/models/machine.dart';
 
 /// The designations most tests start with.
 const supervisorDesignation = Designation(
@@ -82,6 +83,15 @@ class FakeCompanyRepository implements CompanyRepository {
   @override
   Stream<List<DeletedPerson>> watchDeletedPeople() =>
       _watch(() => [...deleted]..sort((a, b) => a.name.compareTo(b.name)));
+
+  /// Issue entries, for [machinesWith].
+  final machineIssues = <MachineIssue>[];
+
+  @override
+  Future<List<MachineIssue>> machinesWith(String phone) async => [
+    for (final i in machineIssues)
+      if (i.supervisorPhone == phone && i.out > 0) i,
+  ];
 
   @override
   Future<void> deletePerson(AppUser person) async {

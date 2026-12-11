@@ -4,7 +4,9 @@ import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/location/maps_link.dart';
 import 'package:daily_attendance/core/models/company.dart';
 import 'package:daily_attendance/core/models/designation.dart';
+import 'package:daily_attendance/core/models/day.dart';
 import 'package:daily_attendance/core/models/geo.dart';
+import 'package:daily_attendance/core/models/machine.dart';
 import 'package:daily_attendance/features/auth/auth_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -255,6 +257,54 @@ void main() {
       // In the order the teams are listed (by name).
       expect(edited.teamIds, ['t2', 't1']);
       expect(find.text('Inactive'), findsOneWidget);
+    });
+
+    testWidgets('a supervisor who still has machines: warned, then allowed', (
+      tester,
+    ) async {
+      repo.people.add(_supervisor('m1', 'Ravi'));
+      MachineIssue issued(String id, String machineId, String name, int n) =>
+          MachineIssue(
+            id: id,
+            machineId: machineId,
+            machineName: name,
+            quantity: n,
+            date: Day(2026, 12, 1),
+            supervisorPhone: '+919800000001',
+            supervisorName: 'Ravi',
+            teamId: '',
+            teamName: '',
+            byPhone: '+919800000009',
+            byName: 'Meena',
+          );
+      repo.machineIssues.addAll([
+        issued('i1', 'M-0004', 'Drill machine', 2),
+        issued('i2', 'M-0004', 'Drill machine', 1),
+        issued('i3', 'M-0002', 'Mixer', 1),
+      ]);
+      await openTab(tester, 'People');
+
+      await tester.tap(find.text('Ravi'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
+      await tapButton(tester, 'Save changes');
+      expect(
+        find.textContaining(
+          'Ravi still has 1 × Mixer (M-0002) and 3 × Drill machine (M-0004). '
+          'The machines stay listed under them',
+        ),
+        findsOneWidget,
+      );
+      await tapButton(tester, 'Deactivate anyway');
+      expect(repo.people.single.active, isFalse);
+
+      await tester.tap(find.text('Ravi'));
+      await tester.pumpAndSettle();
+      await tapButton(tester, 'Delete Ravi');
+      expect(find.textContaining('Ravi still has'), findsOneWidget);
+      await tapButton(tester, 'Delete anyway');
+      expect(repo.people, isEmpty);
     });
 
     testWidgets('the director deletes someone and adds them again', (

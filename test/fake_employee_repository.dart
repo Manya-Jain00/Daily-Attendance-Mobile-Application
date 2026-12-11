@@ -374,7 +374,7 @@ class FakeEmployeeRepository implements EmployeeRepository {
   Stream<List<MachineIssue>> watchMachineIssues() => _watch(
     () => [
       for (final i in machineIssues)
-        if (seesAllTeams || myTeamIds.contains(i.teamId)) i,
+        if (seesAllTeams || i.supervisorPhone == phone) i,
     ]..sort(MachineIssue.newestFirst),
   );
 
@@ -440,7 +440,7 @@ class FakeEmployeeRepository implements EmployeeRepository {
     required int quantity,
     required Day date,
     required AppUser supervisor,
-    required Team team,
+    Team? team,
   }) async {
     _failIfAsked();
     machineIssues.add(
@@ -452,8 +452,8 @@ class FakeEmployeeRepository implements EmployeeRepository {
         date: date,
         supervisorPhone: supervisor.phone,
         supervisorName: supervisor.name,
-        teamId: team.id,
-        teamName: team.name,
+        teamId: team?.id ?? '',
+        teamName: team?.name ?? '',
         byPhone: phone,
         byName: name,
         at: machineAt,

@@ -51,7 +51,7 @@ enum Perm {
   /// bills and the Excel file.
   machinerySee('machinery.see'),
 
-  /// Adds machines, issues them to teams, records returns, losses and
+  /// Adds machines, issues them to supervisors, records returns, losses and
   /// breakages, and adds notes. Only director access deletes.
   machineryAdd('machinery.add');
 

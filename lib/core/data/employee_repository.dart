@@ -171,7 +171,7 @@ abstract class EmployeeRepository {
   Stream<List<Machine>> watchMachines();
 
   /// Issue entries, newest first: every one for director access and
-  /// [Perm.machinerySee], and a supervisor's own teams' only.
+  /// [Perm.machinerySee], and for a supervisor those issued to them only.
   Stream<List<MachineIssue>> watchMachineIssues();
 
   /// The photo of [machineId]'s bill, or null when none was added.
@@ -200,14 +200,14 @@ abstract class EmployeeRepository {
   /// Director access only. Its ID is never used again.
   Future<void> deleteMachine(String machineId);
 
-  /// Lends [quantity] of [machine] to [supervisor] for [team], on [date]
-  /// ([Perm.machineryAdd]).
+  /// Lends [quantity] of [machine] to [supervisor] on [date], noting the
+  /// [team] or site it's for when there is one ([Perm.machineryAdd]).
   Future<void> issueMachine({
     required Machine machine,
     required int quantity,
     required Day date,
     required AppUser supervisor,
-    required Team team,
+    Team? team,
   });
 
   /// Records [quantity] of an issue entry's machines returned, lost or
