@@ -582,6 +582,24 @@ It can be done: each team already has its own site, and a supervisor's day alrea
 - [x] **Forgot to mark Out:** the next In (at any team) closes the open visit at that time. The last visit of the day stays open until they mark Out, or the director fixes it
 - [x] **A supervisor with no team** still marks one plain in and out, as now
 
+### Phase 16: Borrowing a worker for some hours
+Suggested by the director 2026-12-11; not started. Today a worker can be borrowed by another team **for the whole day** only: Team B's supervisor adds them ("Add someone from another team"), and on Team A's sheet they show as absent, "Working in Team B". Instead, a worker can also be borrowed **for some hours**. For example: Worker A works in Team A from 9 AM to 3 PM and in Team B from 4 PM to 7 PM. Supervisor A marks the 9–3 on Team A's sheet and Supervisor B marks the 4–7 on Team B's.
+
+It can be done: each team already has its own sheet a day, so the two supervisors never save over each other's entry. The work is in keeping the times apart and in working out Dihadi for the whole day.
+
+- [ ] **Borrow for some hours:** when Team B's supervisor adds someone from another team, they choose **Whole day** (as now) or **Some hours** and mark that worker's in and out on Team B's sheet. With some hours, the worker stays on Team A's sheet as normal, with a note "Also in Team B 4:00 PM – 7:00 PM"
+- [ ] **No overlap:** a worker's times on the two sheets can't overlap. The app checks the other team's entry before saving and says which one clashes ("Ramesh is in Team A until 3:00 PM"). The same check runs whoever saves second, and in the director's corrections
+- [ ] **Each team pays its own part** (director, 2026-12-11): Supervisor A pays the worker for Team A's hours and Supervisor B for Team B's. So Dihadi is worked out **separately for each part**, from the table, at the worker's daily rate: 9–3 is 5 h after lunch (0.625) in Team A, 4–7 is 3 h (0.375) in Team B. The gap between the parts (3–4 PM) isn't counted. The lunch rule is checked against each part
+  - Up to 10 hours in all this is the same as adding the hours first (the table goes up 0.125 an hour). On a longer day it gives a little less: 6 h + 6 h is 0.75 + 0.75 = 1.5, where 12 h in one team is 1.625 (agreed: each team pays its own part)
+- [ ] **Excel (end of the 15 days):** the worker's block has **two rows on that date**, one per team, each with its team, in, out, hours, Dihadi and Amount, so nothing is counted twice. In the team summary at the bottom, the worker shows under **each team** with that team's Dihadi and Amount. Shared for one team, the file has only that team's part, which is what that supervisor pays
+- [ ] **Reports:** the worker's row shows their parts per team and the total. The Dashboard counts them present once for the day (as with whole-day borrowing now), and their history shows both parts
+- [ ] **Absent in Team A, hours in Team B:** paid only for Team B's hours, by Team B
+- [ ] **Old app:** phones on 1.1.0 would treat a worker borrowed for some hours as borrowed for the whole day, and saving Team A's sheet there would mark their 9–3 as absent. So all supervisors must update before anyone borrows for some hours
+- [ ] Security rules, app tests, and a check on the emulator: Supervisor A marks Ramesh 9–3, Supervisor B borrows him 4–7, an overlap is refused, Reports show 0.625 Dihadi in Team A and 0.375 in Team B, and the Excel file shows the two rows (and only Team B's when shared for Team B)
+
+**Settled with the director (2026-12-11):**
+- [x] **More than two teams in a day** is allowed (Team A, then B, then C). Each team marks and pays its own part, the times can't overlap across any of them, and the Excel block has one row per team on that date. The note on each sheet lists the others ("Also in Team B 12–3, Team C 4–7")
+
 ### Milestones
 ```
 Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
@@ -592,6 +610,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 13   ← machinery register (built)
                                         → 14   ← browser version for iPhone users (planned)
                                         → 15   ← supervisor visits to several teams (suggested)
+                                        → 16   ← borrowing a worker for some hours (suggested)
 ```
 
 ---
