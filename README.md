@@ -600,6 +600,21 @@ It can be done: each team already has its own sheet a day, so the two supervisor
 **Settled with the director (2026-12-11):**
 - [x] **More than two teams in a day** is allowed (Team A, then B, then C). Each team marks and pays its own part, the times can't overlap across any of them, and the Excel block has one row per team on that date. The note on each sheet lists the others ("Also in Team B 12–3, Team C 4–7")
 
+### Phase 17: Workers with no team, and searching workers
+Suggested by the director 2026-12-11; not started. A worker can already be in the database without a team: when they're taken off every team's list, their details, rate and history are kept, and a supervisor's "Add to team" shows them as "Not on any team this month". But a new worker can only be added from a team's Employees tab (so always onto that team), and there's nowhere to see who has no team.
+
+- [ ] **Add a worker with no team:** on the Employees tab, **Add** asks for the team with **No team** as a choice (default: the team on screen, as now). They're saved with their details, rate and photo, on no list
+- [ ] **Search workers:** a search box on the Employees tab, across the whole company: by name, Emp ID, designation or mobile number. Each result shows their team(s) this month, or "No team"
+- [ ] **No team filter:** a chip next to the search, **No team**, that lists only the workers on no team's list this month (with the count). Tapping one opens their details, with **Add to team** to put them on a team's list
+- [ ] Workers with no team aren't on any attendance sheet, so nobody marks them until they're put on a team (or borrowed for the day, see Phase 16). Reports and the Excel file list them only when they have attendance or an advance in the period, as now
+- [ ] Security rules: let the director (and the Accountant set, which adds workers) add a worker without putting them on a list in the same write. Rules tests for both
+- [ ] App tests, and a check on the emulator: add a worker with No team, find them by search and with the No team chip, put them on Team A, check they're gone from No team
+
+**Questions for the director:**
+- [ ] Who can see the **No team** list and search everyone: the director and accountant only, or supervisors too (today a supervisor sees only their own teams' workers, plus the "Add to team" list)?
+- [ ] Should a supervisor be able to **borrow** a worker with no team for the day or some hours, without putting them on their team's list?
+- [ ] The team lists are kept **by month**. Does "No team" mean no team **this month**, or none ever (for example, someone hired but not started yet)?
+
 ### Milestones
 ```
 Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
@@ -611,6 +626,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 14   ← browser version for iPhone users (planned)
                                         → 15   ← supervisor visits to several teams (suggested)
                                         → 16   ← borrowing a worker for some hours (suggested)
+                                        → 17   ← workers with no team, and search (suggested)
 ```
 
 ---
