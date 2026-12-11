@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../../core/data/firestore_helpers.dart' show photoValue, plainData;
 import '../../core/models/app_user.dart';
@@ -123,6 +124,7 @@ class FirebaseAuthService extends AuthService {
 
   @override
   Future<CodeSent?> sendCode(String phone, {CodeSent? resend}) {
+    if (kIsWeb) return _sendCodeInBrowser(phone);
     final result = Completer<CodeSent?>();
     _auth
         .verifyPhoneNumber(
@@ -168,6 +170,21 @@ class FirebaseAuthService extends AuthService {
           }
         });
     return result.future;
+  }
+
+  /// The browser version: `verifyPhoneNumber` works only in the phone
+  /// app. Firebase first runs an invisible "I'm not a robot" check, which
+  /// shows a picture puzzle only if it isn't sure. "Send again" simply
+  /// sends a new code. The code is then confirmed as on the phone.
+  Future<CodeSent?> _sendCodeInBrowser(String phone) async {
+    try {
+      final result = await _auth.signInWithPhoneNumber(phone);
+      return CodeSent(phone: phone, verificationId: result.verificationId);
+    } on FirebaseAuthException catch (e) {
+      throw AuthFailure(_authMessage(e));
+    } catch (_) {
+      throw const AuthFailure('Could not send the code. Try again.');
+    }
   }
 
   @override
@@ -271,6 +288,11 @@ String _authMessage(FirebaseAuthException e) => switch (e.code) {
   'quota-exceeded' => 'Too many attempts. Wait a while and try again.',
   'network-request-failed' =>
     'No internet connection. Check your connection and try again.',
+  'captcha-check-failed' || 'invalid-app-credential' =>
+    'The "I’m not a robot" check did not pass. Reload the page and '
+        'try again.',
+  'unauthorized-domain' =>
+    'This web address is not allowed to log in. Contact the app admin.',
   'app-not-authorized' || 'missing-client-identifier' =>
     'This copy of the app is not allowed to send login codes. '
         'Contact the app admin.',

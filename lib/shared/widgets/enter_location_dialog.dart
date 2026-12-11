@@ -61,6 +61,10 @@ class _EnterLocationDialogState extends State<EnterLocationDialog> {
       _error = switch (problem) {
         MapsLinkProblem.couldNotOpen =>
           'This link could not be opened. Check the internet and try again.',
+        MapsLinkProblem.shortLinkInBrowser =>
+          "Short links can't be opened in the browser. Open the link in "
+              'Google Maps, then copy the numbers shown (like 28.6139, '
+              '77.2090) and paste them here.',
         MapsLinkProblem.noExactSpot =>
           'This link names a place but not the exact spot. In Google Maps, '
               'press and hold on ${widget.place} to drop a pin, then share that.',

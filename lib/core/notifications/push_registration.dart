@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 /// Lets director access get Alerts as phone notifications, even when the
 /// app is closed (Phase 10).
@@ -31,7 +32,11 @@ class PushRegistration {
   /// this phone under [phone]. Does nothing if already done for [phone].
   /// Errors (offline, refused) are left out: it runs again at the next
   /// login or app start.
+  ///
+  /// Not in the browser version yet: there it would need a service worker
+  /// and a web key (Phase 14, later), so it does nothing.
   Future<void> register(String phone) async {
+    if (kIsWeb) return;
     if (_phone == phone) return;
     _phone = phone;
     try {

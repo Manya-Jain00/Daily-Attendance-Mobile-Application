@@ -1,6 +1,8 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import '../models/geo.dart';
+import 'follow_link_io.dart'
+    if (dart.library.js_interop) 'follow_link_web.dart';
 
 /// What was found in the text the director pasted.
 enum MapsLinkProblem {
@@ -12,6 +14,10 @@ enum MapsLinkProblem {
 
   /// A short link to a place whose address doesn't include the exact spot.
   noExactSpot,
+
+  /// A short link pasted in the browser version, which can't open it: the
+  /// browser doesn't let a page see where another site's link leads.
+  shortLinkInBrowser,
 }
 
 /// Reads a point from what the director pasted: coordinates, a full Google
@@ -22,6 +28,7 @@ Future<(GeoPoint?, MapsLinkProblem?)> readMapsLocation(String text) async {
   if (direct != null) return (direct, null);
   final link = shortMapsLink(text);
   if (link == null) return (null, MapsLinkProblem.notALocation);
+  if (kIsWeb) return (null, MapsLinkProblem.shortLinkInBrowser);
   final steps = await followLink(link);
   if (steps.isEmpty) return (null, MapsLinkProblem.couldNotOpen);
   for (final next in steps) {
@@ -39,31 +46,4 @@ Uri? shortMapsLink(String text) {
 }
 
 /// Every address [link] redirects through, in order. Swapped in tests.
-Future<List<String>> Function(Uri link) followLink = _followLink;
-
-Future<List<String>> _followLink(Uri link) async {
-  final client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 10)
-    ..userAgent = 'Mozilla/5.0';
-  final seen = <String>[];
-  try {
-    var url = link;
-    for (var i = 0; i < 6; i++) {
-      final request = await client.getUrl(url)
-        ..followRedirects = false;
-      final response = await request.close().timeout(
-        const Duration(seconds: 10),
-      );
-      await response.drain<void>();
-      final location = response.headers.value(HttpHeaders.locationHeader);
-      if (!response.isRedirect || location == null) break;
-      url = url.resolve(location);
-      seen.add(url.toString());
-    }
-  } on Exception {
-    // No internet or a bad link: whatever was found so far is returned.
-  } finally {
-    client.close(force: true);
-  }
-  return seen;
-}
+Future<List<String>> Function(Uri link) followLink = followRedirects;
