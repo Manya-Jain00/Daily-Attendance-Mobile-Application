@@ -640,14 +640,15 @@ It can be done: each team already has its own sheet a day, so the two supervisor
 - [x] **More than two teams in a day** is allowed (Team A, then B, then C). Each team marks and pays its own part, the times can't overlap across any of them, and the Excel block has one row per team on that date. The note on each sheet lists the others ("Also in Team B 12–3, Team C 4–7")
 
 ### Phase 17: Workers with no team, and searching workers
-Suggested by the director 2026-12-11; not started. A worker can already be in the database without a team: when they're taken off every team's list, their details, rate and history are kept, and a supervisor's "Add to team" shows them as "Not on any team this month". But a new worker can only be added from a team's Employees tab (so always onto that team), and there's nowhere to see who has no team.
+Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulator is left. A worker could already be in the database without a team: when they're taken off every team's list, their details, rate and history are kept, and a supervisor's "Add to team" shows them as "Not on any team this month". But a new worker could only be added from a team's Employees tab (so always onto that team), and there was nowhere to see who has no team.
 
-- [ ] **Add a worker with no team:** on the Employees tab, **Add** asks for the team with **No team** as a choice (default: the team on screen, as now). They're saved with their details, rate and photo, on no list
-- [ ] **Search workers:** a search box on the Employees tab, across the whole company: by name, Emp ID, designation or mobile number. Each result shows their team(s) this month, or "No team"
-- [ ] **No team filter:** a chip next to the search, **No team**, that lists only the workers on no team's list this month (with the count). Tapping one opens their details, with **Add to team** to put them on a team's list
-- [ ] Workers with no team aren't on any attendance sheet, so nobody marks them until they're put on a team (or borrowed for the day, see Phase 16). Reports and the Excel file list them only when they have attendance or an advance in the period, as now
-- [ ] Security rules: let the director (and the Accountant set, which adds workers) add a worker without putting them on a list in the same write. Rules tests for both
-- [ ] App tests, and a check on the emulator: add a worker with No team, find them by search and with the No team chip, put them on Team A, check they're gone from No team
+- [x] **Add a worker with no team:** on the Employees tab, **Add** asks for the team with **No team** as a choice (default: the team on screen, as now). They're saved with their details, rate and photo, on no list. *The choice is the team on screen or No team; to put them on another team, open that team's tab first*
+- [x] **Search workers:** a search box on the Employees tab, across the whole company: by name, Emp ID, designation or mobile number. Each result shows their team(s) this month, or "No team"
+- [x] **No team filter:** a chip next to the search, **No team**, that lists only the workers on no team's list this month (with the count). Tapping one opens their details, with **Add to team** to put them on a team's list. *Built as **Put on {team}'s list** for the team on screen, which also works for someone on another team. Only active workers are counted under No team; search also finds inactive ones, marked Inactive, but never deleted ones (they have their own Deleted list)*
+- [x] Workers with no team aren't on any attendance sheet, so nobody marks them until they're put on a team (or borrowed for the day, see Phase 16). Reports and the Excel file list them only when they have attendance or an advance in the period, as now
+- [x] Security rules: let the director (and the Accountant set, which adds workers) add a worker without putting them on a list in the same write. Rules tests for both. *The rules already allowed it (adding a worker never had to write a list), so only a rules test was added: the director and the Accountant set add one, a supervisor and view-only access can't*
+- [x] App tests (2 new). *Adding a worker now takes the team as optional*
+- [ ] Check on the emulator: add a worker with No team, find them by search and with the No team chip, put them on Team A, check they're gone from No team
 
 **Settled with the director (2026-12-11):**
 - [x] **Everyone** can search all workers and see the No team list: director, accountants, other staff and supervisors. Supervisors already read every worker's details (for "Add to team"), so the rules don't change for this. Rates and pay show only to those allowed to see pay, as now
@@ -716,7 +717,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 14   ← browser version for iPhone users (live)
                                         → 15   ← supervisor visits to several teams (built)
                                         → 16   ← borrowing a worker for some hours (built)
-                                        → 17   ← workers with no team, and search (suggested)
+                                        → 17   ← workers with no team, and search (built)
                                         → 18   ← machinery issued to a supervisor (suggested)
                                         → 19   ← machinery totals across purchases (suggested)
                                         → 20   ← firm chat (suggested)

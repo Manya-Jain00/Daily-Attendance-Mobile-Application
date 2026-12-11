@@ -96,9 +96,9 @@ class FakeEmployeeRepository implements EmployeeRepository {
     required String empId,
     required String name,
     required String designation,
-    required String teamId,
-    required Month month,
-    required List<String> listEmpIds,
+    String? teamId,
+    Month? month,
+    List<String> listEmpIds = const [],
     String phone = '',
   }) async {
     final id = Employee.normalizeEmpId(empId);
@@ -113,7 +113,11 @@ class FakeEmployeeRepository implements EmployeeRepository {
         phone: phone,
       ),
     );
-    _save(teamId, month, [...listEmpIds, id]);
+    if (teamId != null && month != null) {
+      _save(teamId, month, [...listEmpIds, id]);
+    } else {
+      _changed();
+    }
   }
 
   @override

@@ -64,16 +64,18 @@ abstract class EmployeeRepository {
   /// [EffectiveRoster]).
   Stream<List<Roster>> watchRosters(Month month);
 
-  /// Adds a new employee and puts them on [teamId]'s list for [month], which
-  /// then holds [listEmpIds] plus them. Refused if the Emp ID is already
-  /// used anywhere in the company. [phone] is 10 digits or empty.
+  /// Adds a new employee and, with [teamId], puts them on that team's list
+  /// for [month], which then holds [listEmpIds] plus them. Without a team
+  /// (Phase 17) they're on no list: "No team" on the Employees tab. Refused
+  /// if the Emp ID is already used anywhere in the company. [phone] is 10
+  /// digits or empty.
   Future<void> addEmployee({
     required String empId,
     required String name,
     required String designation,
-    required String teamId,
-    required Month month,
-    required List<String> listEmpIds,
+    String? teamId,
+    Month? month,
+    List<String> listEmpIds = const [],
     String phone = '',
   });
 

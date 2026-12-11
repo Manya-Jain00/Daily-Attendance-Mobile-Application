@@ -115,11 +115,12 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     required String empId,
     required String name,
     required String designation,
-    required String teamId,
-    required Month month,
-    required List<String> listEmpIds,
+    String? teamId,
+    Month? month,
+    List<String> listEmpIds = const [],
     String phone = '',
   }) async {
+    assert((teamId == null) == (month == null));
     final id = Employee.normalizeEmpId(empId);
     final ref = _employees.doc(id);
     try {
@@ -133,19 +134,20 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
             'use "From another team" to put them on your list.',
           );
         }
-        tx
-          ..set(ref, {
-            'empId': id,
-            'name': name.trim(),
-            'designation': designation.trim(),
-            if (phone.isNotEmpty) 'phone': phone,
-            'active': true,
-            'createdAt': FieldValue.serverTimestamp(),
-          })
-          ..set(
+        tx.set(ref, {
+          'empId': id,
+          'name': name.trim(),
+          'designation': designation.trim(),
+          if (phone.isNotEmpty) 'phone': phone,
+          'active': true,
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        if (teamId != null && month != null) {
+          tx.set(
             _rosters.doc(Roster.docId(teamId, month)),
             _rosterData(teamId, month, [...listEmpIds, id]),
           );
+        }
       });
     } on DataFailure {
       rethrow;

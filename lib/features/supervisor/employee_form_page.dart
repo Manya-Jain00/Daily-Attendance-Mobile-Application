@@ -14,13 +14,13 @@ import '../auth/form_validators.dart';
 import 'employees_page.dart';
 import '../../shared/widgets/role_names_scope.dart';
 
-/// The director adds a new employee to a team's monthly list (Emp ID, name,
-/// designation, daily rate), or edits one (name, designation, daily rate,
+/// The director adds a new employee to a team's monthly list, or to no team
+/// (Phase 17) (Emp ID, name, designation, daily rate), or edits one (name, designation, daily rate,
 /// active). The Emp ID can't be changed later. The daily rate is kept apart
 /// from the employee record, so supervisors never see it.
 ///
-/// A supervisor only views an employee's details here, and can take them off
-/// their team's list.
+/// A supervisor only views an employee's details here, and can put them on
+/// or take them off their team's list.
 ///
 /// The director can also delete an employee (kept for their past attendance,
 /// shown in red) and restore someone deleted.
@@ -31,11 +31,13 @@ class EmployeeFormPage extends StatefulWidget {
     required this.list,
     required this.allEmployees,
     this.employee,
+    this.teamNames = const [],
   });
 
   final EmployeeRepository repository;
 
-  /// The team and month on screen. A new employee goes on this list.
+  /// The team and month on screen. A new employee goes on this list unless
+  /// "No team" is chosen.
   final TeamList list;
 
   /// Everyone in the company, to catch a taken Emp ID before asking the
@@ -44,6 +46,10 @@ class EmployeeFormPage extends StatefulWidget {
 
   /// The employee being edited, or null when adding one.
   final Employee? employee;
+
+  /// The teams [employee] is on in the list's month, to show next to "Put
+  /// on … list".
+  final List<String> teamNames;
 
   @override
   State<EmployeeFormPage> createState() => _EmployeeFormPageState();
@@ -83,6 +89,10 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
 
   bool _busy = false;
   String? _error;
+
+  /// Adding: put them on [EmployeeFormPage.list] (the default), or on no
+  /// team's list.
+  bool _toList = true;
 
   bool get _adding => widget.employee == null;
 
@@ -232,8 +242,8 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
           empId: empId,
           name: name,
           designation: designation,
-          teamId: widget.list.team.id,
-          month: widget.list.month,
+          teamId: _toList ? widget.list.team.id : null,
+          month: _toList ? widget.list.month : null,
           listEmpIds: widget.list.empIds,
           phone: phone,
         );
@@ -258,6 +268,20 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
         if (rateChanged) await repo.setRate(employee.empId, rate);
       }
     }, employee == null ? '$name added' : 'Saved');
+  }
+
+  /// Puts someone already in the company on the list on screen (e.g. found
+  /// with "No team" on the Employees tab).
+  Future<void> _addToList() async {
+    final employee = widget.employee!;
+    final list = widget.list;
+    await _run(
+      () => widget.repository.saveRoster(list.team.id, list.month, [
+        ...list.empIds,
+        employee.empId,
+      ]),
+      '${employee.name} added to ${list.team.name}',
+    );
   }
 
   Future<void> _removeFromList() async {
@@ -404,6 +428,13 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
         list.editable &&
         _changesLists &&
         list.contains(employee.empId);
+    final canAddToList =
+        employee != null &&
+        !_isDeleted &&
+        employee.active &&
+        list.editable &&
+        _changesLists &&
+        !list.contains(employee.empId);
     final canEdit = _canEdit;
     final canEditRate = _canEditRate;
     return Scaffold(
@@ -432,8 +463,35 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
               const SizedBox(height: 16),
             ],
             if (employee == null) ...[
+              Text('Team', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              SegmentedButton<bool>(
+                segments: [
+                  ButtonSegment(
+                    value: true,
+                    label: Text(list.team.name),
+                    icon: const Icon(Icons.groups_outlined),
+                  ),
+                  const ButtonSegment(
+                    value: false,
+                    label: Text('No team'),
+                    icon: Icon(Icons.person_off_outlined),
+                  ),
+                ],
+                selected: {_toList},
+                onSelectionChanged: _busy
+                    ? null
+                    : (v) => setState(() => _toList = v.single),
+              ),
+              const SizedBox(height: 8),
               Text(
-                "Goes on ${list.team.name}'s list from ${list.month.label}.",
+                _toList
+                    ? "Goes on ${list.team.name}'s list from "
+                          '${list.month.label}.'
+                    : "On no team's list, so on no attendance sheet until "
+                          "they're put on a team or borrowed for the day. "
+                          'Find them with No team on the '
+                          '${namesOf(context).employee.titles} tab.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -669,6 +727,28 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
                       : 'Restore',
                 ),
               ),
+            if (canAddToList) ...[
+              const SizedBox(height: 12),
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : _addToList,
+                icon: const Icon(Icons.group_add_outlined),
+                label: Text("Put on ${list.team.name}'s list"),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                [
+                  'From ${list.month.label} on.',
+                  if (widget.teamNames.isEmpty)
+                    "Not on any team's list this month."
+                  else
+                    'Now in ${widget.teamNames.join(', ')}.',
+                ].join(' '),
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
             if (canRemove) ...[
               const SizedBox(height: 12),
               OutlinedButton.icon(

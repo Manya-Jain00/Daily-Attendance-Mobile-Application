@@ -1868,6 +1868,18 @@ describe('custom access (Phase 10)', () => {
     await assertSucceeds(updateDoc(c1('employees', 'E1')(db), { active: true }));
   });
 
+  test('Phase 17: a worker is added with no team, then put on a list', async () => {
+    // The director and the Accountant set add a worker without writing any
+    // team's list in the same save.
+    await assertSucceeds(setDoc(c1('employees', 'E2')(as(P.ceo1)), newEmployee('E2')));
+    await assertSucceeds(setDoc(c1('employees', 'E3')(as(ph.acct)), newEmployee('E3')));
+    // Supervisors and view-only access still can't add workers.
+    await assertFails(setDoc(c1('employees', 'E4')(as(P.sup1)), newEmployee('E4')));
+    await assertFails(setDoc(c1('employees', 'E4')(as(ph.clerk)), newEmployee('E4')));
+    // A supervisor finds them under No team and puts them on their own list.
+    await assertSucceeds(setDoc(c1('rosters', `t1_${today.slice(0, 7)}`)(as(P.sup1)), roster()));
+  });
+
   test("the accountant can't delete, mark attendance, or change teams, people or settings", async () => {
     const db = as(ph.acct);
     await assertFails(updateDoc(c1('employees', 'E1')(db), { active: false, deleted: true }));

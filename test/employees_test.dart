@@ -677,4 +677,96 @@ void main() {
     expect(Employee.isValidEmpId('A/B'), isFalse);
     expect(Employee.isValidEmpId('A' * 21), isFalse);
   });
+
+  group('workers with no team, and search (Phase 17)', () {
+    testWidgets('the director adds a worker with no team, then puts them on '
+        'a team', (tester) async {
+      repo.teams.add(const Team(id: 'team-1', name: 'Sales'));
+      await openEmployees(tester, asDirector: true);
+      expect(find.text('No team (0)'), findsOneWidget);
+
+      await startAdding(tester, 'New employee');
+      // The team on screen is chosen unless No team is picked.
+      expect(find.textContaining("Goes on Sales's list"), findsOneWidget);
+      await tester.tap(find.widgetWithText(SegmentedButton<bool>, 'No team'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining("On no team's list"), findsOneWidget);
+      await fill(tester, 'Emp ID', 'e9');
+      await fill(tester, 'Name', 'Neha');
+      await tapButton(tester, 'Add employee');
+
+      expect(repo.employees.single.empId, 'E9');
+      expect(repo.savedList('team-1', thisMonth), isNull);
+      expect(find.text('Nobody on the list'), findsOneWidget);
+
+      await tester.tap(find.text('No team (1)'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("1 employee on no team's list in ${thisMonth.label}"),
+        findsOneWidget,
+      );
+      expect(find.text('E9\nNo team'), findsOneWidget);
+
+      await tester.tap(find.text('Neha'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining("Not on any team's list this month"),
+        findsOneWidget,
+      );
+      await tapButton(tester, "Put on Sales's list");
+
+      expect(repo.savedList('team-1', thisMonth), ['E9']);
+      expect(find.text('No team (0)'), findsOneWidget);
+      expect(find.text('Everyone has a team'), findsOneWidget);
+    });
+
+    testWidgets('a supervisor searches the whole company', (tester) async {
+      seedTeams();
+      repo.employees
+        ..add(const Employee(empId: 'L1', name: 'Leela', designation: 'Lawyer'))
+        ..add(const Employee(empId: 'A1', name: 'Bilal', phone: '9876543210'))
+        ..add(const Employee(empId: 'N1', name: 'Neha', designation: 'Mason'))
+        ..add(const Employee(empId: 'X1', name: 'Gone', active: false))
+        ..add(const Employee(empId: 'D1', name: 'Deleted', deleted: true));
+      onList('team-9', thisMonth, ['L1']);
+      onList('team-2', thisMonth, ['A1']);
+      await openEmployees(tester);
+
+      Future<void> search(String text) async {
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Search all employees'),
+          text,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // By name, across every team, with their teams this month.
+      await search('lee');
+      expect(find.text('L1 · Lawyer\nLegal'), findsOneWidget);
+      // By designation; Neha is on no list.
+      await search('mason');
+      expect(find.text('N1 · Mason\nNo team'), findsOneWidget);
+      // By Emp ID, and by mobile number (spaces ignored).
+      await search('a1');
+      expect(find.text('A1\nAccounts'), findsOneWidget);
+      await search('98765 432');
+      expect(find.text('A1\nAccounts'), findsOneWidget);
+      // People who left show as inactive; deleted people aren't searched.
+      await search('g');
+      expect(find.text('X1\nInactive'), findsOneWidget);
+      await search('deleted');
+      expect(find.text('No match'), findsOneWidget);
+
+      // No team: only Neha. The supervisor puts her on Accounts.
+      await tester.tap(find.byTooltip('Clear'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('No team (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Leela'), findsNothing);
+      await tester.tap(find.text('Neha'));
+      await tester.pumpAndSettle();
+      await tapButton(tester, "Put on Accounts's list");
+      expect(repo.savedList('team-2', thisMonth), ['A1', 'N1']);
+    });
+  });
 }

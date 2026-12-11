@@ -20,6 +20,10 @@ export '../../shared/widgets/person_avatar.dart' show initialOf;
 /// the month before, so only the people who changed are added or removed.
 /// The daily attendance sheet lists these people.
 ///
+/// Everyone can search all the company's workers, or list those on no
+/// team's list in the month on screen ("No team", Phase 17), and open one to
+/// put them on the team on screen.
+///
 /// A supervisor sees their own teams and puts people already in the company on
 /// or off their lists. The director sees every team, and adds new employees,
 /// changes their details or deactivates them; so does Custom access, as far as
@@ -47,6 +51,20 @@ class _EmployeesPageState extends State<EmployeesPage> {
 
   /// The team on screen. Null until the teams load.
   String? _teamId;
+
+  /// Searching the whole company instead of showing the team's list.
+  final _search = TextEditingController();
+
+  /// Only workers on no team's list this month.
+  bool _noTeam = false;
+
+  bool get _searching => _noTeam || _search.text.trim().isNotEmpty;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   bool get _editable => _month == _thisMonth || _month == _thisMonth.next;
 
@@ -172,6 +190,7 @@ class _EmployeesPageState extends State<EmployeesPage> {
           list: view.list,
           allEmployees: view.employees,
           employee: employee,
+          teamNames: view.teamsOf[employee.empId] ?? const [],
         ),
       ),
     );
@@ -243,8 +262,11 @@ class _EmployeesPageState extends State<EmployeesPage> {
                     last: _thisMonth.next,
                     onChanged: _showMonth,
                   ),
+                  if (view != null) _searchBar(view),
                   Expanded(
-                    child: loadStateFor([rostersSnap]) ?? _buildList(view!),
+                    child:
+                        loadStateFor([rostersSnap]) ??
+                        (_searching ? _buildSearch(view!) : _buildList(view!)),
                   ),
                 ],
               ),
@@ -252,6 +274,132 @@ class _EmployeesPageState extends State<EmployeesPage> {
           },
         ),
       ),
+    );
+  }
+
+  /// Active workers on no team's list in the month on screen.
+  List<Employee> _withoutTeam(_View view) => [
+    for (final e in view.employees)
+      if (e.active && !e.deleted && (view.teamsOf[e.empId] ?? []).isEmpty) e,
+  ];
+
+  /// Search across the whole company, and the No team chip.
+  Widget _searchBar(_View view) {
+    final noTeam = _withoutTeam(view).length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'Search all ${namesOf(context).employee.words}',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => setState(_search.clear),
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilterChip(
+            label: Text('No team ($noTeam)'),
+            selected: _noTeam,
+            onSelected: (v) => setState(() => _noTeam = v),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Everyone in the company matching the search (by name, Emp ID,
+  /// designation or mobile number), or with No team only those on no
+  /// team's list this month. Each shows their teams this month.
+  Widget _buildSearch(_View view) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final query = _search.text.trim().toLowerCase();
+    final digits = query.replaceAll(RegExp(r'[\s-]'), '');
+    bool matches(Employee e) =>
+        query.isEmpty ||
+        e.name.toLowerCase().contains(query) ||
+        e.empId.toLowerCase().contains(query) ||
+        e.designation.toLowerCase().contains(query) ||
+        (RegExp(r'^\d{3,}$').hasMatch(digits) && e.phone.contains(digits));
+    final found = [
+      for (final e in _noTeam ? _withoutTeam(view) : view.employees)
+        if (!e.deleted && matches(e)) e,
+    ]..sort(Employee.compareByEmpId);
+    final names = namesOf(context);
+    if (found.isEmpty) {
+      return EmptyState(
+        icon: _noTeam ? Icons.groups_outlined : Icons.person_search_outlined,
+        title: _noTeam && query.isEmpty ? 'Everyone has a team' : 'No match',
+        message: _noTeam && query.isEmpty
+            ? "Every active ${names.employee.word} is on a team's list in "
+                  '${_month.label}.'
+            : 'Check the spelling, or search by Emp ID or mobile number.',
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
+      itemCount: found.length + 1,
+      separatorBuilder: (_, i) => SizedBox(height: i == 0 ? 4 : 8),
+      itemBuilder: (context, i) {
+        if (i == 0) {
+          return Text(
+            [
+              found.length == 1
+                  ? '1 ${names.employee.word}'
+                  : '${found.length} ${names.employee.words}',
+              _noTeam
+                  ? "on no team's list in ${_month.label}"
+                  : 'in the company',
+            ].join(' '),
+            style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+          );
+        }
+        final e = found[i - 1];
+        final teams = view.teamsOf[e.empId] ?? const <String>[];
+        return Card(
+          child: ListTile(
+            onTap: () => _edit(view, e),
+            leading: PersonAvatar(
+              name: e.name,
+              photo: e.photo,
+              dimmed: !e.active,
+              enlargeOnTap: false,
+            ),
+            title: Text(
+              e.shownName,
+              style: e.active ? null : TextStyle(color: muted),
+            ),
+            subtitle: Text(
+              [
+                [
+                  e.empId,
+                  if (e.designation.isNotEmpty) e.designation,
+                ].join(' · '),
+                if (!e.active)
+                  'Inactive'
+                else if (teams.isEmpty)
+                  'No team'
+                else
+                  teams.join(', '),
+              ].join('\n'),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+          ),
+        );
+      },
     );
   }
 
