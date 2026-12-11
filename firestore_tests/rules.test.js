@@ -2475,6 +2475,158 @@ describe("supervisors' own attendance (Phase 11)", () => {
   });
 });
 
+describe("supervisors' visits to several teams (Phase 15)", () => {
+  const dayKey = (offset = 0) =>
+    new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+  const here = { lat: 28.6139, lng: 77.209, accuracy: 12 };
+  const siteB = { lat: 28.7, lng: 77.1, accuracy: 9 };
+  const ref = (db, phone = P.sup1, date = dayKey()) =>
+    doc(db, 'companies', 'c1', 'supervisorDays', `${phone}_${date}`);
+
+  /** A day of [visits] saved by [by], with [location] (null: none). */
+  const day = (by, visits, places, extra = {}, location = here) => ({
+    phone: P.sup1,
+    name: 'Ravi',
+    date: dayKey(),
+    entry: {
+      status: 'present',
+      inTime: visits[0]?.inTime ?? '09:30',
+      late: false,
+      markedBy: by,
+      markedByName: 'Ravi',
+      markedAt: serverTimestamp(),
+      ...(location === null ? {} : { location }),
+    },
+    visits,
+    places,
+    updatedAt: serverTimestamp(),
+    ...extra,
+  });
+  const fresh = (location = here) => ({ at: serverTimestamp(), location });
+  const a1 = { teamId: 't1', teamName: 'Team A', inTime: '09:30', inPlace: 'p1' };
+
+  beforeEach(seedCompany);
+
+  test('a supervisor marks In at one team, then at the next', async () => {
+    const db = as(P.sup1);
+    await assertSucceeds(
+      setDoc(ref(db), day(P.sup1, [a1], { p1: fresh() }, { lastPlace: 'p1' })),
+    );
+    const saved = (await getDoc(ref(db))).data();
+    // In at Team B closes Team A (no place for that out) and adds one new
+    // place, where the phone is now; Team A's place is kept as it was.
+    const next = day(
+      P.sup1,
+      [
+        { ...a1, outTime: '12:30' },
+        { teamId: 't2', teamName: 'Team B', inTime: '12:30', inPlace: 'p2' },
+      ],
+      { p1: saved.places.p1, p2: fresh(siteB) },
+      { lastPlace: 'p2' },
+      siteB,
+    );
+    await assertSucceeds(setDoc(ref(db), next));
+
+    // A kept place can't be moved or back-dated.
+    await assertFails(
+      setDoc(ref(db), { ...next, places: { ...next.places, p1: { ...saved.places.p1, location: siteB } } }),
+    );
+    await assertFails(
+      setDoc(ref(db), { ...next, places: { ...next.places, p1: { at: new Date(2026, 0, 1), location: here } } }),
+    );
+  });
+
+  test('a new place is where the phone is now, one per save', async () => {
+    const db = as(P.sup1);
+    const save = (places, extra = { lastPlace: 'p1' }, visits = [a1]) =>
+      setDoc(ref(db), day(P.sup1, visits, places, extra));
+    // Somewhere other than the saved location, or a made-up time.
+    await assertFails(save({ p1: fresh(siteB) }));
+    await assertFails(save({ p1: { at: new Date(), location: here } }));
+    // Without naming it, or two at once.
+    await assertFails(save({ p1: fresh() }, {}));
+    await assertFails(save({ p1: fresh(), p2: fresh() }));
+    await assertSucceeds(save({ p1: fresh() }));
+  });
+
+  test('at most 12 visits, and only when present', async () => {
+    const db = as(P.sup1);
+    const save = (visits, entry = {}) =>
+      setDoc(ref(db), {
+        ...day(P.sup1, visits, {}),
+        entry: { ...day(P.sup1, visits, {}).entry, ...entry },
+      });
+    const v = { teamId: 't1', teamName: 'Team A', inTime: '09:30' };
+    await assertSucceeds(save([v, { ...v, inTime: '12:00', teamId: 't2' }]));
+    await assertFails(save({ t1: v }));
+    await assertFails(save(Array(13).fill(v)));
+    await assertSucceeds(save(Array(12).fill(v)));
+    const { inTime: _in, late: _late, ...absent } = day(P.sup1, [v], {}).entry;
+    await assertFails(
+      setDoc(ref(db), {
+        ...day(P.sup1, [v], {}),
+        entry: { ...absent, status: 'absent' },
+      }),
+    );
+    await assertSucceeds(
+      setDoc(ref(db), {
+        ...day(P.sup1, [], {}),
+        entry: { ...absent, status: 'absent' },
+      }),
+    );
+  });
+
+  test('director access corrects visits, keeping places, adding none', async () => {
+    await assertSucceeds(
+      setDoc(ref(as(P.sup1)), day(P.sup1, [a1], { p1: fresh() }, { lastPlace: 'p1' })),
+    );
+    const saved = (await getDoc(ref(as(P.sup1)))).data();
+    const boss = ref(as(P.ceo1));
+    const corrected = day(
+      P.ceo1,
+      [{ ...a1, inTime: '09:00', outTime: '12:00' }, { teamId: 't2', teamName: 'Team B', inTime: '12:30' }],
+      { p1: saved.places.p1 },
+      {},
+      null,
+    );
+    await assertSucceeds(setDoc(boss, corrected));
+    // Any day up to today.
+    await assertSucceeds(
+      setDoc(ref(as(P.ceo1), P.sup1, dayKey(-20)), { ...corrected, date: dayKey(-20), places: {} }),
+    );
+    // Never a new place: corrections have no location.
+    await assertFails(
+      setDoc(boss, { ...corrected, places: { ...corrected.places, p9: fresh() }, lastPlace: 'p9' }),
+    );
+    // Removing a visit (and its place) is fine.
+    await assertSucceeds(
+      setDoc(boss, { ...corrected, visits: [corrected.visits[1]], places: {} }),
+    );
+  });
+
+  test('the old single in and out is still accepted (phones on 1.1.0)', async () => {
+    const db = as(P.sup1);
+    await assertSucceeds(
+      setDoc(ref(db), {
+        phone: P.sup1,
+        name: 'Ravi',
+        date: dayKey(),
+        entry: {
+          status: 'present',
+          inTime: '09:30',
+          late: false,
+          markedBy: P.sup1,
+          markedAt: serverTimestamp(),
+          location: here,
+        },
+        inAt: serverTimestamp(),
+        inLocation: here,
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
+});
+
 describe('advance payments (Phase 12)', () => {
   const c1 = (...path) => (db) => doc(db, 'companies', 'c1', ...path);
   const today = new Date().toISOString().slice(0, 10);

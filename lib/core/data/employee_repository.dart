@@ -286,6 +286,23 @@ abstract class EmployeeRepository {
     Place? inPlace,
     Place? outPlace,
   });
+
+  /// Saves [phone]'s day as [visits], one per team they went to (Phase 15),
+  /// with [entry] as the day's summary ([entryOfVisits]). [places] are kept
+  /// exactly as saved before. With [newPlaceId], [location] is added as that
+  /// place, at the server time (a visit's in or out marked now); a
+  /// supervisor saves only their own, for today, with a location. Director
+  /// access corrects anyone's visits, any day, and adds no place.
+  Future<void> saveSupervisorVisits({
+    required String phone,
+    required String name,
+    required Day date,
+    required AttendanceEntry entry,
+    required List<Visit> visits,
+    required Map<String, Place> places,
+    EntryLocation? location,
+    String? newPlaceId,
+  });
 }
 
 /// Opens the [EmployeeRepository] for a signed-in supervisor.

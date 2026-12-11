@@ -34,6 +34,10 @@ bool supervisorMayEdit(Day date, Day today, CompanySettings settings) =>
 ///
 /// With no [date] it's the Today tab, and follows the calendar. With a
 /// [date] it's a page of its own (opened from Past days).
+/// The time of day now, for a supervisor's visits (Phase 15). Tests set it.
+@visibleForTesting
+TimeOfDay Function() timeNow = TimeOfDay.now;
+
 class AttendancePage extends StatefulWidget {
   const AttendancePage({
     super.key,
@@ -222,6 +226,138 @@ class _AttendancePageState extends State<AttendancePage> {
       markOut: !isIn,
     );
   }
+
+  // ---- Visits (Phase 15): one per team the supervisor goes to -------------
+
+  /// A day marked with one plain in and out (Phase 11: before visits, or
+  /// on an older app version). It keeps that card until the day is over.
+  bool get _plainDay {
+    final day = _myDay;
+    return day != null && day.entry.status.worked && day.visits.isEmpty;
+  }
+
+  /// Asks where the phone is, for the supervisor's own entry.
+  Future<EntryLocation?> _selfLocation() => askLocation(
+    context,
+    _repo.location,
+    why:
+        'Your attendance is saved with where your phone is, so the '
+        '${namesOf(context).director.word} can see you were at work.',
+  );
+
+  /// Saves [visits] as the supervisor's day, with where the phone is now as
+  /// a new place: [place] puts its id on the visit that was just marked.
+  Future<void> _saveVisits(
+    List<Visit> Function(String newPlaceId) place,
+  ) async {
+    if (_savingSelf) return;
+    setState(() => _savingSelf = true);
+    try {
+      final location = await _selfLocation();
+      if (location == null || !mounted) return;
+      final before = _myDay;
+      final newPlaceId = 'p${DateTime.now().millisecondsSinceEpoch}';
+      final visits = sortedVisits(place(newPlaceId));
+      if (visitsProblem(visits) case final problem?) {
+        showMessage(context, problem);
+        return;
+      }
+      await _repo.saveSupervisorVisits(
+        phone: _repo.myPhone,
+        name: _repo.myName,
+        date: _date,
+        entry: entryOfVisits(visits, _rules),
+        visits: visits,
+        places: before?.entry.status.worked ?? false ? before!.places : {},
+        location: location,
+        newPlaceId: newPlaceId,
+      );
+      if (mounted) showMessage(context, 'Your attendance is saved');
+    } on DataFailure catch (e) {
+      if (mounted) showMessage(context, e.message);
+    } finally {
+      if (mounted) setState(() => _savingSelf = false);
+    }
+  }
+
+  /// The visits saved so far today (none when Absent or not marked).
+  List<Visit> get _myVisits {
+    final day = _myDay;
+    if (day == null || !day.entry.status.worked) return const [];
+    return day.visits;
+  }
+
+  /// In at [team] now. The first visit of the day, marked by the late
+  /// cutoff, starts at the office start time (as before visits); any other
+  /// starts now. A visit still open elsewhere is closed at that time.
+  void _visitIn(Team team) {
+    final now = timeNow();
+    final nowMinutes = now.hour * 60 + now.minute;
+    final visits = _myVisits;
+    final inTime = visits.isEmpty && nowMinutes <= minutesOf(_rules.lateAfter)!
+        ? _rules.officeStart
+        : timeOf(nowMinutes);
+    final open = visits.where((v) => v.open).lastOrNull;
+    if (open != null && minutesOf(inTime)! <= minutesOf(open.inTime)!) {
+      showMessage(
+        context,
+        'You came in at ${open.teamName} at ${displayTime(open.inTime)}. '
+        'Change that time first.',
+      );
+      return;
+    }
+    _saveVisits(
+      (placeId) => [
+        for (final v in visits)
+          v == open ? v.copyWith(outTime: () => inTime) : v,
+        Visit(
+          teamId: team.id,
+          teamName: team.name,
+          inTime: inTime,
+          inPlaceId: placeId,
+        ),
+      ],
+    );
+  }
+
+  /// Changes [visit]'s in (or out) time. Where the phone is now becomes
+  /// where it was marked.
+  Future<void> _pickVisitTime(Visit visit, {required bool isIn}) async {
+    final now = timeNow();
+    final value = await _askTime(
+      '${isIn ? 'In' : 'Out'} time · ${visit.teamName}',
+      isIn ? visit.inTime : visit.outTime,
+      timeOf(now.hour * 60 + now.minute),
+    );
+    if (value == null || !mounted) return;
+    // Read again: the day may have changed while the clock was open.
+    final visits = _myVisits;
+    if (!visits.contains(visit)) return;
+    await _saveVisits(
+      (placeId) => [
+        for (final v in visits)
+          if (v != visit)
+            v
+          else if (isIn)
+            v.copyWith(inTime: value, inPlaceId: () => placeId)
+          else
+            v.copyWith(outTime: () => value, outPlaceId: () => placeId),
+      ],
+    );
+  }
+
+  Widget _visitCard(Team team, CompanySettings settings) => _VisitCard(
+    team: team,
+    day: _myDay,
+    read: _myDayRead,
+    error: _myDayError,
+    saving: _savingSelf,
+    settings: settings,
+    deletedPhones: _deletedPhones,
+    onIn: () => _visitIn(team),
+    onAbsent: () => _markSelf(AttendanceStatus.absent),
+    onTime: (visit, isIn) => _pickVisitTime(visit, isIn: isIn),
+  );
 
   Widget _selfCard(CompanySettings settings) => _SelfCard(
     day: _myDay,
@@ -620,7 +756,7 @@ class _AttendancePageState extends State<AttendancePage> {
           'Today · ${_date.longLabel}',
           style: theme.textTheme.titleSmall?.copyWith(color: muted),
         ),
-      if (_selfApplies) _selfCard(settings),
+      if (_selfApplies && _plainDay) _selfCard(settings),
       _TeamStatusSelector(
         title: seesAllTeams ? 'All teams' : 'All my teams',
         teams: myTeams,
@@ -628,6 +764,8 @@ class _AttendancePageState extends State<AttendancePage> {
         progress: progressByTeam,
         onSelected: _switchTeam,
       ),
+      // The "You" card belongs to the team on screen (Phase 15).
+      if (_selfApplies && !_plainDay) _visitCard(team, settings),
       if (!editable)
         _Note(
           icon: Icons.lock_outline,
@@ -1444,6 +1582,212 @@ class _SelfCard extends StatelessWidget {
                     ),
                 ],
               ),
+            ],
+            if (entry?.stamp case final stamp?)
+              StampLine(
+                stamp: stamp,
+                showWhere: false,
+                settings: settings,
+                site: null,
+                siteIsOwn: false,
+                byDeleted: deletedPhones.contains(stamp.byPhone),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The supervisor's own visits to [team] today (Phase 15): "You at Team A",
+/// with In and Out for each visit, as for a worker. Absent is for the whole
+/// day, so it shows only until the first visit.
+class _VisitCard extends StatelessWidget {
+  const _VisitCard({
+    required this.team,
+    required this.day,
+    required this.read,
+    required this.error,
+    required this.saving,
+    required this.settings,
+    required this.deletedPhones,
+    required this.onIn,
+    required this.onAbsent,
+    required this.onTime,
+  });
+
+  final Team team;
+  final SupervisorDay? day;
+  final bool read;
+  final String? error;
+  final bool saving;
+  final CompanySettings settings;
+  final Set<String> deletedPhones;
+  final VoidCallback onIn;
+  final VoidCallback onAbsent;
+  final void Function(Visit visit, bool isIn) onTime;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final entry = day?.entry;
+    final absent = entry != null && !entry.status.worked;
+    final visits = absent ? const <Visit>[] : day?.visits ?? const <Visit>[];
+    final here = [
+      for (final v in visits)
+        if (v.teamId == team.id) v,
+    ];
+    final elsewhere = [
+      for (final v in visits)
+        if (v.teamId != team.id) v,
+    ];
+    final openHere = here.any((v) => v.open);
+    final openElsewhere = elsewhere.where((v) => v.open).lastOrNull;
+    final editable = read && error == null && !saving;
+    final missing = read && error == null && entry == null;
+    final hereMinutes = here.fold(0, (sum, v) => sum + (v.minutes ?? 0));
+
+    final title = absent
+        ? 'You: Absent today'
+        : here.isEmpty
+        ? 'You at ${team.name}: '
+              '${visits.isEmpty ? 'not marked yet' : 'not here yet'}'
+        : 'You at ${team.name}${openHere ? ': in' : ''}';
+
+    final inButton = OutlinedButton.icon(
+      onPressed: editable ? onIn : null,
+      icon: const Icon(Icons.login, size: 18),
+      label: Text(here.isEmpty ? 'In at ${team.name}' : 'In again'),
+    );
+
+    return Card(
+      margin: const EdgeInsets.only(top: 8),
+      shape: missing
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: AppColors.pending, width: 2),
+            )
+          : null,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  entry == null || (here.isEmpty && !absent)
+                      ? Icons.person_outline
+                      : Icons.person,
+                  color: entry == null || (here.isEmpty && !absent)
+                      ? AppColors.pending
+                      : statusColor(entry.status),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(title, style: theme.textTheme.titleMedium),
+                ),
+                if (saving || !read)
+                  const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+              ],
+            ),
+            if (error != null)
+              Text(error!, style: TextStyle(color: theme.colorScheme.error))
+            else if (missing)
+              Text(
+                'Mark yourself before your team: tap Present when you reach '
+                '${team.name}. Away today? Mark yourself Absent; you can '
+                'still mark your team.',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
+            const SizedBox(height: 8),
+            if (visits.isEmpty)
+              // Nothing yet today (or Absent): Present is In here.
+              Row(
+                children: [
+                  for (final status in AttendanceStatus.values)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: _StatusButton(
+                          status: status,
+                          selected: entry?.status == status,
+                          onPressed: editable && entry?.status != status
+                              ? (status.worked ? onIn : onAbsent)
+                              : null,
+                        ),
+                      ),
+                    ),
+                ],
+              )
+            else ...[
+              for (final v in here)
+                Row(
+                  children: [
+                    Flexible(
+                      child: _TimeButton(
+                        label: 'In',
+                        time: v.inTime,
+                        onPressed: editable ? () => onTime(v, true) : null,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: _TimeButton(
+                        label: 'Out',
+                        time: v.outTime,
+                        onPressed: editable ? () => onTime(v, false) : null,
+                      ),
+                    ),
+                    if (v.minutes != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Text(
+                          displayDuration(v.minutes!),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              if (!openHere)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: inButton,
+                ),
+              if (!openHere && openElsewhere != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'In here also marks you out of '
+                    '${openElsewhere.teamName} at that time.',
+                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                  ),
+                ),
+              if (elsewhere.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    for (final v in elsewhere)
+                      '${v.teamName} ${visitTimesText(v)}',
+                  ].join(' · '),
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
+              ],
+              if (here.isNotEmpty && elsewhere.isNotEmpty)
+                Text(
+                  'Here ${displayDuration(hereMinutes)} · '
+                  'all sites ${displayDuration(day!.visitMinutes)}',
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
             ],
             if (entry?.stamp case final stamp?)
               StampLine(

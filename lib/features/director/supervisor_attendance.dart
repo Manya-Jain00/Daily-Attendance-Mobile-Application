@@ -57,6 +57,20 @@ String supervisorEntryText(AttendanceEntry entry) => [
   if (entry.minutes != null) displayDuration(entry.minutes!),
 ].join(' · ');
 
+/// "Present · 3 visits · 5 h 30 m at sites" for a day with visits, else
+/// [supervisorEntryText].
+String supervisorDayText(SupervisorDay day) {
+  if (day.visits.isEmpty || !day.entry.status.worked) {
+    return supervisorEntryText(day.entry);
+  }
+  final n = day.visits.length;
+  return [
+    day.entry.status.label,
+    '$n ${n == 1 ? 'visit' : 'visits'}',
+    if (day.visitMinutes > 0) '${displayDuration(day.visitMinutes)} at sites',
+  ].join(' · ');
+}
+
 /// The Dashboard's Supervisors section: each supervisor's own attendance on
 /// the day shown, with where it was marked.
 class SupervisorsSection extends StatelessWidget {
@@ -158,6 +172,9 @@ class SupervisorDayCard extends StatelessWidget {
     );
     final color = entry == null ? AppColors.pending : statusColor(entry.status);
     final hasPlaces = day?.inPlace != null || day?.outPlace != null;
+    final visits = entry?.status.worked ?? false
+        ? day!.visits
+        : const <Visit>[];
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: InkWell(
@@ -197,9 +214,7 @@ class SupervisorDayCard extends StatelessWidget {
                     ),
                     Text(
                       [
-                        entry == null
-                            ? 'Not marked'
-                            : supervisorEntryText(entry),
+                        day == null ? 'Not marked' : supervisorDayText(day!),
                         if (entry != null && entry.late) 'Late',
                       ].join(' · '),
                       style: theme.textTheme.bodyMedium?.copyWith(
@@ -211,7 +226,7 @@ class SupervisorDayCard extends StatelessWidget {
                       // just says who saved it last, and when.
                       StampLine(
                         stamp: stamp,
-                        showWhere: !hasPlaces,
+                        showWhere: !hasPlaces && visits.isEmpty,
                         settings: settings,
                         site: site?.site,
                         siteIsOwn: site?.own ?? false,
@@ -221,6 +236,7 @@ class SupervisorDayCard extends StatelessWidget {
                       ('Out', day?.outPlace),
                     ])
                       if (place != null) _placeLine(label, place),
+                    for (final v in visits) ..._visitLines(context, v),
                   ],
                 ),
               ),
@@ -239,6 +255,43 @@ class SupervisorDayCard extends StatelessWidget {
 }
 
 extension on SupervisorDayCard {
+  /// "Team A · 9:00 AM – 12:00 PM · 3 h", then where they marked in and
+  /// out, measured from that team's site.
+  List<Widget> _visitLines(BuildContext context, Visit visit) {
+    final theme = Theme.of(context);
+    final team = teams.where((t) => t.id == visit.teamId).firstOrNull;
+    final name = team?.name ?? visit.teamName;
+    final site = team?.siteOr(settings);
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(
+          [
+            name,
+            visitTimesText(visit),
+            if (visit.minutes != null) displayDuration(visit.minutes!),
+          ].join(' · '),
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      for (final (label, id) in [
+        ('In', visit.inPlaceId),
+        ('Out', visit.outPlaceId),
+      ])
+        if (day!.placeOf(id) case final place?)
+          PlaceLine(
+            label: label,
+            at: place.at,
+            location: place.location,
+            settings: settings,
+            site: site,
+            siteIsOwn: team?.location != null,
+          ),
+    ];
+  }
+
   Widget _placeLine(String label, Place place) {
     final site = nearestSiteOf(
       supervisor,
@@ -393,6 +446,9 @@ class _SupervisorEntryDialogState extends State<_SupervisorEntryDialog> {
 }
 
 /// Saves a director's correction of [row]'s day, and says how it went.
+/// A supervisor with teams (or a day saved with visits) is corrected visit
+/// by visit (Phase 15); one with no team, or a day with one plain in and
+/// out, as one entry.
 Future<void> correctSupervisorDay(
   BuildContext context,
   EmployeeRepository repo, {
@@ -401,7 +457,42 @@ Future<void> correctSupervisorDay(
   required Day date,
   required SupervisorDay? current,
   required CompanySettings settings,
+  required AppUser? supervisor,
+  required List<Team> teams,
 }) async {
+  final plain =
+      current != null && current.entry.status.worked && current.visits.isEmpty;
+  final theirTeams = [
+    for (final t in teams)
+      if (supervisor?.teamIds.contains(t.id) ?? false) t,
+  ];
+  final usesVisits =
+      (current?.visits.isNotEmpty ?? false) ||
+      (!plain && theirTeams.isNotEmpty);
+  if (usesVisits) {
+    await _correctVisits(
+      context,
+      repo,
+      phone: phone,
+      name: name,
+      date: date,
+      current: current,
+      settings: settings,
+      teams:
+          [
+            ...theirTeams,
+            // Teams they visited but no longer have (or that were deleted).
+            for (final v in current?.visits ?? const <Visit>[])
+              if (!theirTeams.any((t) => t.id == v.teamId))
+                teams.where((t) => t.id == v.teamId).firstOrNull ??
+                    Team(id: v.teamId, name: v.teamName),
+          ].fold<List<Team>>(
+            [],
+            (list, t) => list.any((x) => x.id == t.id) ? list : [...list, t],
+          ),
+    );
+    return;
+  }
   final entry = await askSupervisorEntry(
     context,
     name: name,
@@ -425,6 +516,251 @@ Future<void> correctSupervisorDay(
     if (context.mounted) showMessage(context, '$name saved for ${date.label}');
   } on DataFailure catch (e) {
     if (context.mounted) showMessage(context, e.message);
+  }
+}
+
+Future<void> _correctVisits(
+  BuildContext context,
+  EmployeeRepository repo, {
+  required String phone,
+  required String name,
+  required Day date,
+  required SupervisorDay? current,
+  required CompanySettings settings,
+  required List<Team> teams,
+}) async {
+  final result = await showDialog<_VisitsResult>(
+    context: context,
+    builder: (_) => _VisitsDialog(
+      name: name,
+      date: date,
+      current: current,
+      settings: settings,
+      teams: teams,
+    ),
+  );
+  if (result == null || !context.mounted) return;
+  try {
+    if (result.visits.isEmpty) {
+      await repo.saveSupervisorDay(
+        phone: phone,
+        name: name,
+        date: date,
+        entry: AttendanceEntry.mark(
+          AttendanceStatus.absent,
+          settings: settings,
+        ),
+      );
+    } else {
+      // Where the supervisor marked each in and out stays as it was.
+      await repo.saveSupervisorVisits(
+        phone: phone,
+        name: name,
+        date: date,
+        entry: entryOfVisits(result.visits, settings),
+        visits: result.visits,
+        places: current?.places ?? const {},
+      );
+    }
+    if (context.mounted) showMessage(context, '$name saved for ${date.label}');
+  } on DataFailure catch (e) {
+    if (context.mounted) showMessage(context, e.message);
+  }
+}
+
+/// Absent (no visits) or Present with these visits.
+typedef _VisitsResult = ({List<Visit> visits});
+
+/// Director access: a supervisor's visits on one day, to add, change or
+/// remove, or Absent for the whole day.
+class _VisitsDialog extends StatefulWidget {
+  const _VisitsDialog({
+    required this.name,
+    required this.date,
+    required this.current,
+    required this.settings,
+    required this.teams,
+  });
+
+  final String name;
+  final Day date;
+  final SupervisorDay? current;
+  final CompanySettings settings;
+
+  /// The teams a visit can be at.
+  final List<Team> teams;
+
+  @override
+  State<_VisitsDialog> createState() => _VisitsDialogState();
+}
+
+class _VisitsDialogState extends State<_VisitsDialog> {
+  late AttendanceStatus _status =
+      widget.current?.entry.status ?? AttendanceStatus.present;
+  late List<Visit> _visits = _status.worked
+      ? [...?widget.current?.visits]
+      : <Visit>[];
+  String? _error;
+
+  Future<String?> _askTime(
+    String help,
+    String? current,
+    String fallback,
+  ) async {
+    final initial = minutesOf(current) ?? minutesOf(fallback)!;
+    final picked = await showTimePicker(
+      context: context,
+      helpText: help,
+      initialTime: TimeOfDay(hour: initial ~/ 60, minute: initial % 60),
+    );
+    if (picked == null) return null;
+    return timeOf(picked.hour * 60 + picked.minute);
+  }
+
+  Future<void> _add() async {
+    final team = widget.teams.length == 1
+        ? widget.teams.single
+        : await showDialog<Team>(
+            context: context,
+            builder: (context) => SimpleDialog(
+              title: const Text('Visit to'),
+              children: [
+                for (final t in widget.teams)
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.pop(context, t),
+                    child: Text(t.name),
+                  ),
+              ],
+            ),
+          );
+    if (team == null || !mounted) return;
+    final last = sortedVisits(_visits).lastOrNull;
+    final start = last?.outTime ?? widget.settings.officeStart;
+    final inTime = await _askTime('In time · ${team.name}', null, start);
+    if (inTime == null || !mounted) return;
+    setState(() {
+      _visits = sortedVisits([
+        ..._visits,
+        Visit(teamId: team.id, teamName: team.name, inTime: inTime),
+      ]);
+      _error = null;
+    });
+  }
+
+  Future<void> _pick(Visit visit, {required bool isIn}) async {
+    final value = await _askTime(
+      '${isIn ? 'In' : 'Out'} time · ${visit.teamName}',
+      isIn ? visit.inTime : visit.outTime,
+      isIn ? widget.settings.officeStart : widget.settings.officeEnd,
+    );
+    if (value == null || !mounted) return;
+    setState(() {
+      _visits = sortedVisits([
+        for (final v in _visits)
+          if (v != visit)
+            v
+          else if (isIn)
+            v.copyWith(inTime: value)
+          else
+            v.copyWith(outTime: () => value),
+      ]);
+      _error = null;
+    });
+  }
+
+  void _save() {
+    if (!_status.worked) {
+      Navigator.pop(context, (visits: const <Visit>[]));
+      return;
+    }
+    if (_visits.isEmpty) {
+      setState(() => _error = 'Add a visit, or mark them Absent.');
+      return;
+    }
+    if (visitsProblem(_visits) case final problem?) {
+      setState(() => _error = problem);
+      return;
+    }
+    Navigator.pop(context, (visits: _visits));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    String show(String? t) => t == null ? '--:--' : displayTime(t);
+    return AlertDialog(
+      title: Text('${widget.name} · ${widget.date.label}'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SegmentedButton<AttendanceStatus>(
+              segments: [
+                for (final s in AttendanceStatus.values)
+                  ButtonSegment(value: s, label: Text(s.label)),
+              ],
+              selected: {_status},
+              onSelectionChanged: (s) => setState(() {
+                _status = s.first;
+                _error = null;
+              }),
+            ),
+            if (_status.worked) ...[
+              const SizedBox(height: 8),
+              for (final v in _visits)
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(v.teamName, style: theme.textTheme.titleSmall),
+                          Wrap(
+                            children: [
+                              TextButton(
+                                onPressed: () => _pick(v, isIn: true),
+                                child: Text('In ${show(v.inTime)}'),
+                              ),
+                              TextButton(
+                                onPressed: () => _pick(v, isIn: false),
+                                child: Text('Out ${show(v.outTime)}'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Remove ${v.teamName} visit',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () => setState(() {
+                        _visits = [..._visits]..remove(v);
+                        _error = null;
+                      }),
+                    ),
+                  ],
+                ),
+              if (_visits.length < Visit.maxPerDay && widget.teams.isNotEmpty)
+                TextButton.icon(
+                  onPressed: _add,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add a visit'),
+                ),
+            ],
+            if (_error != null)
+              Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _save, child: const Text('Save')),
+      ],
+    );
   }
 }
 
@@ -590,6 +926,8 @@ class _SupervisorHistoryPageState extends State<SupervisorHistoryPage> {
                                 date: d.date,
                                 current: d,
                                 settings: settingsSnap.data!,
+                                supervisor: widget.supervisor,
+                                teams: teamsSnap.data!,
                               )
                             : null,
                       ),

@@ -668,6 +668,48 @@ class FakeEmployeeRepository implements EmployeeRepository {
     _changed();
   }
 
+  @override
+  Future<void> saveSupervisorVisits({
+    required String phone,
+    required String name,
+    required Day date,
+    required AttendanceEntry entry,
+    required List<Visit> visits,
+    required Map<String, Place> places,
+    EntryLocation? location,
+    String? newPlaceId,
+  }) async {
+    if (failNextSave case final message?) {
+      failNextSave = null;
+      throw DataFailure(message);
+    }
+    savedSelfLocations.add(location);
+    supervisorDays
+      ..removeWhere((d) => d.phone == phone && d.date == date)
+      ..add(
+        SupervisorDay(
+          phone: phone,
+          name: name,
+          date: date,
+          entry: entry.withStamp(
+            EntryStamp(
+              byPhone: this.phone,
+              byName: this.name,
+              at: savedAt,
+              location: location,
+            ),
+          ),
+          visits: sortedVisits(visits),
+          places: {
+            ...places,
+            if (newPlaceId != null && location != null)
+              newPlaceId: Place(location: location, at: savedAt),
+          },
+        ),
+      );
+    _changed();
+  }
+
   void _save(String teamId, Month month, List<String> empIds) {
     rosters
       ..removeWhere((r) => r.teamId == teamId && r.month == month)

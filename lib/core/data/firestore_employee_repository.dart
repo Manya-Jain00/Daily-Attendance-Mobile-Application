@@ -763,6 +763,42 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     }),
   );
 
+  @override
+  Future<void> saveSupervisorVisits({
+    required String phone,
+    required String name,
+    required Day date,
+    required AttendanceEntry entry,
+    required List<Visit> visits,
+    required Map<String, Place> places,
+    EntryLocation? location,
+    String? newPlaceId,
+  }) => guardFirestore(
+    () => _supervisorDays.doc(SupervisorDay.docId(phone, date)).set({
+      'phone': phone,
+      'name': name.trim().isEmpty ? phone : name.trim(),
+      'date': date.key,
+      'entry': {...entry.toMap(), ..._stampData(null, location)},
+      'visits': [for (final v in sortedVisits(visits)) v.toMap()],
+      'places': {
+        for (final p in places.entries)
+          p.key: {
+            'at': p.value.at == null
+                ? FieldValue.serverTimestamp()
+                : Timestamp.fromDate(p.value.at!),
+            'location': p.value.location.toMap(),
+          },
+        if (newPlaceId != null && location != null)
+          newPlaceId: {
+            'at': FieldValue.serverTimestamp(),
+            'location': location.toMap(),
+          },
+      },
+      if (newPlaceId != null && location != null) 'lastPlace': newPlaceId,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }),
+  );
+
   /// `inAt` and `inLocation` (or `out...`): a new place at the server time,
   /// or a kept one exactly as it was (the rules check it's unchanged).
   Map<String, Object> _placeData(

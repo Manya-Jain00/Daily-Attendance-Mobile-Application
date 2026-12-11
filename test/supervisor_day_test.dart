@@ -25,6 +25,8 @@ void main() {
   late FakeEmployeeRepository repo;
 
   setUp(() {
+    timeNow = () => const TimeOfDay(hour: 9, minute: 10);
+    addTearDown(() => timeNow = TimeOfDay.now);
     repo = FakeEmployeeRepository();
     repo.teams
       ..add(const Team(id: 'team-1', name: 'Sales'))
@@ -72,12 +74,24 @@ void main() {
     matching: find.widgetWithText(OutlinedButton, label),
   );
 
+  /// [text] inside the card that shows [title].
+  Finder inCard(String title, String text) => find.descendant(
+    of: find.ancestor(of: find.text(title), matching: find.byType(Card)),
+    matching: find.text(text),
+  );
+
+  /// The team chip for [team] at the top of the page.
+  Finder chip(String team) => find.ancestor(
+    of: find.textContaining('$team · '),
+    matching: find.byType(ChoiceChip),
+  );
+
   group('a supervisor', () {
     testWidgets("marks themselves before their team's sheet can be saved", (
       tester,
     ) async {
       await start(tester, supervisorUser);
-      expect(find.text('You: not marked yet'), findsOneWidget);
+      expect(find.text('You at Sales: not marked yet'), findsOneWidget);
 
       await tap(tester, find.text('Mark everyone present'));
       expect(
@@ -91,23 +105,21 @@ void main() {
       expect(repo.savedSheet('team-1', today), isNull);
       expect(find.textContaining('Mark your own attendance first'), findsOne);
 
-      // Marking themselves saves straight away, with where the phone is.
-      await tap(tester, button('You: not marked yet', 'Present'));
+      // Marking themselves saves straight away, with where the phone is:
+      // a visit to Sales. Marked by the late cutoff, the first visit starts
+      // at the office start time.
+      await tap(tester, button('You at Sales: not marked yet', 'Present'));
       final mine = repo.savedDay(repo.phone, today)!;
       expect(mine.entry.status, AttendanceStatus.present);
       expect(mine.entry.inTime, rules.officeStart);
       expect(mine.entry.stamp!.location, FakeLocationService.office);
-      expect(find.text('You: Present'), findsOneWidget);
+      expect(mine.visits.single.teamId, 'team-1');
       expect(
-        find.descendant(
-          of: find.ancestor(
-            of: find.text('You: Present'),
-            matching: find.byType(Card),
-          ),
-          matching: find.text('In 9:30 AM'),
-        ),
-        findsOneWidget,
+        mine.placeOf(mine.visits.single.inPlaceId)!.location,
+        FakeLocationService.office,
       );
+      expect(find.text('You at Sales: in'), findsOneWidget);
+      expect(inCard('You at Sales: in', 'In 9:30 AM'), findsOneWidget);
       await hideMessage(tester);
 
       // The workers' changes were kept, and can now be saved.
@@ -119,12 +131,12 @@ void main() {
       'who is away marks themselves Absent and still marks the team',
       (tester) async {
         await start(tester, supervisorUser);
-        await tap(tester, button('You: not marked yet', 'Absent'));
+        await tap(tester, button('You at Sales: not marked yet', 'Absent'));
         expect(
           repo.savedDay(repo.phone, today)!.entry.status,
           AttendanceStatus.absent,
         );
-        expect(find.text('You: Absent'), findsOneWidget);
+        expect(find.text('You: Absent today'), findsOneWidget);
         await hideMessage(tester);
 
         await tap(tester, find.text('Mark everyone present'));
@@ -157,36 +169,93 @@ void main() {
     ) async {
       const site = EntryLocation(point: GeoPoint(28.7, 77.1), accuracy: 9);
       await start(tester, supervisorUser);
-      await tap(tester, button('You: not marked yet', 'Present'));
-      var mine = repo.savedDay(repo.phone, today)!;
-      expect(mine.inPlace!.location, FakeLocationService.office);
-      expect(mine.outPlace, isNull);
+      await tap(tester, button('You at Sales: not marked yet', 'Present'));
+      var visit = repo.savedDay(repo.phone, today)!.visits.single;
+      expect(visit.outPlaceId, isNull);
 
-      // Out from somewhere else: the in place is kept.
+      // Out from somewhere else, at the time on the clock: the in place is
+      // kept.
+      timeNow = () => const TimeOfDay(hour: 12, minute: 0);
       repo.location.result = const Located(site);
       await hideMessage(tester);
-      await tap(
-        tester,
-        find.descendant(
-          of: find.ancestor(
-            of: find.text('You: Present'),
-            matching: find.byType(Card),
-          ),
-          matching: find.text('Out --:--'),
-        ),
-      );
+      await tap(tester, inCard('You at Sales: in', 'Out --:--'));
       await tap(tester, find.text('OK'));
-      mine = repo.savedDay(repo.phone, today)!;
-      expect(mine.entry.outTime, rules.officeEnd);
-      expect(mine.inPlace!.location, FakeLocationService.office);
-      expect(mine.outPlace!.location, site);
+      final mine = repo.savedDay(repo.phone, today)!;
+      visit = mine.visits.single;
+      expect(visit.outTime, '12:00');
+      expect(mine.entry.outTime, '12:00');
+      expect(
+        mine.placeOf(visit.inPlaceId)!.location,
+        FakeLocationService.office,
+      );
+      expect(mine.placeOf(visit.outPlaceId)!.location, site);
+      expect(find.text('You at Sales'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'In again'), findsOneWidget);
+    });
 
-      // Absent has neither.
+    testWidgets('visits several teams in a day (Phase 15)', (tester) async {
+      repo.myTeamIds = ['team-1', 'team-2'];
+      const siteB = EntryLocation(point: GeoPoint(28.7, 77.1), accuracy: 9);
+      await start(tester, supervisorUser);
+      await tap(tester, button('You at Sales: not marked yet', 'Present'));
       await hideMessage(tester);
-      await tap(tester, button('You: Present', 'Absent'));
+
+      // On to Accounts: the card belongs to the team on screen.
+      await tap(tester, chip('Accounts'));
+      expect(find.text('You at Accounts: not here yet'), findsOneWidget);
+      expect(find.text('Sales 9:30 AM – not out yet'), findsOneWidget);
+      expect(
+        find.text('In here also marks you out of Sales at that time.'),
+        findsOneWidget,
+      );
+      timeNow = () => const TimeOfDay(hour: 12, minute: 30);
+      repo.location.result = const Located(siteB);
+      await tap(tester, find.widgetWithText(OutlinedButton, 'In at Accounts'));
+      var mine = repo.savedDay(repo.phone, today)!;
+      expect(mine.visits, hasLength(2));
+      // The next In closes the open visit at that time, with no place.
+      expect(mine.visits[0].outTime, '12:30');
+      expect(mine.visits[0].outPlaceId, isNull);
+      expect(mine.visits[1].teamId, 'team-2');
+      expect(mine.visits[1].inTime, '12:30');
+      expect(mine.placeOf(mine.visits[1].inPlaceId)!.location, siteB);
+      // The Sales place is kept as it was.
+      expect(
+        mine.placeOf(mine.visits[0].inPlaceId)!.location,
+        FakeLocationService.office,
+      );
+      await hideMessage(tester);
+
+      // Back to Sales the same day: a second visit, kept separately.
+      await tap(tester, chip('Sales'));
+      expect(inCard('You at Sales', 'In 9:30 AM'), findsOneWidget);
+      timeNow = () => const TimeOfDay(hour: 15, minute: 0);
+      await tap(tester, find.widgetWithText(OutlinedButton, 'In again'));
       mine = repo.savedDay(repo.phone, today)!;
-      expect(mine.inPlace, isNull);
-      expect(mine.outPlace, isNull);
+      expect(mine.visits.map((v) => v.teamId), ['team-1', 'team-2', 'team-1']);
+      expect(mine.visits[1].outTime, '15:00');
+      expect(mine.openVisit!.inTime, '15:00');
+      expect(mine.visitMinutes, 180 + 150);
+      // One in and out for older app versions: first in, still open.
+      expect(mine.entry.inTime, '09:30');
+      expect(mine.entry.outTime, isNull);
+      expect(find.text('Here 3 h · all sites 5 h 30 m'), findsOneWidget);
+    });
+
+    testWidgets('an In before the open visit started is refused', (
+      tester,
+    ) async {
+      timeNow = () => const TimeOfDay(hour: 11, minute: 0);
+      repo.myTeamIds = ['team-1', 'team-2'];
+      await start(tester, supervisorUser);
+      await tap(tester, button('You at Sales: not marked yet', 'Present'));
+      expect(repo.savedDay(repo.phone, today)!.visits.single.inTime, '11:00');
+      await hideMessage(tester);
+      await tap(tester, chip('Accounts'));
+      timeNow = () => const TimeOfDay(hour: 10, minute: 0);
+      await tap(tester, find.widgetWithText(OutlinedButton, 'In at Accounts'));
+      expect(find.textContaining('Change that time first'), findsOneWidget);
+      expect(repo.savedDay(repo.phone, today)!.visits, hasLength(1));
     });
 
     testWidgets('changing their own entry keeps it the same day', (
@@ -319,6 +388,93 @@ void main() {
       expect(find.text('Supervisors · 2 of 2 marked'), findsOneWidget);
     });
 
+    testWidgets("sees each visit, measured from that team's site (Phase 15)", (
+      tester,
+    ) async {
+      const accountsSite = GeoPoint(28.6339, 77.2090);
+      repo.teams[1] = const Team(
+        id: 'team-2',
+        name: 'Accounts',
+        location: accountsSite,
+      );
+      DateTime at(int h, int m) =>
+          DateTime(today.year, today.month, today.day, h, m);
+      const atAccounts = EntryLocation(point: accountsSite, accuracy: 8);
+      const atOffice = EntryLocation(
+        point: GeoPoint(28.6139, 77.2090),
+        accuracy: 8,
+      );
+      const visits = [
+        Visit(
+          teamId: 'team-2',
+          teamName: 'Accounts',
+          inTime: '09:30',
+          outTime: '12:00',
+          inPlaceId: 'p1',
+          outPlaceId: 'p2',
+        ),
+        Visit(
+          teamId: 'team-1',
+          teamName: 'Sales',
+          inTime: '12:30',
+          outTime: '15:00',
+          inPlaceId: 'p3',
+        ),
+      ];
+      repo.supervisorDays.add(
+        SupervisorDay(
+          phone: meena.phone,
+          name: meena.name,
+          date: today,
+          entry: entryOfVisits(visits, rules).withStamp(
+            EntryStamp(byPhone: meena.phone, byName: 'Meena', at: at(12, 31)),
+          ),
+          visits: visits,
+          places: {
+            'p1': Place(location: atAccounts, at: at(9, 31)),
+            'p2': Place(location: atAccounts, at: at(12, 1)),
+            'p3': Place(location: atOffice, at: at(12, 31)),
+          },
+        ),
+      );
+      await start(tester, directorUser);
+      await tester.scrollUntilVisible(find.text('Meena'), 200);
+      expect(find.text('Present · 2 visits · 5 h at sites'), findsOneWidget);
+      expect(
+        find.text('Accounts · 9:30 AM – 12:00 PM · 2 h 30 m'),
+        findsOneWidget,
+      );
+      expect(find.text('Sales · 12:30 PM – 3:00 PM · 2 h 30 m'), findsOne);
+      expect(find.text('In marked 9:31 AM'), findsOneWidget);
+      expect(find.text('Out marked 12:01 PM'), findsOneWidget);
+      expect(find.text('In marked 12:31 PM'), findsOneWidget);
+      // Accounts from its own site; Sales (no site of its own) from the
+      // office.
+      expect(find.text('· 0 m from site'), findsNWidgets(2));
+      expect(find.text('· 0 m from office'), findsWidgets);
+    });
+
+    testWidgets("adds a visit to a supervisor's day, without a location", (
+      tester,
+    ) async {
+      await start(tester, directorUser);
+      await tap(tester, find.byTooltip('Correct Meena'));
+      // Present with no visit isn't saved.
+      await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+      expect(find.text('Add a visit, or mark them Absent.'), findsOneWidget);
+      // Meena has one team, so the visit is to it.
+      await tap(tester, find.text('Add a visit'));
+      await tap(tester, find.text('OK'));
+      await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+
+      final saved = repo.savedDay(meena.phone, today)!;
+      expect(saved.visits.single.teamId, 'team-2');
+      expect(saved.visits.single.inTime, rules.officeStart);
+      expect(saved.visits.single.inPlaceId, isNull);
+      expect(saved.entry.stamp!.location, isNull);
+      expect(repo.savedSelfLocations, [null]);
+    });
+
     testWidgets("opens a supervisor's history", (tester) async {
       await start(tester, directorUser);
       await tap(tester, find.text('Ravi'));
@@ -335,6 +491,99 @@ void main() {
       await tester.scrollUntilVisible(find.text('Meena'), 200);
       expect(find.text('Supervisors · 1 of 2 marked'), findsOneWidget);
       expect(find.byTooltip('Correct Meena'), findsNothing);
+    });
+  });
+
+  group('visits (Phase 15)', () {
+    Visit visit(String team, String inTime, [String? outTime]) =>
+        Visit(teamId: team, teamName: team, inTime: inTime, outTime: outTime);
+
+    test("don't overlap, and only the last may be open", () {
+      expect(
+        visitsProblem([visit('A', '09:00', '12:00'), visit('B', '12:30')]),
+        isNull,
+      );
+      // Back to back is fine.
+      expect(
+        visitsProblem([
+          visit('A', '09:00', '12:00'),
+          visit('B', '12:00', '15:00'),
+        ]),
+        isNull,
+      );
+      expect(
+        visitsProblem([
+          visit('B', '11:00', '15:00'),
+          visit('A', '09:00', '12:00'),
+        ]),
+        'A (9:00 AM – 12:00 PM) overlaps B (11:00 AM – 3:00 PM).',
+      );
+      expect(
+        visitsProblem([visit('A', '09:00'), visit('B', '12:30')]),
+        contains('A (9:00 AM) has no out time'),
+      );
+      expect(
+        visitsProblem([visit('A', '12:00', '09:00')]),
+        'A: the out time must be after the in time.',
+      );
+    });
+
+    test("the day's single in and out, for older app versions", () {
+      final open = entryOfVisits([
+        visit('B', '12:30'),
+        visit('A', '10:00', '12:00'),
+      ], rules);
+      expect(open.status, AttendanceStatus.present);
+      expect(open.inTime, '10:00');
+      expect(open.outTime, isNull);
+      expect(open.late, isTrue);
+      final closed = entryOfVisits([
+        visit('A', '09:30', '12:00'),
+        visit('B', '12:30', '18:30'),
+      ], rules);
+      expect(closed.outTime, '18:30');
+      expect(closed.late, isFalse);
+    });
+
+    test('read sorted by in time, with their places', () {
+      final day = SupervisorDay.fromMap({
+        'phone': '+919800000011',
+        'name': 'Ravi',
+        'date': today.key,
+        'entry': {'status': 'present', 'inTime': '09:00'},
+        'visits': [
+          {'teamId': 't2', 'teamName': 'B', 'inTime': '12:30'},
+          {
+            'teamId': 't1',
+            'teamName': 'A',
+            'inTime': '09:00',
+            'outTime': '12:00',
+            'inPlace': 'p1',
+          },
+          {'teamId': 't3', 'inTime': 'junk'},
+        ],
+        'places': {
+          'p1': {
+            'at': DateTime(2026, 12, 11, 9, 1),
+            'location': {'lat': 28.6, 'lng': 77.2, 'accuracy': 10},
+          },
+        },
+      })!;
+      expect(day.visits.map((v) => v.teamId), ['t1', 't2']);
+      expect(day.openVisit!.teamId, 't2');
+      expect(day.visitMinutes, 180);
+      expect(day.placeOf('p1')!.at, DateTime(2026, 12, 11, 9, 1));
+    });
+
+    test('a day saved before visits has none', () {
+      final day = SupervisorDay.fromMap({
+        'phone': '+919800000011',
+        'name': 'Ravi',
+        'date': today.key,
+        'entry': {'status': 'present', 'inTime': '09:00'},
+      })!;
+      expect(day.visits, isEmpty);
+      expect(day.places, isEmpty);
     });
   });
 

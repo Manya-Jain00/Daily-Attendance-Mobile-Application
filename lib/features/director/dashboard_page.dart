@@ -184,6 +184,8 @@ class _DashboardPageState extends State<DashboardPage> {
                     date: date,
                     current: row.day,
                     settings: settings,
+                    supervisor: row.user,
+                    teams: teams,
                   )
                 : null,
           );

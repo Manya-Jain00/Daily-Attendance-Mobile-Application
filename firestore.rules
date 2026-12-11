@@ -852,7 +852,8 @@ service cloud.firestore {
         function validSupervisorDay(data) {
           return data.keys().hasOnly(['phone', 'name', 'date', 'entry',
                                       'updatedAt', 'inAt', 'inLocation',
-                                      'outAt', 'outLocation'])
+                                      'outAt', 'outLocation', 'visits',
+                                      'places', 'lastPlace'])
             && validPhone(data.phone)
             && validName(data.name)
             && data.date is string
@@ -861,7 +862,46 @@ service cloud.firestore {
             && data.updatedAt == request.time
             && validSelfEntry(data.entry)
             && validPlace(data, 'in')
-            && validPlace(data, 'out');
+            && validPlace(data, 'out')
+            && validPlaces(data)
+            && validVisits(data);
+        }
+
+        // Phase 15: one visit per team the supervisor went to, each with
+        // its in and out times and the ids of the places (below) where they
+        // marked them. At most 12, and only when present. Each visit isn't
+        // checked one by one: rules can't loop, and checking 12 slots goes
+        // past the 1000 expressions a request may evaluate. The times are
+        // the supervisor's own to set anyway, and the app ignores a visit it
+        // can't read; what can't be faked is where and when the phone was
+        // (places, below).
+        function validVisits(data) {
+          return !('visits' in data)
+            || (data.visits is list
+                && data.visits.size() <= 12
+                && (data.visits.size() == 0 || data.entry.status == 'present'));
+        }
+
+        // Where the phone was at a visit's in or out: places by id, each
+        // {at, location}. A save keeps every place exactly as it was (or
+        // drops some) and adds at most one: lastPlace, the location saved
+        // now, at the server's time. So a place can't be moved or
+        // back-dated, and director corrections (no location) add none.
+        function validPlaces(data) {
+          let before = resource == null ? {} : resource.data.get('places', {});
+          let now = data.get('places', {});
+          let diff = now.diff(before);
+          return now is map
+            && now.size() <= 40
+            && diff.changedKeys().size() == 0
+            && (diff.addedKeys().size() == 0
+                || ('lastPlace' in data
+                    && diff.addedKeys().hasOnly([data.lastPlace])
+                    && 'location' in data.entry
+                    && now[data.lastPlace] == {'at': request.time,
+                                               'location': data.entry.location}))
+            && (!('lastPlace' in data)
+                || (data.lastPlace is string && data.lastPlace in now));
         }
 
         // Where the supervisor marked their in (or out) time: inAt and

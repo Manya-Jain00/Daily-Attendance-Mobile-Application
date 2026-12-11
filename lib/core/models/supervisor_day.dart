@@ -18,6 +18,8 @@ class SupervisorDay {
     required this.entry,
     this.inPlace,
     this.outPlace,
+    this.visits = const [],
+    this.places = const {},
   });
 
   /// The supervisor's mobile number (E.164).
@@ -40,6 +42,23 @@ class SupervisorDay {
   /// Where the phone was when they set their out time, and when.
   final Place? outPlace;
 
+  /// One visit per team the supervisor went to (Phase 15), by in time.
+  /// Empty for Absent, for a supervisor with no team (one plain in and
+  /// out, as in Phase 11), and for days saved before visits.
+  final List<Visit> visits;
+
+  /// Where the phone was at each visit's in and out, by place id
+  /// ([Visit.inPlaceId]). Never changed once saved.
+  final Map<String, Place> places;
+
+  /// The visit still open (no out time yet), if any. Only ever the last.
+  Visit? get openVisit => visits.where((v) => v.open).lastOrNull;
+
+  /// Time at sites: every closed visit's minutes added up.
+  int get visitMinutes => visits.fold(0, (sum, v) => sum + (v.minutes ?? 0));
+
+  Place? placeOf(String? id) => id == null ? null : places[id];
+
   static String docId(String phone, Day date) => '${phone}_${date.key}';
 
   static SupervisorDay? fromMap(Map<String, dynamic> data) {
@@ -57,6 +76,16 @@ class SupervisorDay {
       entry: entry,
       inPlace: Place.fromMap(data['inAt'], data['inLocation']),
       outPlace: Place.fromMap(data['outAt'], data['outLocation']),
+      visits: Visit.listFrom(data['visits']),
+      places: {
+        if (data['places'] case final Map raw)
+          for (final e in raw.entries)
+            if (e.key is String && e.value is Map)
+              e.key as String: ?Place.fromMap(
+                e.value['at'],
+                e.value['location'],
+              ),
+      },
     );
   }
 
@@ -65,6 +94,165 @@ class SupervisorDay {
     if (a.date != b.date) return a.date > b.date ? -1 : 1;
     return a.name.toLowerCase().compareTo(b.name.toLowerCase());
   }
+}
+
+/// One stop in a supervisor's day (Phase 15): the team (site) they went
+/// to, when they came and left, and where their phone was each time.
+class Visit {
+  const Visit({
+    required this.teamId,
+    required this.teamName,
+    required this.inTime,
+    this.outTime,
+    this.inPlaceId,
+    this.outPlaceId,
+  });
+
+  final String teamId;
+
+  /// The team's name when it was saved, so it still shows if the team is
+  /// renamed or deleted.
+  final String teamName;
+
+  /// `HH:MM`.
+  final String inTime;
+
+  /// `HH:MM`, or null while they are still there.
+  final String? outTime;
+
+  /// Ids in [SupervisorDay.places]: where the phone was when they marked in
+  /// (or out). Null for a time the director entered, and for an out time
+  /// set by marking In at the next team.
+  final String? inPlaceId;
+  final String? outPlaceId;
+
+  /// Most visits in a day (the security rules check the same).
+  static const maxPerDay = 12;
+
+  bool get open => outTime == null;
+
+  /// Time at the site, in to out. Lunch isn't taken off: this is time at
+  /// sites, not pay.
+  int? get minutes {
+    final start = minutesOf(inTime);
+    final end = minutesOf(outTime);
+    if (start == null || end == null || end <= start) return null;
+    return end - start;
+  }
+
+  Visit copyWith({
+    String? inTime,
+    String? Function()? outTime,
+    String? Function()? inPlaceId,
+    String? Function()? outPlaceId,
+  }) => Visit(
+    teamId: teamId,
+    teamName: teamName,
+    inTime: inTime ?? this.inTime,
+    outTime: outTime == null ? this.outTime : outTime(),
+    inPlaceId: inPlaceId == null ? this.inPlaceId : inPlaceId(),
+    outPlaceId: outPlaceId == null ? this.outPlaceId : outPlaceId(),
+  );
+
+  Map<String, Object> toMap() => {
+    'teamId': teamId,
+    'teamName': teamName.trim().isEmpty ? teamId : teamName.trim(),
+    'inTime': inTime,
+    'outTime': ?outTime,
+    'inPlace': ?inPlaceId,
+    'outPlace': ?outPlaceId,
+  };
+
+  static Visit? fromMap(Object? raw) {
+    if (raw is! Map) return null;
+    final teamId = raw['teamId'];
+    final inTime = raw['inTime'];
+    if (teamId is! String || inTime is! String) return null;
+    if (minutesOf(inTime) == null) return null;
+    String? text(String key) => raw[key] is String ? raw[key] as String : null;
+    return Visit(
+      teamId: teamId,
+      teamName: text('teamName') ?? '',
+      inTime: inTime,
+      outTime: minutesOf(text('outTime')) == null ? null : text('outTime'),
+      inPlaceId: text('inPlace'),
+      outPlaceId: text('outPlace'),
+    );
+  }
+
+  static List<Visit> listFrom(Object? raw) {
+    if (raw is! List) return const [];
+    return sortedVisits(raw.map(Visit.fromMap).nonNulls);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is Visit &&
+      other.teamId == teamId &&
+      other.teamName == teamName &&
+      other.inTime == inTime &&
+      other.outTime == outTime &&
+      other.inPlaceId == inPlaceId &&
+      other.outPlaceId == outPlaceId;
+
+  @override
+  int get hashCode =>
+      Object.hash(teamId, teamName, inTime, outTime, inPlaceId, outPlaceId);
+}
+
+/// [visits] by in time.
+List<Visit> sortedVisits(Iterable<Visit> visits) =>
+    [...visits]
+      ..sort((a, b) => minutesOf(a.inTime)!.compareTo(minutesOf(b.inTime)!));
+
+/// "9:00 AM – 12:00 PM", or "9:00 AM – not out yet" while still open.
+String visitTimesText(Visit v) =>
+    '${displayTime(v.inTime)} – '
+    '${v.outTime == null ? 'not out yet' : displayTime(v.outTime!)}';
+
+/// Why [visits] can't all be kept, or null when they can: each visit's out
+/// time is after its in time, they don't overlap, and only the last one
+/// may still be open.
+String? visitsProblem(List<Visit> visits) {
+  final sorted = sortedVisits(visits);
+  for (var i = 0; i < sorted.length; i++) {
+    final v = sorted[i];
+    final start = minutesOf(v.inTime)!;
+    final end = minutesOf(v.outTime);
+    if (end != null && end <= start) {
+      return '${v.teamName}: the out time must be after the in time.';
+    }
+    if (i + 1 < sorted.length) {
+      final next = sorted[i + 1];
+      final nextStart = minutesOf(next.inTime)!;
+      if (end == null) {
+        return '${v.teamName} (${displayTime(v.inTime)}) has no out time, '
+            'but ${next.teamName} starts after it. Give it an out time.';
+      }
+      if (nextStart < end) {
+        return '${v.teamName} (${visitTimesText(v)}) overlaps '
+            '${next.teamName} (${visitTimesText(next)}).';
+      }
+    }
+  }
+  if (sorted.length > Visit.maxPerDay) {
+    return 'At most ${Visit.maxPerDay} visits in a day.';
+  }
+  return null;
+}
+
+/// The day's entry as kept alongside its visits: Present, in at the first
+/// visit, out at the last once every visit is closed. Older app versions
+/// (and anything else that reads one in and out) show this.
+AttendanceEntry entryOfVisits(List<Visit> visits, CompanySettings settings) {
+  final sorted = sortedVisits(visits);
+  final last = sorted.lastOrNull;
+  return AttendanceEntry.mark(
+    AttendanceStatus.present,
+    inTime: sorted.firstOrNull?.inTime,
+    outTime: last?.outTime,
+    settings: settings,
+  );
 }
 
 /// Where a supervisor's entry is measured from: the nearest of their teams'

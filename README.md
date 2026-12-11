@@ -562,17 +562,26 @@ Planned 2026-12-08, not started. One person in the firm uses an iPhone. An iPhon
 - Estimate: about 1 hour for a first version without notifications; 1–3 hours with notifications and fixes found in Chrome
 
 ### Phase 15: Supervisor visits to several teams in a day
-Suggested by the director 2026-12-11; not started. A supervisor can have several teams, each at its own site, and goes from one site to the next during the day. For example: Team A at site A from 9:00 AM to 12:00 PM, Team B at site B from 12:30 PM to 3:00 PM, then Team C at site C. Today (Phase 11) a supervisor marks **one** in and out a day, measured from the nearest of their teams' sites. Instead, they would mark **one visit per team**, each with its own in and out time and place.
+Suggested by the director 2026-12-11; built 2026-12-11, the check on the emulator and the release are left. A supervisor can have several teams, each at its own site, and goes from one site to the next during the day. For example: Team A at site A from 9:00 AM to 12:00 PM, Team B at site B from 12:30 PM to 3:00 PM, then Team C at site C. Today (Phase 11) a supervisor marks **one** in and out a day, measured from the nearest of their teams' sites. Instead, they would mark **one visit per team**, each with its own in and out time and place.
 
 It can be done: each team already has its own site, and a supervisor's day already keeps an in place and an out place. The day would hold a list of visits instead of a single in and out.
 
-- [ ] **Marked the same way as workers** (director, 2026-12-11): on Today's Attendance the supervisor taps a team (site) at the top to mark its workers, as now. The "You" card under it then belongs to **that team**: "You at Team A: not marked yet", with In and Out as for a worker. Tapping Team B shows "You at Team B", marked separately. So they mark **In** at Team A's site, later **Out**, then tap Team B and mark In there. Each visit saves the team, the in and out times, and where the phone was each time, with the distance measured from **that team's** site (not the nearest one)
-- [ ] **The director sees** each supervisor's day as a list: "Team A · 9:00 AM – 12:00 PM · 20 m from site · Map", "Team B · 12:30 PM – 3:00 PM · …", with the total time at sites, on the Dashboard and in the supervisor's history
-- [ ] **Absent** stays one tap for the whole day
-- [ ] **Corrections:** director access can add, change or remove a visit for any day up to today, without a location, as now
-- [ ] **Old entries:** days saved with a single in and out (Phase 11) still show as they are
-- [ ] **Old app:** phones on 1.1.0 still save one in and out a day. The rules must accept both until everyone has updated, or the update must go out to all supervisors on the same day
-- [ ] Security rules, app tests, and a check on the emulator: a supervisor visits 3 teams in a day; the director sees all 3 with their distances; a correction; an old single entry still shows
+- [x] **Marked the same way as workers** (director, 2026-12-11): on Today's Attendance the supervisor taps a team (site) at the top to mark its workers, as now. The "You" card under it then belongs to **that team**: "You at Team A: not marked yet", with In and Out as for a worker. Tapping Team B shows "You at Team B", marked separately. So they mark **In** at Team A's site, later **Out**, then tap Team B and mark In there. Each visit saves the team, the in and out times, and where the phone was each time, with the distance measured from **that team's** site (not the nearest one)
+- [x] **The director sees** each supervisor's day as a list: "Team A · 9:00 AM – 12:00 PM · 20 m from site · Map", "Team B · 12:30 PM – 3:00 PM · …", with the total time at sites, on the Dashboard and in the supervisor's history
+- [x] **Absent** stays one tap for the whole day
+- [x] **Corrections:** director access can add, change or remove a visit for any day up to today, without a location, as now
+- [x] **Old entries:** days saved with a single in and out (Phase 11) still show as they are
+- [x] **Old app:** phones on 1.1.0 still save one in and out a day. The rules must accept both until everyone has updated, or the update must go out to all supervisors on the same day. *Done: the rules accept both, so the new rules can be deployed first and phones can update when they like. A phone still on 1.1.0 sees the day's first In and last Out*
+- [x] Security rules and app tests
+- [ ] Check on the emulator: a supervisor visits 3 teams in a day; the director sees all 3 with their distances; a correction; an old single entry still shows
+
+**How it works:**
+- A day is still one record per supervisor. It now also has a list of visits (team, In and Out time, where each was marked) and the places where the phone was. A save can add one place, at the server's time, where the phone is now. A place can't be changed once it's saved, and the director's corrections never add one
+- The day also keeps one In and Out, so phones on 1.1.0 and older screens can still show it: In at the first visit, Out at the last once every visit is closed
+- Tapping **Present** (or **In at Team B**, or **In again**) marks In at the current time. The first visit of the day, marked by the late cutoff, starts at the office start time, as before
+- Marking In at a new team closes the open visit at that time, without a place, because the supervisor is no longer there
+- Time at a visit is Out minus In. Lunch isn't taken off, because this is time at sites, not pay
+- The security rules don't check each visit one by one: a rule can't loop, and checking 12 visits goes past Firestore's limit of 1000 checks per save. They check that there are at most 12 visits, only on a Present day. The places are checked strictly
 
 **Settled with the director (2026-12-11):**
 - [x] Marking In at a team is **not** needed before saving that team's workers. Marking themselves for the day (any visit, or Absent) is still asked first, as now
