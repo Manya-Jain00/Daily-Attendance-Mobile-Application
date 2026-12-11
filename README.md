@@ -635,18 +635,18 @@ Suggested by the director 2026-12-11; not started. Today (Phase 13) the accounta
 Suggested by the director 2026-12-11; not started. Today each purchase is its own machine entry with its own ID. Buying 7 sticks gives M-0003; buying 5 more two days later gives M-0007. The Machines tab lists them as two rows, and nothing shows that there are **12 sticks** in all, or how many of them are in the store.
 
 Two ways to do it:
-- **A. Buy more of the same machine (suggested):** each kind of machine has **one ID**. On a machine's page, **Buy more** adds a purchase (quantity, date, total price, supplier, bill photo) under the same ID. The machine shows the totals (12 bought: 7 on 1 Dec, 5 on 3 Dec), and issuing takes from all 12 without asking which purchase. Adding a machine first offers the names already in the register, so "Stick" isn't added again as "Sticks"
+- **A. Buy more of the same machine (chosen):** each kind of machine has **one ID**. On a machine's page, **Buy more** adds a purchase (quantity, date, total price, supplier, bill photo) under the same ID. The machine shows the totals (12 bought: 7 on 1 Dec, 5 on 3 Dec), and issuing takes from all 12 without asking which purchase. Adding a machine first offers the names already in the register, so "Stick" isn't added again as "Sticks"
 - **B. Keep separate IDs, add up by name:** every purchase keeps its own ID, as now, and the Machines tab adds up entries with the same name ("Stick · 12 in all · M-0003, M-0007"). Simpler, but a different spelling counts as a different machine, and the accountant still picks which ID to issue from
 
 - [ ] **Totals for each kind:** bought, in store, out with supervisors, lost and broken, across every purchase, on the Machines tab and the machine's page
 - [ ] **Each purchase keeps** its own date, quantity, price (so the price per machine for each purchase), supplier and bill, and can't be changed, as now (notes for mistakes)
-- [ ] **Old entries:** existing machines with the same name (M-0003 and M-0007) are shown together, with a total. Whether to join them into one ID is a question below
+- [ ] **Old entries:** each existing machine stays as it is until the director joins it into another (below)
 - [ ] **Excel:** the Machines sheet has one line per kind with the totals, and a **Purchases** sheet with every purchase
 - [ ] Security rules, rules tests, app tests, and a check on the emulator: buy 7 sticks, then 5 more, see 12 in all, issue 9, see 3 in the store
 
-**Questions for the director:**
-- [ ] **A** (one ID per kind, with Buy more) or **B** (an ID per purchase, added up by name)?
-- [ ] With A: should existing machines with the same name be **joined into one ID** (the older ID kept, the other's purchases and issues moved under it), or left as they are and only shown together?
+**Settled with the director (2026-12-11):**
+- [x] **A: one ID per kind of machine, with Buy more**
+- [x] **Old entries are joined by the director, never automatically:** on a machine's page, **Join into another machine** (director access only, like deleting) moves its purchase, issues, returns, losses and notes under the machine picked. Joining M-0007 into M-0003 makes M-0003 show 12 sticks. M-0007 isn't reused, and M-0003 shows "(was M-0007)" so old Excel files and notes still make sense. Same names aren't always the same machine (two sizes of "Drill"), and the same machine can be spelled differently ("Stick", "Sticks"), so the app doesn't guess
 
 ### Milestones
 ```
