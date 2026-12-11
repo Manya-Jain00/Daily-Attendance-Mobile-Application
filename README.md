@@ -420,6 +420,7 @@ The director set up a company with one number, then had to start again with anot
 - [ ] Check on the emulator: 9 AM – 6 PM shows 8 h and Dihadi 1; 8 AM – 8 PM shows 11 h and 1.5, in Reports and the Excel file
 - [x] **Lunch: coming or leaving during it** (2026-12-10). Someone who comes or leaves between 1 PM and 2 PM has no lunch taken off (9 AM – 1:30 PM is 4 h 30 m, not 4 h). The hour comes off only when all of lunch is inside their day; coming at exactly 1 PM or leaving at exactly 2 PM still counts. 215 tests pass
 - [ ] Check on the emulator: 9 AM – 1:30 PM shows 4 h 30 m; 1 PM – 6 PM shows 4 h
+- [ ] **Two supervisors on one team** (found 2026-12-11, not built). Their **own** attendance never clashes, since each has their own entry. The **workers' sheet** does: a team has one sheet a day, and Save writes the whole sheet as it was on that phone when they started changing it. If A opens the sheet, B saves, then A saves, A's copy replaces B's for **every** worker, even ones A didn't touch, without a warning (each entry still shows who marked it). Fix: save only the workers that phone changed; if the other supervisor saved the same worker since, ask which to keep ("Ravi marked Ramesh Absent at 9:40. Keep his, or use yours?"). The rules stay as they are
 
 **Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
 
@@ -560,6 +561,27 @@ Planned 2026-12-08, not started. One person in the firm uses an iPhone. An iPhon
 - [ ] **Release:** publish on Firebase Hosting only after the check in Chrome, then a short test on the iPhone (login, marking attendance, adding to the home screen)
 - Estimate: about 1 hour for a first version without notifications; 1–3 hours with notifications and fixes found in Chrome
 
+### Phase 15: Supervisor visits to several teams in a day
+Suggested by the director 2026-12-11; not started. A supervisor can have several teams, each at its own site, and goes from one site to the next during the day. For example: Team A at site A from 9:00 AM to 12:00 PM, Team B at site B from 12:30 PM to 3:00 PM, then Team C at site C. Today (Phase 11) a supervisor marks **one** in and out a day, measured from the nearest of their teams' sites. Instead, they would mark **one visit per team**, each with its own in and out time and place.
+
+It can be done: each team already has its own site, and a supervisor's day already keeps an in place and an out place. The day would hold a list of visits instead of a single in and out.
+
+- [ ] **Marked the same way as workers** (director, 2026-12-11): on Today's Attendance the supervisor taps a team (site) at the top to mark its workers, as now. The "You" card under it then belongs to **that team**: "You at Team A: not marked yet", with In and Out as for a worker. Tapping Team B shows "You at Team B", marked separately. So they mark **In** at Team A's site, later **Out**, then tap Team B and mark In there. Each visit saves the team, the in and out times, and where the phone was each time, with the distance measured from **that team's** site (not the nearest one)
+- [ ] **The director sees** each supervisor's day as a list: "Team A · 9:00 AM – 12:00 PM · 20 m from site · Map", "Team B · 12:30 PM – 3:00 PM · …", with the total time at sites, on the Dashboard and in the supervisor's history
+- [ ] **Absent** stays one tap for the whole day
+- [ ] **Corrections:** director access can add, change or remove a visit for any day up to today, without a location, as now
+- [ ] **Old entries:** days saved with a single in and out (Phase 11) still show as they are
+- [ ] **Old app:** phones on 1.1.0 still save one in and out a day. The rules must accept both until everyone has updated, or the update must go out to all supervisors on the same day
+- [ ] Security rules, app tests, and a check on the emulator: a supervisor visits 3 teams in a day; the director sees all 3 with their distances; a correction; an old single entry still shows
+
+**Settled with the director (2026-12-11):**
+- [x] Marking In at a team is **not** needed before saving that team's workers. Marking themselves for the day (any visit, or Absent) is still asked first, as now
+- [x] **The same team twice in a day is allowed.** Team A's card lists the earlier visit ("9:00 AM – 12:00 PM") with an **In again** button, and each visit is kept separately
+- [x] **Visits don't overlap.** Visits can overlap only when the supervisor is at one site and taps In at another. Since **the next In closes the open visit** at that time (below), two visits are never open together. When the director corrects a day, the app stops a visit that overlaps another and says which one
+- [x] **Travel time** between sites isn't shown anywhere; only the time at each site and the day's total
+- [x] **Forgot to mark Out:** the next In (at any team) closes the open visit at that time. The last visit of the day stays open until they mark Out, or the director fixes it
+- [x] **A supervisor with no team** still marks one plain in and out, as now
+
 ### Milestones
 ```
 Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
@@ -569,6 +591,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 10 → 11 → 12   ← expanded scope (built and checked)
                                         → 13   ← machinery register (built)
                                         → 14   ← browser version for iPhone users (planned)
+                                        → 15   ← supervisor visits to several teams (suggested)
 ```
 
 ---
