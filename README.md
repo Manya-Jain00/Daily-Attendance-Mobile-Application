@@ -409,7 +409,7 @@ The director set up a company with one number, then had to start again with anot
 - [x] Version **1.0.4** (build 5), 2026-12-02: release APK with Delete for people, employees and the company, signed with the app's key (installs over 1.0.3)
 - [x] Version **1.1.0** (build 6), 2026-12-06: release APK with Phases 10–13 (access and designations, Alerts and phone notifications, supervisors' own attendance, advance payments, machinery register), signed with the app's key (installs over 1.0.4); rules and the `sendAlert` function deployed the same day
 - [x] Release APK 1.1.0 checked on the emulator against the live project (real SMS login), 2026-12-06: everything works
-- [ ] Install 1.1.0 on the phones and share it through the trusted channel
+- [x] 1.1.0 installed on the phones and in use at the firm (confirmed 2026-12-11)
 
 - [x] **Fix: My profile showed the access, not the designation** (2026-12-05). Someone with the designation "IT" and Same as director access saw "Role: Director". The row is now "Designation" and shows their own ("IT"). The director who set up the company has none and still shows Director. No rules change (everyone in the company can already read designations). 3 new app tests (145 pass)
 - [ ] Check on the phone: open My profile as the "IT" person; it should say IT
