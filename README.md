@@ -580,7 +580,7 @@ It can be done: each team already has its own site, and a supervisor's day alrea
 - The day also keeps one In and Out, so phones on 1.1.0 and older screens can still show it: In at the first visit, Out at the last once every visit is closed
 - Tapping **Present** (or **In at Team B**, or **In again**) marks In at the current time. The first visit of the day, marked by the late cutoff, starts at the office start time, as before
 - Marking In at a new team closes the open visit at that time, without a place, because the supervisor is no longer there
-- Time at a visit is Out minus In. Lunch isn't taken off, because this is time at sites, not pay
+- Time at a visit is Out minus In. **Supervisors have no fixed lunch time** (director, 2026-12-11), so no lunch is taken off their time anywhere: not from visits, and not from a day with one In and Out (that one used to lose 1–2 PM like workers' hours)
 - The security rules don't check each visit one by one: a rule can't loop, and checking 12 visits goes past Firestore's limit of 1000 checks per save. They check that there are at most 12 visits, only on a Present day. The places are checked strictly
 
 **Settled with the director (2026-12-11):**

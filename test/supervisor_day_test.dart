@@ -343,7 +343,8 @@ void main() {
       await start(tester, directorUser);
       await tester.scrollUntilVisible(find.text('Meena'), 200);
       expect(find.text('Supervisors · 1 of 2 marked'), findsOneWidget);
-      expect(find.text('Present · 9:00 AM – 6:00 PM · 8 h'), findsOneWidget);
+      // No lunch taken off: supervisors have no fixed lunch time.
+      expect(find.text('Present · 9:00 AM – 6:00 PM · 9 h'), findsOneWidget);
       expect(find.text('Not marked'), findsOneWidget);
       expect(find.textContaining('by Ravi'), findsOneWidget);
       // Where they marked in, and where they marked out, each with a map.

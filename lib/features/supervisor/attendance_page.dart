@@ -1570,11 +1570,11 @@ class _SelfCard extends StatelessWidget {
                       onPressed: editable ? onOutTime : null,
                     ),
                   ),
-                  if (entry.minutes != null)
+                  if (supervisorMinutes(entry) case final minutes?)
                     Padding(
                       padding: const EdgeInsets.only(left: 8),
                       child: Text(
-                        displayDuration(entry.minutes!),
+                        displayDuration(minutes),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                         ),

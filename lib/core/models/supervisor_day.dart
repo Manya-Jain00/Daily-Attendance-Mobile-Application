@@ -131,8 +131,8 @@ class Visit {
 
   bool get open => outTime == null;
 
-  /// Time at the site, in to out. Lunch isn't taken off: this is time at
-  /// sites, not pay.
+  /// Time at the site, in to out. Supervisors have no fixed lunch time, so
+  /// none is taken off.
   int? get minutes {
     final start = minutesOf(inTime);
     final end = minutesOf(outTime);
@@ -198,6 +198,16 @@ class Visit {
   @override
   int get hashCode =>
       Object.hash(teamId, teamName, inTime, outTime, inPlaceId, outPlaceId);
+}
+
+/// A supervisor's time from in to out on a one-entry day. Unlike workers'
+/// hours, no lunch is taken off: supervisors have no fixed lunch time
+/// (director, 2026-12-11). Null until both times are known.
+int? supervisorMinutes(AttendanceEntry entry) {
+  final start = minutesOf(entry.inTime);
+  final end = minutesOf(entry.outTime);
+  if (start == null || end == null || end <= start) return null;
+  return end - start;
 }
 
 /// [visits] by in time.

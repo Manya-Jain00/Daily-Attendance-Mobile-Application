@@ -54,7 +54,7 @@ String supervisorEntryText(AttendanceEntry entry) => [
   if (entry.status.worked)
     '${entry.inTime == null ? '--:--' : displayTime(entry.inTime!)} – '
         '${entry.outTime == null ? '--:--' : displayTime(entry.outTime!)}',
-  if (entry.minutes != null) displayDuration(entry.minutes!),
+  if (supervisorMinutes(entry) case final minutes?) displayDuration(minutes),
 ].join(' · ');
 
 /// "Present · 3 visits · 5 h 30 m at sites" for a day with visits, else
