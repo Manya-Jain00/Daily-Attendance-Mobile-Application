@@ -688,23 +688,32 @@ Two ways to do it:
 - [x] **A: one ID per kind of machine, with Buy more**
 - [x] **Old entries are joined by the director, never automatically:** on a machine's page, **Join into another machine** (director access only, like deleting) moves its purchase, issues, returns, losses and notes under the machine picked. Joining M-0007 into M-0003 makes M-0003 show 12 sticks. M-0007 isn't reused, and M-0003 shows "(was M-0007)" so old Excel files and notes still make sense. Same names aren't always the same machine (two sizes of "Drill"), and the same machine can be spelled differently ("Stick", "Sticks"), so the app doesn't guess
 
-### Phase 20: Firm chat
-Suggested 2026-12-12; not started. A single **group chat for everyone who logs in** (the director, supervisors and the Accountant set), like a notice board the whole firm can talk on. Workers don't log in, so they aren't in it. There are no private 1-to-1 chats and no team groups.
+### Phase 20: Machinery chat (asking for machines)
+Suggested 2026-12-12; not started. A chat that is mainly for **asking for machinery**. Supervisors at different sites often need a machine that is lying unused with another team. Today they phone around. Instead, a supervisor **asks in the chat** ("Team B needs 3 drills"), everyone sees which team needs what, whoever has spare ones returns them to the accountant (Phase 13 returns), and the accountant issues them to the supervisor who asked from the machinery register, as now. When they're issued, the chat shows it and the request is done by itself.
 
-It can be done with what the app already has: messages are kept in Firestore and appear live, as attendance does. Photos are shrunk and kept in the message itself, as bill photos are (no paid Storage plan). The "new message" alert uses the same Cloud Function and phone notifications as the alerts from Phase 12.
+The layout is like the chat panel in many mobile games: two buttons at the top, **View all** and **Requests only**, the messages in the middle, and an **Ask** button and a message box at the bottom.
 
-- [ ] **Chat tab:** a **Chat** button for everyone who logs in, showing messages oldest to newest with the sender's name, designation (as set in Settings > Personnel), photo and time. Your own messages are on the right. It opens at the newest message, and older ones load as you scroll up
-- [ ] **Send text and photos:** a text box, plus a photo from the camera or gallery, shrunk to about 1,200 px like a bill's photo so the writing on site stays readable. Tap a photo to see it full screen
-- [ ] **New-message alert** on Android phones: "Name: first words of the message" (or "Name sent a photo"), not to the sender. Tapping it opens the chat. The browser version gets no alert (browser notifications were skipped in Phase 14); it shows new messages when opened
-- [ ] **Unread count** on the Chat button, from the last message each person has seen
-- [ ] **No deleting:** once sent, a message stays. Nobody can delete or change it, the director included, so the chat is a full record of what was said
-- [ ] **Leaving the firm:** someone taken out of Personnel can't read or send any more; their old messages stay with their name
-- [ ] Security rules: only people who log in can read; you can only send as yourself; text and photo size limits; no changing or deleting a message after it's sent, by anyone. Rules tests for each
-- [ ] App tests, and a check on the emulator and the live browser version: send text and a photo from a supervisor, see it live on the director's phone with an alert, and check that nobody can delete it
+It can be done with what the app already has: the machine list and issuing are in the machinery register (Phase 13), messages are kept in Firestore and appear live, as attendance does, and alerts use the same Cloud Function and phone notifications as Phase 12. Workers don't log in, so they aren't in it. There is one chat for the whole firm, with no private chats or team groups.
+
+- [ ] **Chat button next to the machinery icon:** a chat icon in the top bar, right beside the machinery register's icon, on the director's, supervisors' and Accountant set's home screens. Everyone who logs in sees it, even someone whose designation doesn't open the machinery register (then it's on its own in that spot). A small badge shows how many messages are unread
+- [ ] **View all:** every message and request, oldest to newest, with the sender's name, designation (as set in Settings > Personnel), photo and time. Your own are on the right. It opens at the newest, and older ones load as you scroll up
+- [ ] **Requests only:** just the requests still waiting, grouped by supervisor, so anyone can see at a glance what each supervisor (and team) needs. A request leaves this list once it's fully issued
+- [ ] **Ask (supervisors):** pick a machine from the register's list (names only, no prices), the **quantity**, and which of your teams it's for. It's sent to the chat as a request card: "Ravi (Team B) asks for 3 × Drill". A note can be added ("needed by Monday")
+- [ ] **Message box:** anyone can also type a normal message, e.g. "I have 2 spare drills, returning them today". Text and photos, shrunk to about 1,200 px like a bill's photo
+- [ ] **Issuing ends the request (Accountant set):** machinery is always issued from the **machinery register**, as now, never from the chat. When the accountant issues a machine to a supervisor who has an open request for it, the chat shows it by itself: the request card is marked **Issued** with the date, quantity and who issued it, an "Issued: 3 × Drill to Ravi (Team B)" line appears in View all, and the request leaves Requests only. If fewer are issued than asked (2 of 3), it stays open with "1 more needed". An issue with no open request for it doesn't show in the chat
+- [ ] **Open requests on the issue form:** when the accountant picks a machine on the issue form, the supervisors who have asked for it are shown with how many, so they can pick one of them
+- [ ] **Cancel:** the supervisor who asked can cancel a request that isn't needed any more; it's marked **Cancelled** and leaves Requests only
+- [ ] **Alerts** on Android phones: a new request goes to everyone (so whoever has spare machines sees it); a normal message too, but not to the sender; "Your 3 drills were issued" goes to the supervisor who asked. Tapping it opens the chat. The browser version gets no alert (browser notifications were skipped in Phase 14); it shows new messages when opened
+- [ ] **Leaving the firm:** someone taken out of Personnel can't read or send any more; their old messages stay with their name, and their open requests are cancelled
+- [ ] Security rules: only people who log in can read; you can only send as yourself; only supervisors can ask; a request is marked issued only by an issue saved in the machinery register; text and photo size limits; nobody can change or delete a message. Rules tests for each
+- [ ] App tests, and a check on the emulator and the live browser version: supervisor A asks for 3 drills, supervisor B sees it in Requests only and writes that they're returning 2, the accountant takes the return and issues 3 to supervisor A from the machinery register, and the request is marked Issued and leaves Requests only
 
 **Settled (2026-12-12):**
-- [x] **Everyone can send:** the director, every supervisor and the Accountant set can all read and send. Nobody is read-only
-- [x] **Messages are kept forever:** nobody can delete a sent message, and the app never clears old ones. Text messages are small; photos (about 150–300 KB each) are what make the data grow. Firestore keeps 1 GB free, which is about 3,000–6,000 photos; past that it costs about ₹15 a GB a month on the Blaze plan
+- [x] **For asking for machinery,** with the View all / Requests only / Ask layout described above, next to the machinery icon
+- [x] **Everyone can send messages:** the director, every supervisor and the Accountant set. Only supervisors use Ask
+- [x] **Nothing is deleted, messages are kept forever:** nobody can delete or change a sent message, and the app never clears old ones. A request that's issued or cancelled leaves **Requests only** but stays in **View all**, marked Issued or Cancelled, so there's a record of who asked for what and when it was given. Photos (about 150–300 KB each) are what make the data grow. Firestore keeps 1 GB free, which is about 3,000–6,000 photos; past that it costs about ₹15 a GB a month on the Blaze plan
+
+**Goes with:** Phase 18 (machinery issued to a supervisor, not a team). Requests are made by a supervisor, so issuing to the supervisor fits best. If Phase 20 is built before Phase 18, the request's team is used for the issue, as today.
 
 ### Milestones
 ```
@@ -720,7 +729,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 17   ← workers with no team, and search (built)
                                         → 18   ← machinery issued to a supervisor (suggested)
                                         → 19   ← machinery totals across purchases (suggested)
-                                        → 20   ← firm chat (suggested)
+                                        → 20   ← machinery chat (suggested)
 ```
 
 ---
