@@ -722,7 +722,7 @@ Asked for by the director 2026-12-13; built and its rules deployed 2026-12-13. F
 **Known effect:** when a supervisor leaves or their team is given to someone else, the days they already saved stay theirs. The new supervisor can't change those (within the edit window); the director corrects them, or gives the new supervisor's designation the tick.
 
 ### Phase 21: Machinery chat (asking for machines)
-Suggested 2026-12-12; built 2026-12-13, not deployed yet. A chat that is mainly for **asking for machinery**. Supervisors at different sites often need a machine that is lying unused with another team. Today they phone around. Instead, a supervisor **asks in the chat** ("Team B needs 3 drills"), everyone sees which team needs what, whoever has spare ones returns them to the accountant (Phase 13 returns), and the accountant issues them to the supervisor who asked from the machinery register, as now. When they're issued, the chat shows it and the request is done by itself.
+Suggested 2026-12-12; built and its rules deployed 2026-12-13. A chat that is mainly for **asking for machinery**. Supervisors at different sites often need a machine that is lying unused with another team. Today they phone around. Instead, a supervisor **asks in the chat** ("Team B needs 3 drills"), everyone sees which team needs what, whoever has spare ones returns them to the accountant (Phase 13 returns), and the accountant issues them to the supervisor who asked from the machinery register, as now. When they're issued, the chat shows it and the request is done by itself.
 
 The layout is like the chat panel in many mobile games: two buttons at the top, **View all** and **Requests only**, the messages in the middle, and an **Ask** button and a message box at the bottom.
 
@@ -739,7 +739,8 @@ It can be done with what the app already has: the machine list and issuing are i
 - [x] **Alerts** on Android phones: a new request goes to everyone (so whoever has spare machines sees it); a normal message too, but not to the sender; "Your 3 × Drill issued" goes to the supervisor who asked. Tapping it opens the chat. The browser version gets no alert (browser notifications were skipped in Phase 14); it shows new messages when opened. A new Cloud Function, `sendChat`, beside the Alerts one
 - [x] **Leaving the firm:** someone deactivated or deleted can't read or send any more; their old messages stay with their name, and their open requests are cancelled by whoever deactivated or deleted them
 - [x] Security rules: only people who log in can read; you can only send as yourself; only supervisors can ask, for a machine on the names list and one of their own teams; a request is marked issued only by an issue saved in the machinery register in the same write, to the supervisor who asked, with the right count; text (1,000 characters) and photo (800 KB) limits; nobody can change or delete a message. Rules tests (9 new, all 153 pass), app tests (15 new, all 275 pass) and Cloud Function tests (2 new, all 6 pass)
-- [ ] **Deploy the rules and the Cloud Function** (`firebase deploy --only firestore:rules,functions`). The 1.1.0 app is unaffected
+- [x] **Deploy the rules** (deployed 2026-12-13; `firebase deploy --only firestore:rules`). The 1.1.0 app is unaffected
+- [ ] **Deploy the Cloud Function** (`firebase deploy --only functions`) for the phone alerts. Until then the chat works, without alerts
 - [ ] Check on the emulator and the live browser version: supervisor A asks for 3 drills, supervisor B sees it in Requests only and writes that they're returning 2, the accountant takes the return and issues 3 to supervisor A from the machinery register, and the request is marked Issued and leaves Requests only
 
 **How it works:**
