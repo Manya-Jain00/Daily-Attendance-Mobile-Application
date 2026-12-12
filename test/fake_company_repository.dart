@@ -127,7 +127,7 @@ class FakeCompanyRepository implements CompanyRepository {
         id: 'des-${_nextId++}',
         name: name.trim(),
         access: access,
-        perms: access == UserRole.accountant ? perms : const {},
+        perms: Designation.allowedFor(access, perms),
       ),
     );
     _changed();

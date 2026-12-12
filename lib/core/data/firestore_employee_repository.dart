@@ -72,6 +72,12 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
       isDirector || (isAccountant && can(Perm.attendanceEdit));
 
   @override
+  bool get changesOthersAttendance =>
+      correctsAnyDay ||
+      (supervisor.role == UserRole.supervisor &&
+          supervisor.perms.contains(Perm.attendanceOthers));
+
+  @override
   Stream<List<Team>> watchTeams() => friendlyErrors(
     _company
         .collection('teams')
@@ -719,18 +725,46 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     Day date,
     Map<String, AttendanceEntry> entries, {
     EntryLocation? location,
-  }) => guardFirestore(
-    () => _attendance.doc(AttendanceSheet.docId(teamId, date)).set({
-      'teamId': teamId,
-      'date': date.key,
-      'entries': {
-        for (final e in entries.entries)
-          e.key: {...e.value.toMap(), ..._stampData(e.value.stamp, location)},
-      },
-      'markedBy': supervisor.phone,
-      'updatedAt': FieldValue.serverTimestamp(),
-    }),
-  );
+  }) async {
+    final ref = _attendance.doc(AttendanceSheet.docId(teamId, date));
+    try {
+      await _db.runTransaction((tx) async {
+        final before = await tx.get(ref);
+        final saved = before.exists
+            ? AttendanceSheet.fromMap(before.data()!)
+            : null;
+        final owner = saved?.ownedBy;
+        if (saved != null &&
+            !changesOthersAttendance &&
+            saved.lockedFor(supervisor.phone)) {
+          throw DataFailure(lockedText(saved.ownerName));
+        }
+        tx.set(ref, {
+          'teamId': teamId,
+          'date': date.key,
+          'entries': {
+            for (final e in entries.entries)
+              e.key: {
+                ...e.value.toMap(),
+                ..._stampData(e.value.stamp, location),
+              },
+          },
+          'markedBy': supervisor.phone,
+          // The first supervisor to save owns the day; director access
+          // never does.
+          if (owner != null)
+            'ownedBy': owner
+          else if (supervisor.role == UserRole.supervisor)
+            'ownedBy': supervisor.phone,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      });
+    } on DataFailure {
+      rethrow;
+    } on FirebaseException catch (e) {
+      throw DataFailure(firestoreMessage(e));
+    }
+  }
 
   /// A kept stamp as it was, or a new one for a new or changed entry.
   Map<String, Object> _stampData(EntryStamp? kept, EntryLocation? location) {

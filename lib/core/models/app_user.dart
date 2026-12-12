@@ -62,8 +62,9 @@ class AppUser {
   /// people added before designations existed.
   final String? designationId;
 
-  /// What Custom access lets them do, copied from their designation.
-  /// Empty for the other roles.
+  /// What Custom access lets them do, copied from their designation. For
+  /// Supervisor access only [Perm.attendanceOthers]; empty for director
+  /// access.
   final Set<Perm> perms;
 
   /// When they last opened Notes (director access), so the Dashboard can

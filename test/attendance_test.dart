@@ -293,6 +293,97 @@ void main() {
       );
     });
 
+    group("another supervisor's day (Phase 20)", () {
+      /// Ravi saved Sales today first.
+      void raviSavedFirst() => repo.sheets.add(
+        AttendanceSheet(
+          teamId: 'team-1',
+          date: today,
+          markedBy: '+919800000011',
+          ownedBy: '+919800000011',
+          entries: {
+            'E1':
+                AttendanceEntry.mark(
+                  AttendanceStatus.present,
+                  inTime: '09:30',
+                  settings: CompanySettings.defaults,
+                ).withStamp(
+                  EntryStamp(
+                    byPhone: '+919800000011',
+                    byName: 'Ravi',
+                    at: DateTime(2026, 11, 27, 9, 30),
+                  ),
+                ),
+          },
+        ),
+      );
+
+      testWidgets('is view only for another supervisor', (tester) async {
+        raviSavedFirst();
+        await start(tester);
+
+        expect(
+          find.textContaining(
+            "Ravi saved Sales's attendance first, so it's view only for you",
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Mark everyone present'), findsNothing);
+        final bala = tester.widget<OutlinedButton>(
+          statusButton('Bala', 'Absent'),
+        );
+        expect(bala.onPressed, isNull);
+      });
+
+      testWidgets('the first to save owns it and keeps changing it', (
+        tester,
+      ) async {
+        await start(tester);
+        await tap(tester, find.text('Mark everyone present'));
+        await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+        expect(repo.savedSheet('team-1', today)!.ownedBy, repo.phone);
+        // Let the "saved" message go, so it doesn't cover Save.
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pumpAndSettle();
+
+        await tap(tester, statusButton('Bala', 'Absent'));
+        await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+        final saved = repo.savedSheet('team-1', today)!;
+        expect(saved.ownedBy, repo.phone);
+        expect(saved.entries['E2']!.status, AttendanceStatus.absent);
+      });
+
+      testWidgets('saving after the other supervisor got there first is '
+          'refused, naming them', (tester) async {
+        await start(tester);
+        await tap(tester, statusButton('Asha', 'Absent'));
+        raviSavedFirst();
+        await tap(
+          tester,
+          find.widgetWithText(FilledButton, 'Save (1 not marked)'),
+        );
+
+        expect(find.text(lockedText('Ravi')), findsOneWidget);
+        final saved = repo.savedSheet('team-1', today)!;
+        expect(saved.ownedBy, '+919800000011');
+        expect(saved.entries['E1']!.status, AttendanceStatus.present);
+      });
+
+      testWidgets("a designation with the tick changes it, keeping Ravi's "
+          'ownership', (tester) async {
+        raviSavedFirst();
+        repo.othersAttendance = true;
+        await start(tester);
+
+        expect(find.textContaining('view only'), findsNothing);
+        await tap(tester, statusButton('Bala', 'Absent'));
+        await tap(tester, find.widgetWithText(FilledButton, 'Save'));
+        final saved = repo.savedSheet('team-1', today)!;
+        expect(saved.ownedBy, '+919800000011');
+        expect(saved.entries['E2']!.status, AttendanceStatus.absent);
+      });
+    });
+
     testWidgets('someone lent to another team shows as working there', (
       tester,
     ) async {
@@ -643,6 +734,27 @@ void main() {
 
         expect(repo.savedLocations, [null]);
         expect(find.textContaining('no location'), findsNWidgets(2));
+        // The director never owns a day (Phase 20).
+        expect(repo.savedSheet('team-1', today)!.ownedBy, isNull);
+      });
+
+      testWidgets("the director corrects a supervisor's day, which stays "
+          'theirs (Phase 20)', (tester) async {
+        repo
+          ..isDirector = true
+          ..sheets.add(
+            AttendanceSheet(
+              teamId: 'team-1',
+              date: today,
+              ownedBy: '+919800000011',
+              entries: const {},
+            ),
+          );
+        await openAsDirector(tester);
+        expect(find.textContaining('view only'), findsNothing);
+        await tap(tester, find.text('Mark everyone present'));
+        await save(tester);
+        expect(repo.savedSheet('team-1', today)!.ownedBy, '+919800000011');
       });
 
       testWidgets('Custom access with attendance rights marks like the '

@@ -53,6 +53,11 @@ abstract class EmployeeRepository {
   bool get correctsAnyDay =>
       isDirector || (isAccountant && can(Perm.attendanceEdit));
 
+  /// Changes a team's day that another supervisor saved first (Phase 20):
+  /// [correctsAnyDay], and supervisors whose designation has
+  /// [Perm.attendanceOthers]. Others only look at it.
+  bool get changesOthersAttendance;
+
   /// Every team in the company, sorted by name.
   Stream<List<Team>> watchTeams();
 
@@ -259,6 +264,11 @@ abstract class EmployeeRepository {
   ///
   /// Entries without a stamp (new or changed) are stamped with the server
   /// time, who saved them and [location]. Entries with one keep it.
+  ///
+  /// The first supervisor to save a team's day owns it (Phase 20): another
+  /// supervisor without [changesOthersAttendance] is refused with a message
+  /// naming the owner, even if the owner saved after the sheet was opened.
+  /// Saving never changes the owner once there is one.
   Future<void> saveAttendance(
     String teamId,
     Day date,

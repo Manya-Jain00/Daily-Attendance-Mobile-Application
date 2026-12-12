@@ -10,6 +10,12 @@ enum Perm {
 
   /// Marks and corrects any team's attendance, any day, like the director.
   attendanceEdit('attendance.edit'),
+
+  /// Supervisor access only (Phase 20): changes a team's sheet for a day
+  /// another supervisor saved first. Without it, the first supervisor to
+  /// save a team's day is the only one who can change it, besides
+  /// [attendanceEdit] and director access. Not in the Custom grid.
+  attendanceOthers('attendance.others'),
   employeesSee('employees.see'),
 
   /// Adds employees, changes their details and photo, and puts them on

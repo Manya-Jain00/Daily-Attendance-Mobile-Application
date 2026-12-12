@@ -24,9 +24,15 @@ class Designation {
   /// attendance for their teams).
   final UserRole access;
 
-  /// For Custom access only; empty for the others. A designation from
-  /// before Phase 10 (View only) has none saved and gets [Perm.viewOnly].
+  /// For Custom access, what it may do. A designation from before Phase 10
+  /// (View only) has none saved and gets [Perm.viewOnly]. Supervisor access
+  /// can only have [Perm.attendanceOthers]; Same as director has none.
   final Set<Perm> perms;
+
+  /// Supervisor access that changes a team's day another supervisor saved
+  /// first (Phase 20).
+  bool get changesOthersAttendance =>
+      access == UserRole.supervisor && perms.contains(Perm.attendanceOthers);
 
   static const maxNameLength = 40;
 
@@ -46,19 +52,30 @@ class Designation {
     );
   }
 
-  /// The rights stored for [access]: only Custom has any, and Custom saved
-  /// before Phase 10 (View only, no list) sees everything.
-  static Set<Perm> permsFrom(UserRole access, Object? raw) {
-    if (access != UserRole.accountant) return const {};
-    return raw is List ? Perm.setFrom(raw) : Perm.viewOnly;
-  }
+  /// The rights stored for [access]: Custom's list (Custom saved before
+  /// Phase 10, View only with no list, sees everything), and for Supervisor
+  /// access only [Perm.attendanceOthers].
+  static Set<Perm> permsFrom(UserRole access, Object? raw) =>
+      allowedFor(access, switch (access) {
+        UserRole.accountant => raw is List ? Perm.setFrom(raw) : Perm.viewOnly,
+        _ => Perm.setFrom(raw),
+      });
+
+  /// [perms] without what [access] can't have.
+  static Set<Perm> allowedFor(UserRole access, Set<Perm> perms) =>
+      switch (access) {
+        UserRole.director => const {},
+        UserRole.supervisor =>
+          perms.contains(Perm.attendanceOthers)
+              ? const {Perm.attendanceOthers}
+              : const {},
+        UserRole.accountant => perms.difference(const {Perm.attendanceOthers}),
+      };
 
   Map<String, Object> toMap() => {
     'name': name.trim(),
     'access': access.name,
-    'perms': access == UserRole.accountant
-        ? Perm.keysOf(perms)
-        : const <String>[],
+    'perms': Perm.keysOf(allowedFor(access, perms)),
   };
 
   Designation copyWith({String? name, UserRole? access, Set<Perm>? perms}) =>
@@ -145,4 +162,6 @@ String _lowerFirst(String s) =>
 /// "Same as director", "Supervisor", or for Custom "See only" etc.
 String designationSummary(Designation d) => d.access == UserRole.accountant
     ? permsLabel(d.perms)
+    : d.changesOthersAttendance
+    ? "${accessLabel(d.access)} · changes others' attendance"
     : accessLabel(d.access);

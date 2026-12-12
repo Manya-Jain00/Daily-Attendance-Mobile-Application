@@ -139,7 +139,9 @@ service cloud.firestore {
               'machinery.add'];
     }
 
-    // Only Custom access has rights listed; the others have none.
+    // Custom access has rights listed; Supervisor access can only have
+    // 'attendance.others' (Phase 20: changes a team's day another
+    // supervisor saved first); Same as director has none.
     function validPerms(data, access) {
       return !('perms' in data) || validPermList(data.perms, access);
     }
@@ -147,8 +149,17 @@ service cloud.firestore {
     function validPermList(perms, access) {
       return perms is list
         && perms.size() <= 30
-        && perms.toSet().difference(knownPerms().toSet()).size() == 0
-        && (access == 'accountant' || perms.size() == 0);
+        && (access == 'accountant'
+              ? perms.toSet().difference(knownPerms().toSet()).size() == 0
+              : access == 'supervisor'
+              ? perms.toSet().difference(['attendance.others'].toSet()).size() == 0
+              : perms.size() == 0);
+    }
+
+    // A supervisor whose designation lets them change a team's day another
+    // supervisor saved first (Phase 20).
+    function changesOthersAttendance() {
+      return isSupervisor() && 'attendance.others' in me().get('perms', []);
     }
 
     // Only call after checking hasProfile() (e.g. via isActiveMemberOf).
@@ -280,6 +291,8 @@ service cloud.firestore {
         && person.get('perms', [])
              == (person.role == 'accountant'
                  ? designation.get('perms', seeOnlyPerms())
+                 : person.role == 'supervisor'
+                 ? designation.get('perms', [])
                  : []);
     }
 
@@ -779,7 +792,8 @@ service cloud.firestore {
 
         function validSheet(data) {
           return data.keys().hasOnly(
-                   ['teamId', 'date', 'entries', 'markedBy', 'updatedAt'])
+                   ['teamId', 'date', 'entries', 'markedBy', 'updatedAt',
+                    'ownedBy'])
             && data.teamId is string
             && data.date is string
             && data.date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
@@ -803,10 +817,47 @@ service cloud.firestore {
                  'd');
         }
 
+        // Phase 20: the first supervisor to save a team's day owns it
+        // (ownedBy), and other supervisors can't change it unless their
+        // designation has 'attendance.others'. Once set, the owner never
+        // changes. Director access and Custom access with attendance.edit
+        // don't become owners. A sheet without an owner (from before Phase
+        // 20, or only saved by director access) gets the next supervisor
+        // who saves it.
+        function ownerBefore() {
+          return resource == null ? null : resource.data.get('ownedBy', null);
+        }
+
+        function ownerAfter(data) {
+          return data.get('ownedBy', null);
+        }
+
+        function ownerKept(data) {
+          return ownerBefore() != null && ownerAfter(data) == ownerBefore();
+        }
+
+        // The 1.1.0 app saves without an owner: allowed while the sheet
+        // has none, so it keeps working until supervisors update.
+        function supervisorOwnerOk(data) {
+          return ownerBefore() == null
+            ? ownerAfter(data) == null || ownerAfter(data) == myPhone()
+            : ownerKept(data)
+              && (ownerBefore() == myPhone() || changesOthersAttendance());
+        }
+
+        function correctorOwnerOk(data) {
+          return ownerBefore() == null
+            ? ownerAfter(data) == null
+            : ownerKept(data);
+        }
+
         allow read: if isActiveMemberOf(companyId);
         allow create, update: if validSheet(request.resource.data)
-          && (can(companyId, 'attendance.edit')
-              || supervisorMayEdit(request.resource.data));
+          && (
+            (can(companyId, 'attendance.edit')
+              && correctorOwnerOk(request.resource.data))
+            || (supervisorMayEdit(request.resource.data)
+              && supervisorOwnerOk(request.resource.data)));
         // Kept for the monthly report; a sheet is corrected, not deleted,
         // except with the whole company.
         allow delete: if closedBy(companyId);

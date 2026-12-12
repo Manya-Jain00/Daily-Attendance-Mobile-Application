@@ -48,6 +48,12 @@ class FakeEmployeeRepository implements EmployeeRepository {
   bool get correctsAnyDay =>
       isDirector || (isAccountant && can(Perm.attendanceEdit));
 
+  /// A supervisor whose designation has [Perm.attendanceOthers].
+  bool othersAttendance = false;
+
+  @override
+  bool get changesOthersAttendance => correctsAnyDay || othersAttendance;
+
   @override
   final FakeLocationService location = FakeLocationService();
 
@@ -598,6 +604,10 @@ class FakeEmployeeRepository implements EmployeeRepository {
       failNextSave = null;
       throw DataFailure(message);
     }
+    final saved = savedSheet(teamId, date);
+    if (saved != null && !changesOthersAttendance && saved.lockedFor(phone)) {
+      throw DataFailure(lockedText(saved.ownerName));
+    }
     savedLocations.add(location);
     final now = DateTime(2026, 11, 27, 9, 42);
     entries = {
@@ -620,7 +630,9 @@ class FakeEmployeeRepository implements EmployeeRepository {
           teamId: teamId,
           date: date,
           entries: {...entries},
-          markedBy: 'supervisor-1',
+          markedBy: phone,
+          ownedBy:
+              saved?.ownedBy ?? (isDirector || isAccountant ? null : phone),
         ),
       );
     _changed();

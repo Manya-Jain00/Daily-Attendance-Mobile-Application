@@ -944,6 +944,8 @@ describe('daily attendance (Phase 5)', () => {
     });
   });
 
+  // A supervisor's save carries them as the day's owner (Phase 20); the
+  // director's doesn't.
   const sheet = (uid, teamId, date, extra = {}) => ({
     teamId,
     date,
@@ -952,6 +954,7 @@ describe('daily attendance (Phase 5)', () => {
       E2: { status: 'absent', workingIn: 't3' },
     },
     markedBy: uid,
+    ...([P.ceo1, P.ceo2].includes(uid) ? {} : { ownedBy: uid }),
     updatedAt: serverTimestamp(),
     ...extra,
   });
@@ -1043,6 +1046,83 @@ describe('daily attendance (Phase 5)', () => {
     await assertFails(deleteDoc(sheetRef(as(P.ceo1), 't3', dayKey())));
   });
 
+  describe('the first supervisor to save owns the day (Phase 20)', () => {
+    beforeEach(() =>
+      seed(async (db) => {
+        // sup3 shares Sales (t1) with sup1.
+        await updateDoc(doc(db, 'users', P.sup3), { teamIds: ['t1', 't3'] });
+      }),
+    );
+
+    test("another supervisor can't change it; the owner and the director can", async () => {
+      const d = dayKey();
+      await assertSucceeds(save(P.sup1, 't1', d));
+      // sup3 saves sup1's day: refused, as themselves or keeping sup1.
+      await assertFails(save(P.sup3, 't1', d));
+      await assertFails(save(P.sup3, 't1', d, { ownedBy: P.sup1 }));
+      // The owner saves again, keeping the owner.
+      await assertSucceeds(save(P.sup1, 't1', d, { entries: {} }));
+      // The director corrects it, keeping the owner, and can't change it.
+      await assertSucceeds(save(P.ceo1, 't1', d, { ownedBy: P.sup1 }));
+      await assertFails(save(P.ceo1, 't1', d));
+      await assertFails(save(P.ceo1, 't1', d, { ownedBy: P.ceo1 }));
+      // Still sup1's.
+      await assertFails(save(P.sup3, 't1', d, { ownedBy: P.sup1 }));
+      await assertSucceeds(save(P.sup1, 't1', d));
+    });
+
+    test('a new sheet must name the supervisor saving it as owner', async () => {
+      const d = dayKey(-1);
+      await assertFails(save(P.sup1, 't1', d, { ownedBy: P.sup3 }));
+      await assertSucceeds(save(P.sup1, 't1', d));
+    });
+
+    test('the 1.1.0 app (no owner) still saves an unowned sheet, never an owned one', async () => {
+      const d = dayKey(-1);
+      const { ownedBy, ...noOwner } = sheet(P.sup1, 't1', d);
+      await assertSucceeds(setDoc(sheetRef(as(P.sup1), 't1', d), noOwner));
+      // Still unowned: the new app's save takes it.
+      await assertSucceeds(save(P.sup3, 't1', d));
+      // Now owned by sup3: an old app's save drops the owner, refused.
+      await assertFails(setDoc(sheetRef(as(P.sup1), 't1', d), noOwner));
+      const { ownedBy: _, ...sup3NoOwner } = sheet(P.sup3, 't1', d);
+      await assertFails(setDoc(sheetRef(as(P.sup3), 't1', d), sup3NoOwner));
+    });
+
+    test("the director's sheet, or an old one, goes to the next supervisor", async () => {
+      const d = dayKey(-2);
+      // The director saves first: no owner.
+      await assertSucceeds(save(P.ceo1, 't1', d));
+      await assertFails(save(P.sup3, 't1', d, { ownedBy: P.sup1 }));
+      await assertSucceeds(save(P.sup3, 't1', d));
+      await assertFails(save(P.sup1, 't1', d));
+      // A sheet from before Phase 20 (no owner, as seeded for t3).
+      await assertSucceeds(save(P.sup3, 't3', dayKey()));
+      await assertFails(save(P.sup1, 't3', dayKey()));
+    });
+
+    test("a designation with 'attendance.others' changes others' days", async () => {
+      const d = dayKey();
+      await assertSucceeds(save(P.sup1, 't1', d));
+      await seed(async (db) => {
+        await setDoc(doc(db, 'companies', 'c1', 'designations', 'lead'), {
+          name: 'Lead supervisor',
+          access: 'supervisor',
+          perms: ['attendance.others'],
+        });
+        await updateDoc(doc(db, 'users', P.sup3), {
+          designationId: 'lead',
+          perms: ['attendance.others'],
+        });
+      });
+      // Keeping the owner; never taking it.
+      await assertFails(save(P.sup3, 't1', d));
+      await assertSucceeds(save(P.sup3, 't1', d, { ownedBy: P.sup1 }));
+      // Only within their own teams and edit window, as before.
+      await assertFails(save(P.sup3, 't1', dayKey(-20), { ownedBy: P.sup1 }));
+    });
+  });
+
   test('deactivated supervisors and other firms are kept out', async () => {
     const d = dayKey();
     await assertFails(save(P.gone1, 't1', d));
@@ -1083,14 +1163,21 @@ describe('sample firm, end to end', () => {
       });
     });
 
-  /** The app's saveAttendance. */
+  /** The app's saveAttendance: the first supervisor to save owns the day. */
   const saveDay = (db, uid, teamId, date, entries) =>
-    setDoc(at(db, 'attendance', `${teamId}_${date}`), {
-      teamId,
-      date,
-      entries,
-      markedBy: uid,
-      updatedAt: serverTimestamp(),
+    runTransaction(db, async (tx) => {
+      const ref = at(db, 'attendance', `${teamId}_${date}`);
+      const before = await tx.get(ref).catch(() => null);
+      const owner =
+        before?.data()?.ownedBy ?? (uid === P.owner ? null : uid);
+      tx.set(ref, {
+        teamId,
+        date,
+        entries,
+        markedBy: uid,
+        ...(owner ? { ownedBy: owner } : {}),
+        updatedAt: serverTimestamp(),
+      });
     });
 
   const present = (inTime, outTime, minutes, late = false) => ({
@@ -1241,8 +1328,13 @@ describe('sample firm, end to end', () => {
     );
     await assertFails(saveDay(ravi, P['m-ravi'], 'cut', dayKey(), {}));
     await assertFails(report(ravi, dayKey(-6), dayKey()));
-    await assertSucceeds(
+    // Ravi saved today's Cutting first, so it stays his (Phase 20): the
+    // director corrects it. Tomorrow's is Sita's to save.
+    await assertFails(
       saveDay(sita, P['m-sita'], 'cut', dayKey(), { E101: present('09:30', '18:30', 540) }),
+    );
+    await assertSucceeds(
+      saveDay(owner, P.owner, 'cut', dayKey(), { E101: present('09:30', '18:30', 540) }),
     );
     // His past sheets stay, for the monthly report.
     await assertFails(deleteDoc(at(owner, 'attendance', `cut_${dayKey(-6)}`)));
@@ -2016,6 +2108,22 @@ describe('custom access (Phase 10)', () => {
     await assertFails(setDoc(c1('designations', 'hr')(db), { name: 'HR', access: 'accountant', perms: ['everything'] }));
     await assertFails(setDoc(c1('designations', 'hr')(db), { name: 'HR', access: 'accountant', perms: 'people.see' }));
     await assertFails(setDoc(c1('designations', 'hr')(db), { name: 'HR', access: 'supervisor', perms: ['people.see'] }));
+    // Phase 20: Supervisor access can only have 'attendance.others'.
+    await assertSucceeds(setDoc(c1('designations', 'lead')(db), { name: 'Lead', access: 'supervisor', perms: ['attendance.others'] }));
+    await assertFails(setDoc(c1('designations', 'lead')(db), { name: 'Lead', access: 'supervisor', perms: ['attendance.others', 'attendance.edit'] }));
+    await assertFails(setDoc(c1('designations', 'hr')(db), { name: 'HR', access: 'accountant', perms: ['attendance.others'] }));
+    await assertFails(setDoc(c1('designations', 'p')(db), { name: 'P', access: 'director', perms: ['attendance.others'] }));
+  });
+
+  test("Phase 20: a supervisor's profile gets 'attendance.others' only from their designation", async () => {
+    const db = as(P.ceo1);
+    await seed((admin) =>
+      setDoc(c1('designations', 'supervisor')(admin), { name: 'Supervisor', access: 'supervisor', perms: [] }),
+    );
+    await assertSucceeds(setDoc(c1('designations', 'lead')(db), { name: 'Lead', access: 'supervisor', perms: ['attendance.others'] }));
+    await assertFails(updateDoc(doc(db, 'users', P.sup1), { designationId: 'supervisor', perms: ['attendance.others'] }));
+    await assertSucceeds(updateDoc(doc(db, 'users', P.sup1), { designationId: 'lead', perms: ['attendance.others'] }));
+    await assertFails(updateDoc(doc(db, 'users', P.sup1), { designationId: 'lead', perms: [] }));
   });
 });
 

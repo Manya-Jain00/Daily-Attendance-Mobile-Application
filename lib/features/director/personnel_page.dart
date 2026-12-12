@@ -161,6 +161,11 @@ class _DesignationFormPageState extends State<DesignationFormPage> {
   late Set<Perm> _perms = widget.designation?.access == UserRole.accountant
       ? widget.designation!.perms
       : Perm.seeOnly;
+
+  /// Supervisor access: changes a team's day another supervisor saved
+  /// first (Phase 20).
+  late bool _othersAttendance =
+      widget.designation?.changesOthersAttendance ?? false;
   bool _busy = false;
   String? _error;
 
@@ -190,7 +195,13 @@ class _DesignationFormPageState extends State<DesignationFormPage> {
     if (_busy || !_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     final name = _nameController.text.trim();
-    final perms = _access == UserRole.accountant ? _perms : const <Perm>{};
+    final perms = switch (_access) {
+      UserRole.accountant => _perms,
+      UserRole.supervisor when _othersAttendance => const {
+        Perm.attendanceOthers,
+      },
+      _ => const <Perm>{},
+    };
     final old = widget.designation;
     if (old != null &&
         old.name == name &&
@@ -332,6 +343,26 @@ class _DesignationFormPageState extends State<DesignationFormPage> {
                 ),
               ),
             ),
+            if (_access == UserRole.supervisor) ...[
+              const SizedBox(height: 16),
+              Card(
+                margin: EdgeInsets.zero,
+                child: CheckboxListTile(
+                  value: _othersAttendance,
+                  onChanged: _busy
+                      ? null
+                      : (on) => setState(() => _othersAttendance = on ?? false),
+                  title: const Text(
+                    'Can change attendance another person saved first',
+                  ),
+                  subtitle: const Text(
+                    "Once someone saves a team's attendance for a day, only "
+                    'they can change it. With this ticked, these people can '
+                    'change it too.',
+                  ),
+                ),
+              ),
+            ],
             if (_access == UserRole.accountant) ...[
               const SizedBox(height: 24),
               PermsEditor(

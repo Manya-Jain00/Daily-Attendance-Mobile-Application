@@ -319,6 +319,7 @@ class AttendanceSheet {
     required this.date,
     required this.entries,
     this.markedBy = '',
+    this.ownedBy,
   });
 
   final String teamId;
@@ -327,8 +328,30 @@ class AttendanceSheet {
   /// Emp ID -> their day.
   final Map<String, AttendanceEntry> entries;
 
-  /// Uid of whoever saved it last.
+  /// Number of whoever saved it last.
   final String markedBy;
+
+  /// The supervisor who saved this team's day first (Phase 20). Other
+  /// supervisors can only look at it, unless their designation has
+  /// [Perm.attendanceOthers]; director access and Custom access with
+  /// [Perm.attendanceEdit] change it as before. Null for a sheet only the
+  /// director has saved, and for sheets from before Phase 20: the next
+  /// supervisor to save becomes its owner.
+  final String? ownedBy;
+
+  /// Whether [phone] (a supervisor without [Perm.attendanceOthers]) is kept
+  /// out of this sheet.
+  bool lockedFor(String phone) => ownedBy != null && ownedBy != phone;
+
+  /// The owner's name, from an entry they stamped, or null.
+  String? get ownerName {
+    for (final e in entries.values) {
+      if (e.stamp case final s? when s.byPhone == ownedBy && s.byName != '') {
+        return s.byName;
+      }
+    }
+    return null;
+  }
 
   /// Most entries a sheet can hold (the security rules check the same).
   static const maxEntries = 600;
@@ -351,9 +374,16 @@ class AttendanceSheet {
             e.key as String: ?AttendanceEntry.fromMap(e.value),
       },
       markedBy: data['markedBy'] is String ? data['markedBy'] as String : '',
+      ownedBy: data['ownedBy'] is String ? data['ownedBy'] as String : null,
     );
   }
 }
+
+/// Why a supervisor can't change a team's day another supervisor saved
+/// first (Phase 20).
+String lockedText(String? ownerName) =>
+    '${ownerName ?? 'Another supervisor'} saved this team\'s attendance for '
+    'the day first, so only they can change it.';
 
 /// Every team's sheet for one day, to see who was lent to another team.
 class DaySheets {

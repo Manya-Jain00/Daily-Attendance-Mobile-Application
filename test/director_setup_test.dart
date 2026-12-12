@@ -477,6 +477,57 @@ void main() {
       expect(find.text('Accountant · 0 people'), findsOneWidget);
     });
 
+    testWidgets("Supervisor access can change others' attendance when ticked "
+        '(Phase 20)', (tester) async {
+      repo.people.add(
+        _supervisor('m1', 'Ravi').withDesignation(supervisorDesignation),
+      );
+      await openPersonnel(tester);
+      await tester.tap(find.text('Supervisor · 1 person'));
+      await tester.pumpAndSettle();
+      final tick = find.widgetWithText(
+        CheckboxListTile,
+        'Can change attendance another person saved first',
+      );
+      expect(tester.widget<CheckboxListTile>(tick).value, isFalse);
+      await tester.ensureVisible(tick);
+      await tester.tap(tick);
+      await tester.pump();
+      await tapButton(tester, 'Save changes');
+
+      final supervisor = repo.designations.firstWhere(
+        (d) => d.id == Designation.supervisorId,
+      );
+      expect(supervisor.perms, {Perm.attendanceOthers});
+      expect(repo.people.single.perms, {Perm.attendanceOthers});
+      expect(
+        find.text("Supervisor · changes others' attendance · 1 person"),
+        findsOneWidget,
+      );
+      // Switching to Custom drops it.
+      expect(
+        Designation.allowedFor(UserRole.accountant, {Perm.attendanceOthers}),
+        isEmpty,
+      );
+    });
+
+    test('a designation reads and writes its supervisor tick', () {
+      final d = Designation.fromMap('lead', {
+        'name': 'Lead',
+        'access': 'supervisor',
+        'perms': ['attendance.others', 'people.see'],
+      })!;
+      expect(d.perms, {Perm.attendanceOthers});
+      expect(d.toMap()['perms'], ['attendance.others']);
+      expect(d.changesOthersAttendance, isTrue);
+      final plain = Designation.fromMap('s', {
+        'name': 'S',
+        'access': 'supervisor',
+      })!;
+      expect(plain.perms, isEmpty);
+      expect(plain.toMap()['perms'], isEmpty);
+    });
+
     testWidgets('director access has no list of rights', (tester) async {
       await openPersonnel(tester);
       await tapButton(tester, 'Add designation');

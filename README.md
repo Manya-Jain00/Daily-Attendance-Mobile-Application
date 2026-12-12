@@ -420,7 +420,7 @@ The director set up a company with one number, then had to start again with anot
 - [ ] Check on the emulator: 9 AM – 6 PM shows 8 h and Dihadi 1; 8 AM – 8 PM shows 11 h and 1.5, in Reports and the Excel file
 - [x] **Lunch: coming or leaving during it** (2026-12-10). Someone who comes or leaves between 1 PM and 2 PM has no lunch taken off (9 AM – 1:30 PM is 4 h 30 m, not 4 h). The hour comes off only when all of lunch is inside their day; coming at exactly 1 PM or leaving at exactly 2 PM still counts. 215 tests pass
 - [ ] Check on the emulator: 9 AM – 1:30 PM shows 4 h 30 m; 1 PM – 6 PM shows 4 h
-- [ ] **Two supervisors on one team** (found 2026-12-11, not built). Their **own** attendance never clashes, since each has their own entry. The **workers' sheet** does: a team has one sheet a day, and Save writes the whole sheet as it was on that phone when they started changing it. If A opens the sheet, B saves, then A saves, A's copy replaces B's for **every** worker, even ones A didn't touch, without a warning (each entry still shows who marked it). Fix: save only the workers that phone changed; if the other supervisor saved the same worker since, ask which to keep ("Ravi marked Ramesh Absent at 9:40. Keep his, or use yours?"). The rules stay as they are
+- [x] **Two supervisors on one team** (found 2026-12-11; solved differently in Phase 20: the first to save a team's day owns it). Their **own** attendance never clashes, since each has their own entry. The **workers' sheet** does: a team has one sheet a day, and Save writes the whole sheet as it was on that phone when they started changing it. If A opens the sheet, B saves, then A saves, A's copy replaces B's for **every** worker, even ones A didn't touch, without a warning (each entry still shows who marked it). Fix: save only the workers that phone changed; if the other supervisor saved the same worker since, ask which to keep ("Ravi marked Ramesh Absent at 9:40. Keep his, or use yours?"). The rules stay as they are
 
 **Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
 
@@ -702,7 +702,22 @@ Two ways to do it:
 - [x] **A: one ID per kind of machine, with Buy more**
 - [x] **Old entries are joined by the director, never automatically:** on a machine's page, **Join into another machine** (director access only, like deleting) moves its purchase, issues, returns, losses and notes under the machine picked. Joining M-0007 into M-0003 makes M-0003 show 12 sticks. M-0007 isn't reused, and M-0003 shows "(was M-0007)" so old Excel files and notes still make sense. Same names aren't always the same machine (two sizes of "Drill"), and the same machine can be spelled differently ("Stick", "Sticks"), so the app doesn't guess
 
-### Phase 20: Machinery chat (asking for machines)
+### Phase 20: One supervisor's day is locked to the others
+Asked for by the director 2026-12-13; built 2026-12-13. Found in Phase 9: when two supervisors share a team, the second Save could overwrite the first supervisor's marks without a warning. The director chose to lock it instead: **once someone has saved a team's attendance for a day, nobody else can change it**, unless they have director access or the director allows it.
+
+- [x] **The first to save owns the day:** the first supervisor to save a team's sheet for a day is its owner (`ownedBy` on the sheet). They keep changing it within the edit window, as before
+- [x] **Everyone else only looks:** another supervisor of the team sees the sheet with "Ravi saved Site A's attendance first, so it's view only for you. Ask your director if it needs changing", and the buttons are off. Their own attendance (Phase 11) and visits (Phase 15) are separate and not locked
+- [x] **Saving late is refused:** if both open the empty sheet and Ravi saves first, Suresh's Save is refused with "Ravi saved this team's attendance for the day first, so only they can change it." Nothing of Ravi's is overwritten. The app checks and saves in one step (a transaction), and the rules check it too
+- [x] **Director access and Custom access with "Mark and correct"** change any sheet, as before. The sheet stays the supervisor's: their correction doesn't take it over. A sheet only the director has saved has no owner, so the first supervisor to save it after them owns it
+- [x] **Permission from the director:** Settings > Personnel, a designation with **Supervisor** access has a tick **"Can change attendance another person saved first"**. Everyone with that designation can then change their teams' sheets that someone else saved (within the edit window), without taking them over. The People and Personnel lists show it as "Supervisor · changes others' attendance". To give it to one person only, make a designation (e.g. "Lead supervisor") with the tick and give it to them
+- [x] **Old sheets** (saved before Phase 20) have no owner: the next supervisor to save one owns it
+- [x] Security rules (the owner can't be changed once set; only Supervisor access can have the new `attendance.others` right), rules tests (7 new, all 143 pass) and app tests (7 new, all 259 pass)
+- [ ] **Deploy the rules** (`firebase deploy --only firestore:rules`). The 1.1.0 app keeps working: it saves without an owner, which the rules allow while a sheet has none, but it can't change a sheet someone owns (the save is refused with a "permission" message). So the lock only fully works once every supervisor has updated
+- [ ] Check on the emulator: Ravi saves Site A; Suresh sees it view only; Suresh's save of a sheet he opened before Ravi saved is refused; the director corrects it and Ravi still owns it; tick the new box on Suresh's designation and he can change it
+
+**Known effect:** when a supervisor leaves or their team is given to someone else, the days they already saved stay theirs. The new supervisor can't change those (within the edit window); the director corrects them, or gives the new supervisor's designation the tick.
+
+### Phase 21: Machinery chat (asking for machines)
 Suggested 2026-12-12; not started. A chat that is mainly for **asking for machinery**. Supervisors at different sites often need a machine that is lying unused with another team. Today they phone around. Instead, a supervisor **asks in the chat** ("Team B needs 3 drills"), everyone sees which team needs what, whoever has spare ones returns them to the accountant (Phase 13 returns), and the accountant issues them to the supervisor who asked from the machinery register, as now. When they're issued, the chat shows it and the request is done by itself.
 
 The layout is like the chat panel in many mobile games: two buttons at the top, **View all** and **Requests only**, the messages in the middle, and an **Ask** button and a message box at the bottom.
@@ -727,7 +742,7 @@ It can be done with what the app already has: the machine list and issuing are i
 - [x] **Everyone can send messages:** the director, every supervisor and the Accountant set. Only supervisors use Ask
 - [x] **Nothing is deleted, messages are kept forever:** nobody can delete or change a sent message, and the app never clears old ones. A request that's issued or cancelled leaves **Requests only** but stays in **View all**, marked Issued or Cancelled, so there's a record of who asked for what and when it was given. Photos (about 150–300 KB each) are what make the data grow. Firestore keeps 1 GB free, which is about 3,000–6,000 photos; past that it costs about ₹15 a GB a month on the Blaze plan
 
-**Goes with:** Phase 18 (machinery issued to a supervisor, not a team). Requests are made by a supervisor, so issuing to the supervisor fits best. If Phase 20 is built before Phase 18, the request's team is used for the issue, as today.
+**Goes with:** Phase 18 (machinery issued to a supervisor, not a team). Requests are made by a supervisor, so issuing to the supervisor fits best. If this is built before Phase 18, the request's team is used for the issue, as today.
 
 ### Milestones
 ```
@@ -743,7 +758,8 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 17   ← workers with no team, and search (built)
                                         → 18   ← machinery issued to a supervisor (built)
                                         → 19   ← machinery totals across purchases (built)
-                                        → 20   ← machinery chat (suggested)
+                                        → 20   ← one supervisor's day is locked to others (built)
+                                        → 21   ← machinery chat (suggested)
 ```
 
 ---

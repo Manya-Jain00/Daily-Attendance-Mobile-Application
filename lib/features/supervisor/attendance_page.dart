@@ -828,11 +828,17 @@ class _AttendancePageState extends State<AttendancePage> {
     final teamNames = {for (final t in teams) t.id: t.name};
     _teamNames = teamNames;
     final today = Day.today();
+    // Another supervisor saved this team's day first (Phase 20).
+    final saved = data.day.byTeam[teamId];
+    final locked =
+        !_repo.changesOthersAttendance &&
+        saved != null &&
+        saved.lockedFor(_repo.myPhone);
     final editable = _repo.correctsAnyDay
         ? !(_date > today)
         : isAccountant
         ? false
-        : supervisorMayEdit(_date, today, settings);
+        : supervisorMayEdit(_date, today, settings) && !locked;
 
     _rows = data.rows(teamId, _draft);
     final rows = _rows;
@@ -868,6 +874,11 @@ class _AttendancePageState extends State<AttendancePage> {
               ? 'This day has not come yet.'
               : isAccountant
               ? 'View only.'
+              : locked
+              ? '${saved.ownerName ?? 'Another ${namesOf(context).supervisor.word}'} '
+                    "saved ${team.name}'s attendance first, so it's view "
+                    'only for you. Ask your '
+                    '${namesOf(context).director.word} if it needs changing.'
               : 'Older than ${settings.supervisorEditDays} days: view only. Ask '
                     'your ${namesOf(context).director.word} to correct it.',
         ),
