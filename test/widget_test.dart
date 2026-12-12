@@ -161,10 +161,32 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Your account has been deactivated.'), findsOneWidget);
+    // Trying again wouldn't help.
+    expect(find.text('Try again'), findsNothing);
 
     await tester.tap(find.text('Back to login'));
     await tester.pumpAndSettle();
     expect(find.text('Send code'), findsOneWidget);
+  });
+
+  testWidgets('an account that could not be loaded offers Try again', (
+    tester,
+  ) async {
+    final auth = await startApp(tester);
+    auth.session = const SessionProblem(
+      'Could not load your account. Check the internet connection and try '
+      'again.',
+      canRetry: true,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("Can't open your account"), findsOneWidget);
+    expect(find.text('Back to login'), findsOneWidget);
+
+    auth.afterRetry = const SignedIn(supervisorUser);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(auth.retries, 1);
+    expect(find.text('Today'), findsWidgets);
   });
 
   testWidgets('a new number sets up a company and opens the director home', (

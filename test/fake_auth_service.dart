@@ -19,6 +19,16 @@ class FakeAuthService extends AuthService {
   /// Every number a code was sent to, in order.
   final codesSentTo = <String>[];
 
+  /// How many times [retry] was called, and the session it then gives.
+  int retries = 0;
+  Session? afterRetry;
+
+  @override
+  Future<void> retry() async {
+    retries++;
+    if (afterRetry case final next?) session = next;
+  }
+
   Session _session;
 
   @override

@@ -46,10 +46,22 @@ class AccountProblemScreen extends StatelessWidget {
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 24),
-                FilledButton(
-                  onPressed: auth.signOut,
-                  child: const Text('Back to login'),
-                ),
+                if (session is SessionProblem && session.canRetry) ...[
+                  FilledButton.icon(
+                    onPressed: auth.retry,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Try again'),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: auth.signOut,
+                    child: const Text('Back to login'),
+                  ),
+                ] else
+                  FilledButton(
+                    onPressed: auth.signOut,
+                    child: const Text('Back to login'),
+                  ),
               ],
             ),
           ),

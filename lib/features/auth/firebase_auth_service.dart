@@ -26,8 +26,17 @@ class FirebaseAuthService extends AuthService {
   final FirebaseAuth _auth;
   final FirebaseFirestore _db;
 
-  /// Phone notifications of Alerts, for director access.
+  /// Phone notifications: Alerts for director access, and the machinery
+  /// chat (Phase 21) for everyone.
   final PushRegistration _push;
+
+  /// Ends the wait for the profile (see [loadTimeout]).
+  Timer? _loadTimer;
+
+  /// How long to wait for the profile before offering Try again. Without
+  /// it, no answer from the server (no connection, or one that hangs)
+  /// kept the app on the splash screen for good.
+  static const loadTimeout = Duration(seconds: 20);
 
   late final StreamSubscription<User?> _authSub;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _profileSub;
@@ -49,6 +58,8 @@ class FirebaseAuthService extends AuthService {
   void _onAuthUserChanged(User? user) {
     _profileSub?.cancel();
     _profileSub = null;
+    _loadTimer?.cancel();
+    _loadTimer = null;
 
     if (user == null) {
       _setSession(const SignedOut());
@@ -66,6 +77,19 @@ class FirebaseAuthService extends AuthService {
       return;
     }
     _setSession(const SessionLoading());
+    // Still loading after a while: say so, with Try again. If the profile
+    // arrives later, the listener below opens the app as usual.
+    _loadTimer = Timer(loadTimeout, () {
+      if (_session is SessionLoading && !_creatingCompany) {
+        _setSession(
+          const SessionProblem(
+            'Could not load your account. Check the internet connection '
+            'and try again.',
+            canRetry: true,
+          ),
+        );
+      }
+    });
 
     _profileSub = _db
         .collection('users')
@@ -106,9 +130,9 @@ class FirebaseAuthService extends AuthService {
               );
             } else {
               _setSession(SignedIn(profile));
-              if (profile.role == UserRole.director) {
-                _push.register(profile.phone).ignore();
-              }
+              // Everyone gets the machinery chat's notifications (Phase 21);
+              // director access also gets Alerts.
+              _push.register(profile.phone).ignore();
             }
           },
           onError: (Object error) {
@@ -116,6 +140,7 @@ class FirebaseAuthService extends AuthService {
             _setSession(
               SessionProblem(
                 'Could not load your account. ${_firestoreMessage(error)}',
+                canRetry: true,
               ),
             );
           },
@@ -270,7 +295,11 @@ class FirebaseAuthService extends AuthService {
   }
 
   @override
+  Future<void> retry() async => _onAuthUserChanged(_auth.currentUser);
+
+  @override
   void dispose() {
+    _loadTimer?.cancel();
     _profileSub?.cancel();
     _authSub.cancel();
     super.dispose();

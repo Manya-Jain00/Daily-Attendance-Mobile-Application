@@ -34,8 +34,12 @@ class SignedIn extends Session {
 /// Signed in to Firebase, but can't use the app: a deactivated account, or
 /// the profile couldn't be read.
 class SessionProblem extends Session {
-  const SessionProblem(this.message);
+  const SessionProblem(this.message, {this.canRetry = false});
   final String message;
+
+  /// The profile couldn't be read (no connection, or no answer in time):
+  /// [AuthService.retry] may get it.
+  final bool canRetry;
 }
 
 /// An SMS code on its way to [phone], to be passed to
@@ -82,6 +86,10 @@ abstract class AuthService extends ChangeNotifier {
   Future<void> setMyPhoto(Uint8List? photo);
 
   Future<void> signOut();
+
+  /// After a [SessionProblem] that [SessionProblem.canRetry]: reads the
+  /// profile again.
+  Future<void> retry() async {}
 }
 
 class AuthFailure implements Exception {
