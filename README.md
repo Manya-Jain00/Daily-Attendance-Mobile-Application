@@ -666,7 +666,7 @@ Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulato
 - [x] **Old app:** supervisors on 1.1.0 look up machines by their teams, so they wouldn't see entries made without a team. The rules let a supervisor read an entry that names them **or** one of their teams, until everyone has updated. The accountant should update before issuing to supervisors
 - [x] Security rules (an issue names a supervisor of this company; the team is optional and, when given, one of theirs; a supervisor reads entries naming them, or their teams' for the 1.1.0 app), rules tests and app tests (2026-12-12)
 - [x] **Deactivate or delete with a warning:** "Ravi still has 3 × Drill machine (M-0004). The machines stay listed under them until the accountant records them as returned, lost or broken", then **Deactivate anyway** / **Delete anyway**. Custom access that can't see the register gets no warning
-- [ ] **Deploy the rules first** (`firebase deploy --only firestore:rules`), before anyone uses an app with Phase 18: it asks for machines by the supervisor's number, which the old rules refuse
+- [x] **Deploy the rules first** (deployed 2026-12-12; `firebase deploy --only firestore:rules`), before anyone uses an app with Phase 18: it asks for machines by the supervisor's number, which the old rules refuse
 - [ ] Check on the emulator: issue to a supervisor with no team, they see it, another supervisor of the same team doesn't, an old team entry shows under its supervisor; deactivate a supervisor who still has machines
 
 **Settled with the director (2026-12-11):**
