@@ -610,7 +610,7 @@ It can be done: each team already has its own site, and a supervisor's day alrea
 - [x] **A supervisor with no team** still marks one plain in and out, as now
 
 ### Phase 16: Borrowing a worker for some hours
-Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulator and the release are left. Until now a worker could be borrowed by another team **for the whole day** only: Team B's supervisor adds them ("Add someone from another team"), and on Team A's sheet they show as absent, "Working in Team B". Instead, a worker can also be borrowed **for some hours**. For example: Worker A works in Team A from 9 AM to 3 PM and in Team B from 4 PM to 7 PM. Supervisor A marks the 9–3 on Team A's sheet and Supervisor B marks the 4–7 on Team B's.
+Suggested by the director 2026-12-11; built and checked on the emulator 2026-12-12; the release is left. Until now a worker could be borrowed by another team **for the whole day** only: Team B's supervisor adds them ("Add someone from another team"), and on Team A's sheet they show as absent, "Working in Team B". Instead, a worker can also be borrowed **for some hours**. For example: Worker A works in Team A from 9 AM to 3 PM and in Team B from 4 PM to 7 PM. Supervisor A marks the 9–3 on Team A's sheet and Supervisor B marks the 4–7 on Team B's.
 
 It can be done: each team already has its own sheet a day, so the two supervisors never save over each other's entry. The work is in keeping the times apart and in working out Dihadi for the whole day.
 
@@ -623,7 +623,7 @@ It can be done: each team already has its own sheet a day, so the two supervisor
 - [x] **Absent in Team A, hours in Team B:** paid only for Team B's hours, by Team B
 - [x] **Old app:** phones on 1.1.0 would treat a worker borrowed for some hours as borrowed for the whole day, and saving Team A's sheet there would mark their 9–3 as absent. So all supervisors must update before anyone borrows for some hours
 - [x] Security rules and app tests. *The rules don't check each entry (a sheet can hold 600 and a rule can't loop), so they needed no change; a rules test saves a some-hours entry. 17 new app tests*
-- [ ] Check on the emulator: Supervisor A marks Ramesh 9–3, Supervisor B borrows him 4–7, an overlap is refused, Reports show 0.625 Dihadi in Team A and 0.375 in Team B, and the Excel file shows the two rows (and only Team B's when shared for Team B)
+- [x] Check on the emulator (2026-12-12, "Test Firm"): Ravi marked Ramesh 9:00 AM – 3:00 PM on Site A (5 h after lunch); Suresh borrowed him for some hours on Site B, starting at 3:00 PM by default; 2:00–7:00 PM was refused ("Ramesh Test is in Site A from 9:00 AM until 3:00 PM. Times in two teams can't overlap."); 4:00–7:00 PM saved, with "Also in Site A 9:00 AM – 3:00 PM" on Site B's sheet. The director's Reports: present once, "Site A 0.625 = ₹375 · Site B 0.375 = ₹225"; the Excel file has two rows on 12-12 (Site A 0.625 ₹375, Site B 0.375 ₹225) and a summary line per team. Suresh's Reports and Excel file show only Site B's part (0.375, ₹225). *The overlap is checked once both times are picked, not as soon as the In time is*
 
 **How it works:**
 - A worker borrowed for some hours is saved on the borrowing team's sheet as a guest entry with `forHours: true`. Only a whole-day guest (without it) makes them "Working in Team B (absent here)" on their own team's sheet
@@ -640,7 +640,7 @@ It can be done: each team already has its own sheet a day, so the two supervisor
 - [x] **More than two teams in a day** is allowed (Team A, then B, then C). Each team marks and pays its own part, the times can't overlap across any of them, and the Excel block has one row per team on that date. The note on each sheet lists the others ("Also in Team B 12–3, Team C 4–7")
 
 ### Phase 17: Workers with no team, and searching workers
-Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulator is left. A worker could already be in the database without a team: when they're taken off every team's list, their details, rate and history are kept, and a supervisor's "Add to team" shows them as "Not on any team this month". But a new worker could only be added from a team's Employees tab (so always onto that team), and there was nowhere to see who has no team.
+Suggested by the director 2026-12-11; built and checked on the emulator 2026-12-12. A worker could already be in the database without a team: when they're taken off every team's list, their details, rate and history are kept, and a supervisor's "Add to team" shows them as "Not on any team this month". But a new worker could only be added from a team's Employees tab (so always onto that team), and there was nowhere to see who has no team.
 
 - [x] **Add a worker with no team:** on the Employees tab, **Add** asks for the team with **No team** as a choice (default: the team on screen, as now). They're saved with their details, rate and photo, on no list. *The choice is the team on screen or No team; to put them on another team, open that team's tab first*
 - [x] **Search workers:** a search box on the Employees tab, across the whole company: by name, Emp ID, designation or mobile number. Each result shows their team(s) this month, or "No team"
@@ -648,7 +648,7 @@ Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulato
 - [x] Workers with no team aren't on any attendance sheet, so nobody marks them until they're put on a team (or borrowed for the day, see Phase 16). Reports and the Excel file list them only when they have attendance or an advance in the period, as now
 - [x] Security rules: let the director (and the Accountant set, which adds workers) add a worker without putting them on a list in the same write. Rules tests for both. *The rules already allowed it (adding a worker never had to write a list), so only a rules test was added: the director and the Accountant set add one, a supervisor and view-only access can't*
 - [x] App tests (2 new). *Adding a worker now takes the team as optional*
-- [ ] Check on the emulator: add a worker with No team, find them by search and with the No team chip, put them on Team A, check they're gone from No team
+- [x] Check on the emulator (2026-12-12, "Test Firm"): added Ramesh Test (E01, ₹600) with No team; "No team (1)", Site A's list still empty; search "rame" found "Ramesh Test, E01, No team"; the No team chip listed him; **Put on Site A's list** moved him, then "No team (0)" and "Everyone has a team"
 
 **Settled with the director (2026-12-11):**
 - [x] **Everyone** can search all workers and see the No team list: director, accountants, other staff and supervisors. Supervisors already read every worker's details (for "Add to team"), so the rules don't change for this. Rates and pay show only to those allowed to see pay, as now
@@ -656,7 +656,7 @@ Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulato
 - [x] **"No team" means no team this month:** not on any team's list for the month on screen (lists are kept by month), even if they were on one before
 
 ### Phase 18: Machinery issued to a supervisor, not a team
-Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulator and the release are left. Until now (Phase 13) the accountant issued machines to a **team**: they pick the supervisor, then one of that supervisor's teams, and every supervisor of that team sees the entry. Instead, machines are issued to the **supervisor**, who is responsible for them wherever they go (a supervisor moves between sites, see Phase 15).
+Suggested by the director 2026-12-11; built and checked on the emulator 2026-12-12; the release is left. Until now (Phase 13) the accountant issued machines to a **team**: they pick the supervisor, then one of that supervisor's teams, and every supervisor of that team sees the entry. Instead, machines are issued to the **supervisor**, who is responsible for them wherever they go (a supervisor moves between sites, see Phase 15).
 
 - [x] **Issue to a supervisor:** on a machine's page, **Issue to a supervisor**: quantity, date, the supervisor, and **which team or site it's for** (optional, for information: one of that supervisor's teams, or none). A supervisor with no team can be given machines too (today they're pointed to the People tab)
 - [x] **The supervisor sees** everything issued to **them**: how many are still with them, returns, losses and notes, read only, as now. A second supervisor of the same team no longer sees it
@@ -667,7 +667,7 @@ Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulato
 - [x] Security rules (an issue names a supervisor of this company; the team is optional and, when given, one of theirs; a supervisor reads entries naming them, or their teams' for the 1.1.0 app), rules tests and app tests (2026-12-12)
 - [x] **Deactivate or delete with a warning:** "Ravi still has 3 × Drill machine (M-0004). The machines stay listed under them until the accountant records them as returned, lost or broken", then **Deactivate anyway** / **Delete anyway**. Custom access that can't see the register gets no warning
 - [x] **Deploy the rules first** (deployed 2026-12-12; `firebase deploy --only firestore:rules`), before anyone uses an app with Phase 18: it asks for machines by the supervisor's number, which the old rules refuse
-- [ ] Check on the emulator: issue to a supervisor with no team, they see it, another supervisor of the same team doesn't, an old team entry shows under its supervisor; deactivate a supervisor who still has machines
+- [x] Check on the emulator (2026-12-12, "Test Firm"): issued 2 sticks to Suresh while he had no team ("Suresh Test has no teams. The machines are issued to them."); then put him on Site A with Ravi: Suresh sees only his 2, Ravi only his 9 (Site A noted); switching Suresh to inactive warned "Suresh Test still has 2 × Stick (M-0001)…" with **Deactivate anyway** (cancelled). *An old team entry (from before Phase 18) couldn't be made in a new company; the app tests cover it*
 
 **Settled with the director (2026-12-11):**
 - [x] **The team or site is still noted** on an issue, for information (director, 2026-12-11). It doesn't decide who sees the entry: only the supervisor does
