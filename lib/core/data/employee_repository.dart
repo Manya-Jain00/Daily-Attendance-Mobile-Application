@@ -7,6 +7,7 @@ import '../models/advance.dart';
 import '../models/app_user.dart';
 import '../location/location_service.dart';
 import '../models/attendance.dart';
+import '../models/chat.dart';
 import '../models/company.dart';
 import '../models/day.dart';
 import '../models/employee.dart';
@@ -226,12 +227,17 @@ abstract class EmployeeRepository {
 
   /// Lends [quantity] of [machine] to [supervisor] on [date], noting the
   /// [team] or site it's for when there is one ([Perm.machineryAdd]).
+  ///
+  /// With [request] (Phase 21), an open request of theirs in the chat, the
+  /// request counts them as issued (and is done once all are) and the chat
+  /// gets an "Issued" line, in the same write.
   Future<void> issueMachine({
     required Machine machine,
     required int quantity,
     required Day date,
     required AppUser supervisor,
     Team? team,
+    ChatMessage? request,
   });
 
   /// Records [quantity] of an issue entry's machines returned, lost or
@@ -249,6 +255,51 @@ abstract class EmployeeRepository {
 
   /// Deletes a wrong issue entry. Director access only.
   Future<void> deleteMachineIssue(String issueId);
+
+  // ---- Machinery chat (Phase 21) -------------------------------------------
+
+  /// The newest [limit] messages, oldest first. Everyone in the company.
+  Stream<List<ChatMessage>> watchChat({int limit = ChatMessage.pageSize});
+
+  /// Every request still waiting, oldest first.
+  Stream<List<ChatMessage>> watchOpenRequests();
+
+  /// The register's machines as supervisors may see them: kind ID -> name,
+  /// no prices.
+  Stream<Map<String, String>> watchMachineNames();
+
+  /// Keeps the names list in step with the register: director access and
+  /// [Perm.machineryAdd], when the register is open. Does nothing when it
+  /// already matches.
+  Future<void> syncMachineNames(List<MachineKind> kinds);
+
+  /// Sends [text], a [photo] (a bill-sized JPEG), or both.
+  Future<void> sendChatMessage({String text = '', Uint8List? photo});
+
+  /// A supervisor asks for [quantity] of machine [machineId] (a kind's ID
+  /// from [watchMachineNames]) for one of their teams, with an optional
+  /// [note].
+  Future<void> askForMachine({
+    required String machineId,
+    required String machineName,
+    required int quantity,
+    Team? team,
+    String note = '',
+  });
+
+  /// Cancels an open request: the supervisor who asked, or (when they
+  /// leave) whoever deactivates or deletes them.
+  Future<void> cancelRequest(String requestId);
+
+  /// A message's photo, or null.
+  Future<Uint8List?> readChatPhoto(String messageId);
+
+  /// When this person last opened the chat (null when never), for the
+  /// unread badge.
+  Stream<DateTime?> watchChatSeenAt();
+
+  /// Notes that this person has seen the chat up to now.
+  Future<void> markChatSeen();
 
   /// Saves [teamId]'s list for [month].
   Future<void> saveRoster(String teamId, Month month, List<String> empIds);

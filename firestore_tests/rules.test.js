@@ -3408,3 +3408,306 @@ describe('machinery register (Phase 13)', () => {
     });
   });
 });
+
+describe('machinery chat (Phase 21)', () => {
+  const c1 = (...path) => (db) => doc(db, 'companies', 'c1', ...path);
+  const today = new Date().toISOString().slice(0, 10);
+  const ADD = [...SEE_ONLY, 'machinery.see', 'machinery.add'];
+
+  beforeEach(async () => {
+    await seedCompany();
+    await seed(async (db) => {
+      await setDoc(c1('designations', 'acct')(db), {
+        name: 'Accountant',
+        access: 'accountant',
+        perms: ADD,
+      });
+      await setDoc(doc(db, 'users', P.acc1), {
+        companyId: 'c1',
+        role: 'accountant',
+        name: 'Meena',
+        phone: P.acc1,
+        teamIds: [],
+        active: true,
+        designationId: 'acct',
+        perms: ADD,
+      });
+      // sup1 (Ravi) looks after Sales (t1), sup3 (Suresh) Site 2 (t2).
+      await updateDoc(doc(db, 'users', P.sup1), { name: 'Ravi', teamIds: ['t1'] });
+      await setDoc(doc(db, 'users', P.sup3), {
+        companyId: 'c1',
+        role: 'supervisor',
+        name: 'Suresh',
+        phone: P.sup3,
+        teamIds: ['t2'],
+        active: true,
+      });
+      await setDoc(c1('teams', 't2')(db), { name: 'Site 2' });
+      await setDoc(c1('machines', 'M-0001')(db), {
+        name: 'Drill',
+        quantity: 5,
+        bought: 5,
+        purchaseDate: '2026-11-02',
+        totalPrice: 42000,
+        byPhone: P.acc1,
+        byName: 'Meena',
+        at: new Date(),
+      });
+      await setDoc(c1('machineNames', 'all')(db), { names: { 'M-0001': 'Drill' } });
+      // Ravi asked for 3 drills for Sales.
+      await setDoc(c1('chat', 'r1')(db), {
+        kind: 'request',
+        machineId: 'M-0001',
+        machineName: 'Drill',
+        quantity: 3,
+        teamId: 't1',
+        teamName: 'Sales',
+        open: true,
+        issued: 0,
+        byPhone: P.sup1,
+        byName: 'Ravi',
+        byTitle: 'Supervisor',
+        at: new Date(),
+      });
+    });
+  });
+
+  const text = (phone, extra = {}) => ({
+    kind: 'text',
+    text: 'I have 2 spare drills',
+    byPhone: phone,
+    byName: 'Someone',
+    byTitle: 'Supervisor',
+    at: serverTimestamp(),
+    ...extra,
+  });
+  const send = (phone, extra) =>
+    setDoc(doc(collection(as(phone), 'companies', 'c1', 'chat')), text(phone, extra));
+
+  const ask = (phone, extra = {}) =>
+    setDoc(doc(collection(as(phone), 'companies', 'c1', 'chat')), {
+      kind: 'request',
+      machineId: 'M-0001',
+      machineName: 'Drill',
+      quantity: 2,
+      teamId: 't1',
+      teamName: 'Sales',
+      note: 'needed by Monday',
+      open: true,
+      issued: 0,
+      byPhone: phone,
+      byName: 'Ravi',
+      byTitle: 'Supervisor',
+      at: serverTimestamp(),
+      ...extra,
+    });
+
+  /** The app's issue answering request r1: issue, request and Issued line. */
+  const issueFor = (phone, { quantity = 3, to = P.sup1, toName = 'Ravi', requestId = 'r1', issued, open, line = {} } = {}) => {
+    const db = as(phone);
+    const issueRef = doc(collection(db, 'companies', 'c1', 'machineIssues'));
+    const batch = writeBatch(db);
+    batch.set(issueRef, {
+      machineId: 'M-0001',
+      machineName: 'Drill',
+      quantity,
+      date: today,
+      supervisorPhone: to,
+      supervisorName: toName,
+      teamId: '',
+      teamName: '',
+      requestId,
+      byPhone: phone,
+      byName: 'Meena',
+      at: serverTimestamp(),
+    });
+    const total = issued ?? quantity;
+    batch.update(c1('chat', requestId)(db), {
+      issued: total,
+      open: open ?? total < 3,
+      lastIssueId: issueRef.id,
+    });
+    batch.set(doc(collection(db, 'companies', 'c1', 'chat')), {
+      kind: 'issued',
+      requestId,
+      issueId: issueRef.id,
+      machineId: 'M-0001',
+      machineName: 'Drill',
+      quantity,
+      toPhone: to,
+      toName,
+      teamName: '',
+      byPhone: phone,
+      byName: 'Meena',
+      byTitle: 'Accountant',
+      at: serverTimestamp(),
+      ...line,
+    });
+    return batch.commit();
+  };
+
+  const cancel = (phone, id = 'r1', extra = {}) =>
+    updateDoc(c1('chat', id)(as(phone)), {
+      open: false,
+      cancelledBy: phone,
+      cancelledByName: 'Someone',
+      cancelledAt: serverTimestamp(),
+      ...extra,
+    });
+
+  test('everyone in the company reads and writes, as themselves', async () => {
+    for (const phone of [P.ceo1, P.sup1, P.sup3, P.acc1]) {
+      await assertSucceeds(getDoc(c1('chat', 'r1')(as(phone))));
+      await assertSucceeds(send(phone));
+    }
+    // Not as someone else, not at another time.
+    await assertFails(send(P.sup1, { byPhone: P.sup3 }));
+    await assertFails(send(P.sup1, { at: new Date() }));
+    // Not empty, not too long.
+    await assertFails(send(P.sup1, { text: '  ' }));
+    await assertFails(send(P.sup1, { text: 'x'.repeat(1001) }));
+    await assertFails(send(P.sup1, { pinned: true }));
+    // Not someone who left, or another firm.
+    await assertFails(send(P.gone1));
+    await assertFails(getDoc(c1('chat', 'r1')(as(P.gone1))));
+    await assertFails(getDoc(c1('chat', 'r1')(as(P.ceo2))));
+    await assertFails(send(P.ceo2));
+  });
+
+  test('nobody changes or deletes a message', async () => {
+    await seed((db) => setDoc(c1('chat', 't1msg')(db), text(P.sup1, { at: new Date() })));
+    for (const phone of [P.sup1, P.ceo1]) {
+      await assertFails(updateDoc(c1('chat', 't1msg')(as(phone)), { text: 'changed' }));
+      await assertFails(deleteDoc(c1('chat', 't1msg')(as(phone))));
+    }
+    await assertFails(deleteDoc(c1('chat', 'r1')(as(P.ceo1))));
+    // A request's machine or quantity can't change either.
+    await assertFails(updateDoc(c1('chat', 'r1')(as(P.sup1)), { quantity: 9 }));
+  });
+
+  test('a photo is sent with its message', async () => {
+    const photo = (phone, size = 200 * 1024) => ({
+      photo: Bytes.fromUint8Array(new Uint8Array(size)),
+      byPhone: phone,
+      at: serverTimestamp(),
+    });
+    const sendPhoto = (phone, { size, withMessage = true } = {}) => {
+      const db = as(phone);
+      const ref = doc(collection(db, 'companies', 'c1', 'chat'));
+      const batch = writeBatch(db);
+      if (withMessage) {
+        batch.set(ref, { ...text(phone), photo: true });
+      }
+      batch.set(c1('chatPhotos', ref.id)(db), photo(phone, size));
+      return batch.commit();
+    };
+    await assertSucceeds(sendPhoto(P.sup1));
+    await assertSucceeds(
+      setDoc(doc(collection(as(P.sup1), 'companies', 'c1', 'chat')), {
+        kind: 'text',
+        photo: true,
+        byPhone: P.sup1,
+        byName: 'Ravi',
+        byTitle: 'Supervisor',
+        at: serverTimestamp(),
+      }),
+    );
+    await assertFails(sendPhoto(P.sup1, { size: 900 * 1024 }));
+    await assertFails(sendPhoto(P.sup1, { withMessage: false }));
+    // Not onto someone else's message, or one already sent.
+    await assertFails(setDoc(c1('chatPhotos', 'r1')(as(P.sup1)), photo(P.sup1)));
+  });
+
+  test('supervisors ask for a machine on the names list, for their own team', async () => {
+    await assertSucceeds(ask(P.sup1));
+    await assertSucceeds(ask(P.sup1, { teamId: '', teamName: '' }));
+    // Not a machine that isn't on the list, or under another name.
+    await assertFails(ask(P.sup1, { machineId: 'M-0009' }));
+    await assertFails(ask(P.sup1, { machineName: 'Big drill' }));
+    // Not another supervisor's team.
+    await assertFails(ask(P.sup1, { teamId: 't2', teamName: 'Site 2' }));
+    // Starts open with nothing issued, 1 to 1,000 of them.
+    await assertFails(ask(P.sup1, { open: false }));
+    await assertFails(ask(P.sup1, { issued: 2 }));
+    await assertFails(ask(P.sup1, { quantity: 0 }));
+    await assertFails(ask(P.sup1, { quantity: 1001 }));
+    // Only supervisors ask.
+    await assertFails(ask(P.acc1, { teamId: '', teamName: '' }));
+    await assertFails(ask(P.ceo1, { teamId: '', teamName: '' }));
+  });
+
+  test('an issue from the register answers the request, in the same write', async () => {
+    // Fewer than asked: still open.
+    await assertSucceeds(issueFor(P.acc1, { quantity: 2 }));
+    let r = (await getDoc(c1('chat', 'r1')(as(P.sup1)))).data();
+    assert.equal(r.issued, 2);
+    assert.equal(r.open, true);
+    // The rest: done.
+    await assertSucceeds(issueFor(P.acc1, { quantity: 1, issued: 3 }));
+    r = (await getDoc(c1('chat', 'r1')(as(P.sup1)))).data();
+    assert.equal(r.open, false);
+    // Once done, nothing more is counted.
+    await assertFails(issueFor(P.acc1, { quantity: 1, issued: 4, open: false }));
+  });
+
+  test('a request is only marked issued by a real issue to whoever asked', async () => {
+    // Without an issue entry.
+    await assertFails(
+      updateDoc(c1('chat', 'r1')(as(P.acc1)), { issued: 3, open: false, lastIssueId: 'x' }),
+    );
+    // Issued to someone else.
+    await assertFails(issueFor(P.acc1, { to: P.sup3, toName: 'Suresh' }));
+    // The wrong count, or done when it isn't.
+    await assertFails(issueFor(P.acc1, { quantity: 2, issued: 3 }));
+    await assertFails(issueFor(P.acc1, { quantity: 2, open: false }));
+    // The Issued line must match the issue.
+    await assertFails(issueFor(P.acc1, { line: { quantity: 5 } }));
+    // Only those who issue machines.
+    await assertFails(issueFor(P.sup1));
+    await assertFails(issueFor(P.sup3));
+    // The director can.
+    await assertSucceeds(issueFor(P.ceo1));
+  });
+
+  test('the asker cancels; so does whoever deactivates them', async () => {
+    await assertFails(cancel(P.sup3));
+    await assertFails(cancel(P.acc1));
+    await assertFails(cancel(P.sup1, 'r1', { cancelledBy: P.sup3 }));
+    await assertSucceeds(cancel(P.sup1));
+    // Once cancelled, it stays so.
+    await assertFails(updateDoc(c1('chat', 'r1')(as(P.sup1)), { open: true }));
+    await assertFails(cancel(P.sup1));
+    await assertFails(issueFor(P.acc1));
+    // The director cancels a leaver's request.
+    await seed((db) =>
+      setDoc(c1('chat', 'r2')(db), {
+        kind: 'request', machineId: 'M-0001', machineName: 'Drill', quantity: 1,
+        teamId: '', teamName: '', open: true, issued: 0,
+        byPhone: P.sup3, byName: 'Suresh', byTitle: 'Supervisor', at: new Date(),
+      }),
+    );
+    await assertSucceeds(cancel(P.ceo1, 'r2'));
+  });
+
+  test('the names list: kept by those who add machines, read by everyone', async () => {
+    const names = (phone, value = { 'M-0001': 'Drill', 'M-0002': 'Mixer' }) =>
+      setDoc(c1('machineNames', 'all')(as(phone)), { names: value });
+    await assertSucceeds(names(P.acc1));
+    await assertSucceeds(names(P.ceo1));
+    await assertFails(names(P.sup1));
+    await assertFails(setDoc(c1('machineNames', 'other')(as(P.acc1)), { names: {} }));
+    await assertFails(setDoc(c1('machineNames', 'all')(as(P.acc1)), { names: {}, prices: {} }));
+    await assertSucceeds(getDoc(c1('machineNames', 'all')(as(P.sup3))));
+    await assertFails(getDoc(c1('machineNames', 'all')(as(P.gone1))));
+  });
+
+  test('everyone notes when they last opened the chat, on their own profile', async () => {
+    await assertSucceeds(
+      updateDoc(doc(as(P.sup1), 'users', P.sup1), { chatSeenAt: serverTimestamp() }),
+    );
+    await assertFails(updateDoc(doc(as(P.sup1), 'users', P.sup1), { chatSeenAt: new Date(0) }));
+    await assertFails(
+      updateDoc(doc(as(P.sup1), 'users', P.sup3), { chatSeenAt: serverTimestamp() }),
+    );
+  });
+});

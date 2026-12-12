@@ -335,7 +335,38 @@ class FirestoreCompanyRepository implements CompanyRepository {
 
   @override
   Future<void> setPersonActive(String phone, bool active) =>
-      guardFirestore(() => _users.doc(phone).update({'active': active}));
+      guardFirestore(() async {
+        await _users.doc(phone).update({'active': active});
+        if (!active) await _cancelRequestsOf(phone);
+      });
+
+  /// Someone leaving the firm (Phase 21): their open requests in the
+  /// machinery chat are cancelled, by whoever deactivated or deleted them.
+  /// Left as they are if that fails (e.g. offline): they can still be
+  /// cancelled from the chat.
+  Future<void> _cancelRequestsOf(String phone) async {
+    try {
+      final open = await _company
+          .collection('chat')
+          .where('kind', isEqualTo: 'request')
+          .where('open', isEqualTo: true)
+          .where('byPhone', isEqualTo: phone)
+          .get();
+      if (open.docs.isEmpty) return;
+      final batch = _db.batch();
+      for (final d in open.docs) {
+        batch.update(d.reference, {
+          'open': false,
+          'cancelledBy': director.phone,
+          'cancelledByName': director.name,
+          'cancelledAt': FieldValue.serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    } on FirebaseException {
+      // See above.
+    }
+  }
 
   @override
   Future<List<MachineIssue>> machinesWith(String phone) async {
@@ -366,7 +397,8 @@ class FirestoreCompanyRepository implements CompanyRepository {
                 'deletedAt': FieldValue.serverTimestamp(),
               })
               ..delete(_users.doc(person.phone)))
-            .commit(),
+            .commit()
+            .then((_) => _cancelRequestsOf(person.phone)),
   );
 
   /// Everything kept under a company, deleted before the company itself.
@@ -386,6 +418,9 @@ class FirestoreCompanyRepository implements CompanyRepository {
     'machineBills',
     'machines',
     'counters',
+    'chat',
+    'chatPhotos',
+    'machineNames',
   ];
 
   @override

@@ -8,6 +8,7 @@ import '../models/advance.dart';
 import '../models/app_user.dart';
 import '../models/attendance.dart';
 import '../models/attendance_report.dart';
+import '../models/chat.dart';
 import '../models/company.dart';
 import '../models/day.dart';
 import '../models/employee.dart';
@@ -636,27 +637,76 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     required Day date,
     required AppUser supervisor,
     Team? team,
-  }) => guardFirestore(
-    () => _machineIssues.add({
+    ChatMessage? request,
+  }) async {
+    final issue = _machineIssues.doc();
+    final supervisorName = supervisor.name.trim().isEmpty
+        ? supervisor.phone
+        : supervisor.name.trim();
+    final teamName = team == null
+        ? ''
+        : team.name.trim().isEmpty
+        ? team.id
+        : team.name.trim();
+    final data = {
       'machineId': machine.id,
       'machineName': machine.name,
       'quantity': quantity,
       'date': date.key,
       'supervisorPhone': supervisor.phone,
-      'supervisorName': supervisor.name.trim().isEmpty
-          ? supervisor.phone
-          : supervisor.name.trim(),
+      'supervisorName': supervisorName,
       // Empty when no team or site is noted: still a string, so the
       // 1.1.0 app reads it.
       'teamId': team?.id ?? '',
-      'teamName': team == null
-          ? ''
-          : team.name.trim().isEmpty
-          ? team.id
-          : team.name.trim(),
+      'teamName': teamName,
+      'requestId': ?request?.id,
       ..._stamp(),
-    }),
-  );
+    };
+    if (request == null) {
+      return guardFirestore(() => issue.set(data));
+    }
+    // Phase 21: the request counts them, and the chat says so, in the same
+    // write. Read first, in case it was cancelled or answered meanwhile.
+    try {
+      await _db.runTransaction((tx) async {
+        final ref = _chat.doc(request.id);
+        final now = await tx.get(ref);
+        final current = now.exists
+            ? ChatMessage.fromMap(now.id, plainData(now.data()!))
+            : null;
+        if (current == null || !current.open) {
+          throw const DataFailure(
+            'That request was cancelled or answered meanwhile. Issue again '
+            'without it.',
+          );
+        }
+        final issued = current.issued + quantity;
+        tx.set(issue, data);
+        tx.update(ref, {
+          'issued': issued,
+          'open': issued < current.quantity,
+          'lastIssueId': issue.id,
+        });
+        tx.set(_chat.doc(), {
+          'kind': ChatKind.issued.name,
+          'requestId': request.id,
+          'issueId': issue.id,
+          'machineId': machine.id,
+          'machineName': machine.name,
+          'quantity': quantity,
+          'toPhone': supervisor.phone,
+          'toName': supervisorName,
+          'teamName': teamName,
+          'byTitle': await _myTitle(),
+          ..._stamp(),
+        });
+      });
+    } on DataFailure {
+      rethrow;
+    } on FirebaseException catch (e) {
+      throw DataFailure(firestoreMessage(e));
+    }
+  }
 
   /// Like notes: a map keyed by a new id, `lastEventId` naming the new one.
   @override
@@ -687,6 +737,182 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
   @override
   Future<void> deleteMachineIssue(String issueId) =>
       guardFirestore(() => _machineIssues.doc(issueId).delete());
+
+  // ---- Machinery chat (Phase 21) -------------------------------------------
+
+  CollectionReference<Map<String, dynamic>> get _chat =>
+      _company.collection('chat');
+
+  CollectionReference<Map<String, dynamic>> get _chatPhotos =>
+      _company.collection('chatPhotos');
+
+  DocumentReference<Map<String, dynamic>> get _machineNames =>
+      _company.collection('machineNames').doc('all');
+
+  List<ChatMessage> _messagesOf(QuerySnapshot<Map<String, dynamic>> q) =>
+      [for (final d in q.docs) ?ChatMessage.fromMap(d.id, plainData(d.data()))]
+        ..sort(ChatMessage.oldestFirst);
+
+  @override
+  Stream<List<ChatMessage>> watchChat({int limit = ChatMessage.pageSize}) =>
+      friendlyErrors(
+        _chat
+            .orderBy('at', descending: true)
+            .limit(limit)
+            .snapshots()
+            .map(_messagesOf),
+      );
+
+  @override
+  Stream<List<ChatMessage>> watchOpenRequests() => friendlyErrors(
+    _chat
+        .where('kind', isEqualTo: ChatKind.request.name)
+        .where('open', isEqualTo: true)
+        .snapshots()
+        .map(_messagesOf),
+  );
+
+  @override
+  Stream<Map<String, String>> watchMachineNames() => friendlyErrors(
+    _machineNames.snapshots().map((d) {
+      final names = d.data()?['names'];
+      return names is Map
+          ? {
+              for (final e in names.entries)
+                if (e.key is String && e.value is String)
+                  e.key as String: e.value as String,
+            }
+          : const <String, String>{};
+    }),
+  );
+
+  @override
+  Future<void> syncMachineNames(List<MachineKind> kinds) =>
+      guardFirestore(() async {
+        if (!can(Perm.machineryAdd)) return;
+        final want = {for (final k in kinds) k.id: k.name};
+        final now = await _machineNames.get();
+        final have = now.data()?['names'];
+        if (have is Map &&
+            have.length == want.length &&
+            want.entries.every((e) => have[e.key] == e.value)) {
+          return;
+        }
+        await _machineNames.set({'names': want});
+      });
+
+  /// This person's designation, as messages show it: their designation's
+  /// name, or for the director who set up the company the firm's word
+  /// for director.
+  Future<String> _myTitle() async {
+    if (_title case final title?) return title;
+    String title = '';
+    try {
+      if (supervisor.designationId case final id?) {
+        final d = await _company.collection('designations').doc(id).get();
+        title = (d.data()?['name'] as String?)?.trim() ?? '';
+      }
+      if (title.isEmpty) {
+        final company = await _company.get();
+        final names = CompanySettings.fromMap(company.data()?['settings'])
+            .roleNames;
+        title = switch (supervisor.role) {
+          UserRole.director => names.director.title,
+          UserRole.supervisor => names.supervisor.title,
+          UserRole.accountant => names.accountant.title,
+        };
+      }
+    } on FirebaseException {
+      title = '';
+    }
+    if (title.length > ChatMessage.maxTitle) {
+      title = title.substring(0, ChatMessage.maxTitle);
+    }
+    return _title = title;
+  }
+
+  String? _title;
+
+  @override
+  Future<void> sendChatMessage({String text = '', Uint8List? photo}) =>
+      guardFirestore(() async {
+        final ref = _chat.doc();
+        final batch = _db.batch()
+          ..set(ref, {
+            'kind': ChatKind.text.name,
+            if (text.trim().isNotEmpty) 'text': text.trim(),
+            if (photo != null) 'photo': true,
+            'byTitle': await _myTitle(),
+            ..._stamp(),
+          });
+        if (photo != null) {
+          batch.set(_chatPhotos.doc(ref.id), {
+            'photo': Blob(photo),
+            ..._billStamp(),
+          });
+        }
+        await batch.commit();
+      });
+
+  @override
+  Future<void> askForMachine({
+    required String machineId,
+    required String machineName,
+    required int quantity,
+    Team? team,
+    String note = '',
+  }) => guardFirestore(() async {
+    await _chat.add({
+      'kind': ChatKind.request.name,
+      'machineId': machineId,
+      'machineName': machineName,
+      'quantity': quantity,
+      'teamId': team?.id ?? '',
+      'teamName': team == null
+          ? ''
+          : team.name.trim().isEmpty
+          ? team.id
+          : team.name.trim(),
+      if (note.trim().isNotEmpty) 'note': note.trim(),
+      'open': true,
+      'issued': 0,
+      'byTitle': await _myTitle(),
+      ..._stamp(),
+    });
+  });
+
+  @override
+  Future<void> cancelRequest(String requestId) => guardFirestore(
+    () => _chat.doc(requestId).update({
+      'open': false,
+      'cancelledBy': supervisor.phone,
+      'cancelledByName': supervisor.name,
+      'cancelledAt': FieldValue.serverTimestamp(),
+    }),
+  );
+
+  @override
+  Future<Uint8List?> readChatPhoto(String messageId) =>
+      guardFirestore(() async {
+        final doc = await _chatPhotos.doc(messageId).get();
+        final photo = doc.data()?['photo'];
+        return photo is Blob ? photo.bytes : null;
+      });
+
+  @override
+  Stream<DateTime?> watchChatSeenAt() => friendlyErrors(
+    _db.collection('users').doc(supervisor.phone).snapshots().map((d) {
+      final at = d.data()?['chatSeenAt'];
+      return at is Timestamp ? at.toDate() : null;
+    }),
+  );
+
+  @override
+  Future<void> markChatSeen() => guardFirestore(
+    () => _db.collection('users').doc(supervisor.phone).update({
+      'chatSeenAt': FieldValue.serverTimestamp(),
+    }),
+  );
 
   @override
   Future<void> saveRoster(String teamId, Month month, List<String> empIds) =>

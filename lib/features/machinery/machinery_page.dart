@@ -91,6 +91,23 @@ class _RegisterPageState extends State<_RegisterPage> {
 
   bool get _canAdd => _repo.can(Perm.machineryAdd);
 
+  /// The names last put in the list supervisors ask from.
+  String? _syncedNames;
+
+  /// Keeps the names-only list supervisors ask from in the machinery chat
+  /// (Phase 21) in step with the register, once for each change.
+  void _syncNames(List<Machine> machines) {
+    if (!_canAdd) return;
+    final kinds = MachineKind.group(machines);
+    final key = [for (final k in kinds) '${k.id}=${k.name}'].join('|');
+    if (key == _syncedNames) return;
+    _syncedNames = key;
+    _repo.syncMachineNames(kinds).catchError((Object _) {
+      // Tried again next time the register opens.
+      _syncedNames = null;
+    });
+  }
+
   Future<void> _add(List<Machine> machines) async {
     final message = await Navigator.of(context).push<String>(
       MaterialPageRoute(
@@ -132,6 +149,7 @@ class _RegisterPageState extends State<_RegisterPage> {
           final loading = loadStateFor([machinesSnap, issuesSnap]);
           final machines = machinesSnap.data ?? const [];
           final issues = issuesSnap.data ?? const [];
+          if (machinesSnap.hasData) _syncNames(machines);
           return DefaultTabController(
             length: 2,
             child: Scaffold(

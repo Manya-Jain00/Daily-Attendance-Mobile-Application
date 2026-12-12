@@ -4,8 +4,10 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
+import 'chat_opener.dart';
+
 /// Lets director access get Alerts as phone notifications, even when the
-/// app is closed (Phase 10).
+/// app is closed (Phase 10), and everyone the machinery chat's (Phase 21).
 ///
 /// Each phone's notification address (an FCM token) is saved once, as
 /// `devices/{token}` with the number of the person logged in on it. Whoever
@@ -46,6 +48,7 @@ class PushRegistration {
       // ID (register / onRegistered) isn't a send target there yet.
       // ignore: deprecated_member_use
       final token = await _messaging.getToken();
+      _listenForTaps();
       if (token == null || _phone != phone) return;
       await _save(phone, token);
       // ignore: deprecated_member_use
@@ -56,6 +59,21 @@ class PushRegistration {
     } catch (_) {
       if (_phone == phone) _phone = null;
     }
+  }
+
+  bool _listening = false;
+
+  /// Tapping a chat notification (Phase 21) opens the chat, whether the app
+  /// was in the background or closed.
+  void _listenForTaps() {
+    if (_listening) return;
+    _listening = true;
+    void opened(RemoteMessage? message) {
+      if (message?.data['type'] == 'chat') ChatOpener.open();
+    }
+
+    FirebaseMessaging.onMessageOpenedApp.listen(opened);
+    _messaging.getInitialMessage().then(opened).ignore();
   }
 
   Future<void> _save(String phone, String token) async {

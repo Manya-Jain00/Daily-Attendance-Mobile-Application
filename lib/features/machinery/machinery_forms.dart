@@ -6,6 +6,7 @@ import '../../core/data/company_repository.dart';
 import '../../core/data/employee_repository.dart';
 import '../../core/models/added_note.dart';
 import '../../core/models/app_user.dart';
+import '../../core/models/chat.dart';
 import '../../core/models/company.dart';
 import '../../core/models/day.dart';
 import '../../core/models/machine.dart';
@@ -589,6 +590,14 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
   );
   late final _supervisors = _repo.watchSupervisors();
   late final _teams = _repo.watchTeams();
+
+  /// Requests waiting in the machinery chat (Phase 21). Left empty if they
+  /// can't be read: issuing works as before.
+  late final _requests = _repo.watchOpenRequests().handleError((Object _) {});
+  List<ChatMessage> _open = const [];
+
+  /// The request picked from the list, if any.
+  ChatMessage? _picked;
   late Day _date = Day.today() < widget.machine.firstIssueDate
       ? widget.machine.firstIssueDate
       : Day.today();
@@ -626,6 +635,11 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
         );
         return;
       }
+      // An issue to someone who asked answers their request: the one
+      // picked, or their oldest for this machine.
+      final request = _picked?.byPhone == supervisor.phone
+          ? _picked
+          : ChatMessage.answeredBy(_open, supervisor.phone, m.ids);
       final sure = await _confirmSave(
         context,
         title: 'Issue $quantity × ${m.name}?',
@@ -634,6 +648,10 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
               '${team == null ? '' : ' for ${team.name}'}, on '
               '${_date.longLabel}.',
           '${inStore - quantity} will be left in the store.',
+          if (request != null)
+            "It answers ${request.byName}'s request for "
+                '${request.quantity} in the chat'
+                '${quantity < request.stillNeeded ? ' (${request.stillNeeded - quantity} more will still be needed)' : ''}.',
         ],
       );
       if (!sure || !mounted) return;
@@ -644,6 +662,7 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
         date: _date,
         supervisor: supervisor,
         team: team,
+        request: request,
       );
       if (mounted) Navigator.pop(context, true);
     } on DataFailure catch (e) {
@@ -664,128 +683,185 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
         stream: _supervisors,
         builder: (context, supSnap) => StreamBuilder<List<Team>>(
           stream: _teams,
-          builder: (context, teamSnap) {
-            final loading = loadStateFor([supSnap, teamSnap]);
-            if (loading != null) return loading;
-            final supervisors = [
-              for (final s in supSnap.data!)
-                if (s.active) s,
-            ];
-            final teams = teamSnap.data!;
-            final theirTeams = [
-              for (final t in teams)
-                if (_supervisor?.teamIds.contains(t.id) ?? false) t,
-            ];
-            return Form(
-              key: _form,
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Text(
-                    '${m.name} · ${m.id}',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                  Text('${widget.inStore} in the store'),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    controller: _quantity,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Quantity'),
-                    validator: (v) {
-                      final n = int.tryParse((v ?? '').trim());
-                      if (n == null || n < 1) return 'How many: 1 or more';
-                      if (n > widget.inStore) {
-                        return 'Only ${widget.inStore} in the store';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  _DateTile(
-                    label: 'Date issued',
-                    day: _date,
-                    first: m.firstIssueDate,
-                    enabled: !_busy,
-                    onChanged: (d) => setState(() => _date = d),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<AppUser>(
-                    initialValue: _supervisor,
-                    decoration: InputDecoration(
-                      labelText: names.supervisor.title,
-                      errorText: _triedSave && _supervisor == null
-                          ? 'Pick who it is issued to'
-                          : null,
+          builder: (context, teamSnap) => StreamBuilder<List<ChatMessage>>(
+            stream: _requests,
+            builder: (context, requestSnap) {
+              final loading = loadStateFor([supSnap, teamSnap]);
+              if (loading != null) return loading;
+              final supervisors = [
+                for (final s in supSnap.data!)
+                  if (s.active) s,
+              ];
+              final teams = teamSnap.data!;
+              _open = requestSnap.data ?? const [];
+              final asked = [
+                for (final r in _open)
+                  if (m.ids.contains(r.machineId) &&
+                      supervisors.any((s) => s.phone == r.byPhone))
+                    r,
+              ];
+              final theirTeams = [
+                for (final t in teams)
+                  if (_supervisor?.teamIds.contains(t.id) ?? false) t,
+              ];
+              return Form(
+                key: _form,
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    Text(
+                      '${m.name} · ${m.id}',
+                      style: theme.textTheme.titleMedium,
                     ),
-                    items: [
-                      for (final s in supervisors)
-                        DropdownMenuItem(
-                          value: s,
-                          child: Text(s.name.isEmpty ? s.phone : s.name),
+                    Text('${widget.inStore} in the store'),
+                    if (asked.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        'Asked for in the chat',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      for (final r in asked)
+                        RadioListTile<String>(
+                          value: r.id,
+                          // ignore: deprecated_member_use
+                          groupValue: _picked?.id,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            '${ChatMessage.whoText(r.byName, r.teamName)}: '
+                            '${r.stillNeeded} needed',
+                          ),
+                          subtitle: Text(
+                            [
+                              r.statusText,
+                              if (r.text.isNotEmpty) '"${r.text}"',
+                            ].join(' · '),
+                          ),
+                          // ignore: deprecated_member_use
+                          onChanged: _busy
+                              ? null
+                              : (_) => setState(() {
+                                  _picked = r;
+                                  _supervisor = supervisors.firstWhere(
+                                    (s) => s.phone == r.byPhone,
+                                  );
+                                  _team = teams
+                                      .where(
+                                        (t) =>
+                                            t.id == r.teamId &&
+                                            _supervisor!.teamIds.contains(t.id),
+                                      )
+                                      .firstOrNull;
+                                  final n = r.stillNeeded < widget.inStore
+                                      ? r.stillNeeded
+                                      : widget.inStore;
+                                  _quantity.text = '$n';
+                                }),
                         ),
                     ],
-                    onChanged: _busy
-                        ? null
-                        : (s) => setState(() {
-                            _supervisor = s;
-                            final ids = s?.teamIds ?? const [];
-                            _team = ids.length == 1
-                                ? teams
-                                      .where((t) => t.id == ids.single)
-                                      .firstOrNull
-                                : null;
-                          }),
-                  ),
-                  if (supervisors.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        'There are no ${names.supervisor.words} yet. Add '
-                        'them on the People tab.',
-                      ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _quantity,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(labelText: 'Quantity'),
+                      validator: (v) {
+                        final n = int.tryParse((v ?? '').trim());
+                        if (n == null || n < 1) return 'How many: 1 or more';
+                        if (n > widget.inStore) {
+                          return 'Only ${widget.inStore} in the store';
+                        }
+                        return null;
+                      },
                     ),
-                  const SizedBox(height: 16),
-                  if (_supervisor != null && theirTeams.isEmpty)
-                    Text(
-                      '${_supervisor!.name} has no teams. The machines are '
-                      'issued to them.',
-                      style: TextStyle(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    )
-                  else
-                    DropdownButtonFormField<String>(
-                      key: ValueKey(_supervisor?.phone),
-                      initialValue: _team?.id ?? '',
-                      decoration: const InputDecoration(
-                        labelText: 'Team or site it is for (optional)',
-                        helperText:
-                            'Only noted: the machines are with the '
-                            'person they are issued to.',
+                    const SizedBox(height: 8),
+                    _DateTile(
+                      label: 'Date issued',
+                      day: _date,
+                      first: m.firstIssueDate,
+                      enabled: !_busy,
+                      onChanged: (d) => setState(() => _date = d),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<AppUser>(
+                      initialValue: _supervisor,
+                      decoration: InputDecoration(
+                        labelText: names.supervisor.title,
+                        errorText: _triedSave && _supervisor == null
+                            ? 'Pick who it is issued to'
+                            : null,
                       ),
                       items: [
-                        const DropdownMenuItem(value: '', child: Text('None')),
-                        for (final t in theirTeams)
-                          DropdownMenuItem(value: t.id, child: Text(t.name)),
+                        for (final s in supervisors)
+                          DropdownMenuItem(
+                            value: s,
+                            child: Text(s.name.isEmpty ? s.phone : s.name),
+                          ),
                       ],
-                      onChanged: _busy || _supervisor == null
+                      onChanged: _busy
                           ? null
-                          : (id) => setState(
-                              () => _team = theirTeams
-                                  .where((t) => t.id == id)
-                                  .firstOrNull,
-                            ),
+                          : (s) => setState(() {
+                              _supervisor = s;
+                              final ids = s?.teamIds ?? const [];
+                              _team = ids.length == 1
+                                  ? teams
+                                        .where((t) => t.id == ids.single)
+                                        .firstOrNull
+                                  : null;
+                            }),
                     ),
-                  const SizedBox(height: 24),
-                  FilledButton.icon(
-                    onPressed: _busy ? null : _save,
-                    icon: _busyIcon(_busy, Icons.check),
-                    label: const Text('Issue'),
-                  ),
-                ],
-              ),
-            );
-          },
+                    if (supervisors.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'There are no ${names.supervisor.words} yet. Add '
+                          'them on the People tab.',
+                        ),
+                      ),
+                    const SizedBox(height: 16),
+                    if (_supervisor != null && theirTeams.isEmpty)
+                      Text(
+                        '${_supervisor!.name} has no teams. The machines are '
+                        'issued to them.',
+                        style: TextStyle(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      )
+                    else
+                      DropdownButtonFormField<String>(
+                        key: ValueKey(_supervisor?.phone),
+                        initialValue: _team?.id ?? '',
+                        decoration: const InputDecoration(
+                          labelText: 'Team or site it is for (optional)',
+                          helperText:
+                              'Only noted: the machines are with the '
+                              'person they are issued to.',
+                        ),
+                        items: [
+                          const DropdownMenuItem(
+                            value: '',
+                            child: Text('None'),
+                          ),
+                          for (final t in theirTeams)
+                            DropdownMenuItem(value: t.id, child: Text(t.name)),
+                        ],
+                        onChanged: _busy || _supervisor == null
+                            ? null
+                            : (id) => setState(
+                                () => _team = theirTeams
+                                    .where((t) => t.id == id)
+                                    .firstOrNull,
+                              ),
+                      ),
+                    const SizedBox(height: 24),
+                    FilledButton.icon(
+                      onPressed: _busy ? null : _save,
+                      icon: _busyIcon(_busy, Icons.check),
+                      label: const Text('Issue'),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     );

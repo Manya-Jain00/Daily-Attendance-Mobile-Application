@@ -48,3 +48,51 @@ export function chunks(items, size) {
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
 }
+
+// ---- Machinery chat (Phase 21) ---------------------------------------------
+
+/** "Ravi (Team B)", or "Ravi" with no team. */
+function who(name, teamName) {
+  return teamName ? `${name} (${teamName})` : name;
+}
+
+/**
+ * The notification for a chat message: a request goes to everyone, an
+ * ordinary message too, and an "Issued" line to the supervisor who asked.
+ */
+export function chatMessage(m) {
+  const by = m.byName ? m.byName : formatPhone(m.byPhone);
+  if (m.kind === 'request') {
+    return {
+      title: `${who(by, m.teamName)} asks for ${m.quantity} × ${m.machineName}`,
+      body: m.note ? m.note : 'Machinery chat: tap to see the requests.',
+    };
+  }
+  if (m.kind === 'issued') {
+    return {
+      title: `Your ${m.quantity} × ${m.machineName} issued`,
+      body: `Issued to you by ${by}.`,
+    };
+  }
+  return {
+    title: by,
+    body: m.text ? m.text : 'Sent a photo.',
+  };
+}
+
+/**
+ * Who a chat message goes to. [people] are { phone, active, companyId }
+ * from users/ in the company. Not the sender; an issued line only to the
+ * supervisor it was issued to.
+ */
+export function chatRecipients(people, companyId, m) {
+  return people
+    .filter(
+      (p) =>
+        p.companyId === companyId &&
+        p.active === true &&
+        p.phone !== m.byPhone &&
+        (m.kind !== 'issued' || p.phone === m.toPhone),
+    )
+    .map((p) => p.phone);
+}

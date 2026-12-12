@@ -10,6 +10,7 @@ import 'attendance_page.dart';
 import 'employees_page.dart';
 import 'past_days_page.dart';
 import '../../shared/widgets/role_names_scope.dart';
+import '../chat/chat_page.dart';
 import '../machinery/machinery_page.dart';
 
 class SupervisorHomeScreen extends StatefulWidget {
@@ -46,7 +47,10 @@ class _SupervisorHomeScreenState extends State<SupervisorHomeScreen> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     return RoleShell(
-      actions: [MachineryButton(repository: repository)],
+      actions: [
+        ChatButton(repository: repository),
+        MachineryButton(repository: repository),
+      ],
       tabs: [
         ShellTab(
           label: 'Today',

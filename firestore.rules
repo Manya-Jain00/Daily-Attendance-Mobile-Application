@@ -247,7 +247,7 @@ service cloud.firestore {
       return data.keys().hasOnly(
                ['companyId', 'role', 'name', 'phone', 'teamIds', 'active',
                 'createdAt', 'photo', 'designationId', 'canSeePay', 'perms',
-                'notesSeenAt'])
+                'notesSeenAt', 'chatSeenAt'])
         && validPerms(data, data.role)
         && validPhoto(data)
         && (!('designationId' in data)
@@ -421,17 +421,21 @@ service cloud.firestore {
                        'designationId', 'canSeePay', 'perms'])
         && personChangeAllowed(phone, resource.data, request.resource.data);
 
-      // Anyone still active changes their own photo (My profile), and the
-      // time they last opened Notes (director access), and nothing else.
+      // Anyone still active changes their own photo (My profile), the
+      // time they last opened Notes (director access) and the machinery
+      // chat (Phase 21), and nothing else.
       allow update: if hasPhone()
         && myPhone() == phone
         && resource.data.active == true
         && validUserFields(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['photo', 'notesSeenAt'])
+             .hasOnly(['photo', 'notesSeenAt', 'chatSeenAt'])
         && (!('notesSeenAt' in request.resource.data)
             || request.resource.data.notesSeenAt == request.time
-            || request.resource.data.notesSeenAt == resource.data.get('notesSeenAt', null));
+            || request.resource.data.notesSeenAt == resource.data.get('notesSeenAt', null))
+        && (!('chatSeenAt' in request.resource.data)
+            || request.resource.data.chatSeenAt == request.time
+            || request.resource.data.chatSeenAt == resource.data.get('chatSeenAt', null));
 
       // Director access (and Custom access with people.delete, but not for
       // director access) deletes someone in their company (not the director
@@ -1224,7 +1228,13 @@ service cloud.firestore {
           return data.keys().hasOnly(['machineId', 'machineName', 'quantity',
                                       'date', 'supervisorPhone',
                                       'supervisorName', 'teamId', 'teamName',
-                                      'byPhone', 'byName', 'at'])
+                                      'requestId', 'byPhone', 'byName', 'at'])
+            // Phase 21: answering a request in the chat, which counts this
+            // issue in the same write.
+            && (!('requestId' in data)
+                || (data.requestId is string
+                    && existsAfter(chatPath(data.requestId))
+                    && getAfter(chatPath(data.requestId)).data.get('lastIssueId', '') == issueId))
             && data.machineId is string
             && exists(machinePath(data.machineId))
             && data.machineName == machine.name
@@ -1291,6 +1301,165 @@ service cloud.firestore {
         allow delete: if isDirectorOf(companyId);
       }
 
+      // ---- Machinery chat (Phase 21) ------------------------------------
+      // One chat for the whole firm. Everyone active in the company reads
+      // and writes, as themselves; nothing is changed or deleted, except a
+      // request's progress (issued from the machinery register, or
+      // cancelled). Supervisors ask for machines from a names-only list of
+      // the register (machineNames/all), which director access and
+      // machinery.add keep in step with it.
+
+      function chatPath(messageId) {
+        return /databases/$(database)/documents/companies/$(companyId)/chat/$(messageId);
+      }
+
+      function issuePath(issueId) {
+        return /databases/$(database)/documents/companies/$(companyId)/machineIssues/$(issueId);
+      }
+
+      match /machineNames/{docId} {
+        allow read: if isActiveMemberOf(companyId);
+        allow write: if can(companyId, 'machinery.add')
+          && docId == 'all'
+          && request.resource.data.keys().hasOnly(['names'])
+          && request.resource.data.names is map
+          && request.resource.data.names.size() <= 2000;
+        allow delete: if closedBy(companyId);
+      }
+
+      match /chat/{messageId} {
+        // Sent as yourself, now, with the designation you have (as text).
+        function sentByMe(data) {
+          return data.byPhone == myPhone()
+            && data.byName is string
+            && data.byName.size() <= 100
+            && data.byTitle is string
+            && data.byTitle.size() <= 40
+            && data.at == request.time;
+        }
+
+        function validText(data) {
+          return data.keys().hasOnly(['kind', 'text', 'photo', 'byPhone',
+                                      'byName', 'byTitle', 'at'])
+            && (!('text' in data)
+                || (data.text is string
+                    && data.text.trim().size() > 0
+                    && data.text.size() <= 1000))
+            && (!('photo' in data) || data.photo == true)
+            && ('text' in data || 'photo' in data);
+        }
+
+        // A supervisor asks for a machine on the names list, for one of
+        // their teams (or none).
+        function validRequest(data) {
+          let names = get(/databases/$(database)/documents/companies/$(companyId)/machineNames/all).data.names;
+          return isSupervisor()
+            && data.keys().hasOnly(['kind', 'machineId', 'machineName',
+                                    'quantity', 'teamId', 'teamName', 'note',
+                                    'open', 'issued', 'byPhone', 'byName',
+                                    'byTitle', 'at'])
+            && data.machineId is string
+            && data.machineId in names
+            && data.machineName == names[data.machineId]
+            && data.quantity is int
+            && data.quantity >= 1
+            && data.quantity <= 1000
+            && data.teamId is string
+            && data.teamName is string
+            && ((data.teamId == '' && data.teamName == '')
+                || (data.teamId in me().get('teamIds', [])
+                    && validName(data.teamName)))
+            && (!('note' in data) || validNoteText(data.note))
+            && data.open == true
+            && data.issued == 0;
+        }
+
+        // The "Issued" line written with an issue entry that answers a
+        // request, in the same write.
+        function validIssuedLine(data) {
+          let issue = getAfter(issuePath(data.issueId)).data;
+          return can(companyId, 'machinery.add')
+            && data.keys().hasOnly(['kind', 'requestId', 'issueId',
+                                    'machineId', 'machineName', 'quantity',
+                                    'toPhone', 'toName', 'teamName',
+                                    'byPhone', 'byName', 'byTitle', 'at'])
+            && data.issueId is string
+            && !exists(issuePath(data.issueId))
+            && existsAfter(issuePath(data.issueId))
+            && issue.get('requestId', '') == data.requestId
+            && data.machineId == issue.machineId
+            && data.machineName == issue.machineName
+            && data.quantity == issue.quantity
+            && data.toPhone == issue.supervisorPhone
+            && data.toName == issue.supervisorName
+            && data.teamName == issue.teamName;
+        }
+
+        // An issue entry from the register, saved in the same write,
+        // counts towards the request; it's done once all are issued.
+        function issuedTo(before, after) {
+          let issue = getAfter(issuePath(after.lastIssueId)).data;
+          return can(companyId, 'machinery.add')
+            && after.diff(before).affectedKeys()
+                 .hasOnly(['issued', 'open', 'lastIssueId'])
+            && after.lastIssueId is string
+            && !exists(issuePath(after.lastIssueId))
+            && existsAfter(issuePath(after.lastIssueId))
+            && issue.get('requestId', '') == messageId
+            && issue.supervisorPhone == before.byPhone
+            && after.issued == before.issued + issue.quantity
+            && after.open == (after.issued < before.quantity);
+        }
+
+        // Cancelled by the supervisor who asked, or by whoever deactivates
+        // or deletes them when they leave.
+        function cancelled(before, after) {
+          return after.diff(before).affectedKeys()
+                   .hasOnly(['open', 'cancelledBy', 'cancelledByName',
+                             'cancelledAt'])
+            && after.open == false
+            && after.cancelledBy == myPhone()
+            && after.cancelledByName is string
+            && after.cancelledByName.size() <= 100
+            && after.cancelledAt == request.time
+            && (before.byPhone == myPhone()
+                || rightsIn(companyId)
+                     .hasAny(['people.deactivate', 'people.delete']));
+        }
+
+        allow read: if isActiveMemberOf(companyId);
+        allow create: if isActiveMemberOf(companyId)
+          && sentByMe(request.resource.data)
+          && ((request.resource.data.kind == 'text'
+               && validText(request.resource.data))
+              || (request.resource.data.kind == 'request'
+                  && validRequest(request.resource.data))
+              || (request.resource.data.kind == 'issued'
+                  && validIssuedLine(request.resource.data)));
+        allow update: if isActiveMemberOf(companyId)
+          && resource.data.kind == 'request'
+          && resource.data.open == true
+          && (issuedTo(resource.data, request.resource.data)
+              || cancelled(resource.data, request.resource.data));
+        allow delete: if closedBy(companyId);
+      }
+
+      // A message's photo, sent with it (about 150–300 KB, like a bill's).
+      match /chatPhotos/{messageId} {
+        allow read: if isActiveMemberOf(companyId);
+        allow create: if isActiveMemberOf(companyId)
+          && !exists(chatPath(messageId))
+          && existsAfter(chatPath(messageId))
+          && getAfter(chatPath(messageId)).data.byPhone == myPhone()
+          && getAfter(chatPath(messageId)).data.get('photo', false) == true
+          && request.resource.data.keys().hasOnly(['photo', 'byPhone', 'at'])
+          && request.resource.data.photo is bytes
+          && request.resource.data.photo.size() <= 800 * 1024
+          && request.resource.data.byPhone == myPhone()
+          && request.resource.data.at == request.time;
+        allow delete: if closedBy(companyId);
+      }
+
       // Anything else under a company: only the director. The collections above
       // are left out here, or this would bypass their checks (rules that
       // match the same document are combined with OR). {subcollection}
@@ -1303,7 +1472,8 @@ service cloud.firestore {
                                  'deletedPeople', 'aadhaar', 'notes',
                                  'supervisorDays', 'advances', 'counters',
                                  'machines', 'machineBills',
-                                 'machineIssues'])
+                                 'machineIssues', 'machineNames', 'chat',
+                                 'chatPhotos'])
           && isDirectorOf(companyId);
       }
     }

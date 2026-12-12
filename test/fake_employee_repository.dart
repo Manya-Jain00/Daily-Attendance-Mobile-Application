@@ -9,6 +9,7 @@ import 'package:daily_attendance/core/models/added_note.dart';
 import 'package:daily_attendance/core/models/advance.dart';
 import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/models/attendance.dart';
+import 'package:daily_attendance/core/models/chat.dart';
 import 'package:daily_attendance/core/models/company.dart';
 import 'package:daily_attendance/core/models/day.dart';
 import 'package:daily_attendance/core/models/employee.dart';
@@ -499,11 +500,44 @@ class FakeEmployeeRepository implements EmployeeRepository {
     required Day date,
     required AppUser supervisor,
     Team? team,
+    ChatMessage? request,
   }) async {
     _failIfAsked();
+    final issueId = 'i${machineIssues.length + 1}';
+    if (request != null) {
+      final i = chat.indexWhere((m) => m.id == request.id);
+      final current = chat[i];
+      if (!current.open) {
+        throw const DataFailure(
+          'That request was cancelled or answered meanwhile. Issue again '
+          'without it.',
+        );
+      }
+      final issued = current.issued + quantity;
+      chat[i] = _copy(current, issued: issued, open: issued < current.quantity);
+      chat.add(
+        ChatMessage(
+          id: 'm${chat.length + 1}',
+          kind: ChatKind.issued,
+          byPhone: phone,
+          byName: name,
+          byTitle: title,
+          at: _nextChatTime(),
+          requestId: request.id,
+          issueId: issueId,
+          machineId: machine.id,
+          machineName: machine.name,
+          quantity: quantity,
+          toPhone: supervisor.phone,
+          toName: supervisor.name,
+          teamName: team?.name ?? '',
+        ),
+      );
+      issueRequests[issueId] = request.id;
+    }
     machineIssues.add(
       MachineIssue(
-        id: 'i${machineIssues.length + 1}',
+        id: issueId,
         machineId: machine.id,
         machineName: machine.name,
         quantity: quantity,
@@ -638,6 +672,184 @@ class FakeEmployeeRepository implements EmployeeRepository {
               : (isDirector || isAccountant ? null : name),
         ),
       );
+    _changed();
+  }
+
+  // ---- Machinery chat (Phase 21) -------------------------------------------
+
+  final chat = <ChatMessage>[];
+
+  /// Machine kind ID -> name, as supervisors see the register.
+  Map<String, String> machineNames = {};
+
+  /// Issue entry -> the request it answered.
+  final issueRequests = <String, String>{};
+
+  /// Photos sent, by message.
+  final chatPhotos = <String, Uint8List>{};
+
+  /// The designation on messages sent.
+  String title = 'Supervisor';
+  DateTime? chatSeenAt;
+  int markedSeen = 0;
+
+  /// The message times, a minute apart.
+  DateTime _chatClock = DateTime(2026, 12, 13, 9);
+  DateTime _nextChatTime() =>
+      _chatClock = _chatClock.add(const Duration(minutes: 1));
+
+  ChatMessage _copy(
+    ChatMessage m, {
+    int? issued,
+    bool? open,
+    String? cancelledByName,
+    DateTime? cancelledAt,
+  }) => ChatMessage(
+    id: m.id,
+    kind: m.kind,
+    byPhone: m.byPhone,
+    byName: m.byName,
+    byTitle: m.byTitle,
+    at: m.at,
+    text: m.text,
+    hasPhoto: m.hasPhoto,
+    machineId: m.machineId,
+    machineName: m.machineName,
+    quantity: m.quantity,
+    teamId: m.teamId,
+    teamName: m.teamName,
+    open: open ?? m.open,
+    issued: issued ?? m.issued,
+    cancelledByName: cancelledByName ?? m.cancelledByName,
+    cancelledAt: cancelledAt ?? m.cancelledAt,
+    requestId: m.requestId,
+    issueId: m.issueId,
+    toPhone: m.toPhone,
+    toName: m.toName,
+  );
+
+  /// Adds a request as [byName] ([byPhone]) would, for tests.
+  ChatMessage addRequest({
+    required String byPhone,
+    required String byName,
+    required String machineId,
+    required String machineName,
+    int quantity = 1,
+    String teamId = '',
+    String teamName = '',
+    String note = '',
+  }) {
+    final m = ChatMessage(
+      id: 'm${chat.length + 1}',
+      kind: ChatKind.request,
+      byPhone: byPhone,
+      byName: byName,
+      byTitle: 'Supervisor',
+      at: _nextChatTime(),
+      machineId: machineId,
+      machineName: machineName,
+      quantity: quantity,
+      teamId: teamId,
+      teamName: teamName,
+      text: note,
+      open: true,
+    );
+    chat.add(m);
+    _changed();
+    return m;
+  }
+
+  @override
+  Stream<List<ChatMessage>> watchChat({int limit = ChatMessage.pageSize}) =>
+      _watch(() {
+        final all = [...chat]..sort(ChatMessage.oldestFirst);
+        return all.length <= limit ? all : all.sublist(all.length - limit);
+      });
+
+  @override
+  Stream<List<ChatMessage>> watchOpenRequests() => _watch(
+    () => [
+      for (final m in chat)
+        if (m.isRequest && m.open) m,
+    ]..sort(ChatMessage.oldestFirst),
+  );
+
+  @override
+  Stream<Map<String, String>> watchMachineNames() =>
+      _watch(() => {...machineNames});
+
+  @override
+  Future<void> syncMachineNames(List<MachineKind> kinds) async {
+    if (!can(Perm.machineryAdd)) return;
+    machineNames = {for (final k in kinds) k.id: k.name};
+    _changed();
+  }
+
+  @override
+  Future<void> sendChatMessage({String text = '', Uint8List? photo}) async {
+    _failIfAsked();
+    final id = 'm${chat.length + 1}';
+    chat.add(
+      ChatMessage(
+        id: id,
+        kind: ChatKind.text,
+        byPhone: phone,
+        byName: name,
+        byTitle: title,
+        at: _nextChatTime(),
+        text: text.trim(),
+        hasPhoto: photo != null,
+      ),
+    );
+    if (photo != null) chatPhotos[id] = photo;
+    _changed();
+  }
+
+  @override
+  Future<void> askForMachine({
+    required String machineId,
+    required String machineName,
+    required int quantity,
+    Team? team,
+    String note = '',
+  }) async {
+    _failIfAsked();
+    addRequest(
+      byPhone: phone,
+      byName: name,
+      machineId: machineId,
+      machineName: machineName,
+      quantity: quantity,
+      teamId: team?.id ?? '',
+      teamName: team?.name ?? '',
+      note: note.trim(),
+    );
+  }
+
+  @override
+  Future<void> cancelRequest(String requestId) async {
+    _failIfAsked();
+    final i = chat.indexWhere((m) => m.id == requestId);
+    chat[i] = _copy(
+      chat[i],
+      open: false,
+      cancelledByName: name,
+      cancelledAt: _nextChatTime(),
+    );
+    _changed();
+  }
+
+  @override
+  Future<Uint8List?> readChatPhoto(String messageId) async =>
+      chatPhotos[messageId];
+
+  @override
+  Stream<DateTime?> watchChatSeenAt() => _watch(() => chatSeenAt);
+
+  @override
+  Future<void> markChatSeen() async {
+    markedSeen++;
+    chatSeenAt = _chatClock;
     _changed();
   }
 

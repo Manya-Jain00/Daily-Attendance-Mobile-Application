@@ -17,6 +17,7 @@ import '../director/reports_page.dart';
 import '../director/settings_page.dart';
 import '../director/teams_page.dart';
 import '../supervisor/employees_page.dart';
+import '../chat/chat_page.dart';
 import '../machinery/machinery_page.dart';
 
 /// Custom access (stored as the accountant role): the director's tabs, but
@@ -65,6 +66,8 @@ class _AccountantHomeScreenState extends State<AccountantHomeScreen> {
       // A new key when the rights change, so the tab pages start afresh.
       key: ObjectKey(attendance),
       actions: [
+        // Everyone has the chat (Phase 21), even without the register.
+        ChatButton(repository: attendance),
         if (MachineryPage.opensFor(attendance))
           MachineryButton(repository: attendance),
       ],
