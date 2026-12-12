@@ -793,7 +793,7 @@ service cloud.firestore {
         function validSheet(data) {
           return data.keys().hasOnly(
                    ['teamId', 'date', 'entries', 'markedBy', 'updatedAt',
-                    'ownedBy'])
+                    'ownedBy', 'ownedByName'])
             && data.teamId is string
             && data.date is string
             && data.date.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
@@ -832,22 +832,29 @@ service cloud.firestore {
           return data.get('ownedBy', null);
         }
 
+        // The owner's name (shown to the others) is kept with them.
         function ownerKept(data) {
-          return ownerBefore() != null && ownerAfter(data) == ownerBefore();
+          return ownerBefore() != null
+            && ownerAfter(data) == ownerBefore()
+            && data.get('ownedByName', null)
+                 == resource.data.get('ownedByName', null);
         }
 
         // The 1.1.0 app saves without an owner: allowed while the sheet
         // has none, so it keeps working until supervisors update.
         function supervisorOwnerOk(data) {
           return ownerBefore() == null
-            ? ownerAfter(data) == null || ownerAfter(data) == myPhone()
+            ? (ownerAfter(data) == null && !('ownedByName' in data))
+              || (ownerAfter(data) == myPhone()
+                  && (!('ownedByName' in data)
+                      || data.ownedByName == me().get('name', '')))
             : ownerKept(data)
               && (ownerBefore() == myPhone() || changesOthersAttendance());
         }
 
         function correctorOwnerOk(data) {
           return ownerBefore() == null
-            ? ownerAfter(data) == null
+            ? ownerAfter(data) == null && !('ownedByName' in data)
             : ownerKept(data);
         }
 

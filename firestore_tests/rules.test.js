@@ -1062,6 +1062,8 @@ describe('daily attendance (Phase 5)', () => {
       await assertFails(save(P.sup3, 't1', d, { ownedBy: P.sup1 }));
       // The owner saves again, keeping the owner.
       await assertSucceeds(save(P.sup1, 't1', d, { entries: {} }));
+      // Their name can't be swapped for someone else's.
+      await assertFails(save(P.sup1, 't1', d, { ownedByName: 'Other supervisor' }));
       // The director corrects it, keeping the owner, and can't change it.
       await assertSucceeds(save(P.ceo1, 't1', d, { ownedBy: P.sup1 }));
       await assertFails(save(P.ceo1, 't1', d));
@@ -1074,7 +1076,20 @@ describe('daily attendance (Phase 5)', () => {
     test('a new sheet must name the supervisor saving it as owner', async () => {
       const d = dayKey(-1);
       await assertFails(save(P.sup1, 't1', d, { ownedBy: P.sup3 }));
+      // With their own name only.
+      await assertFails(save(P.sup1, 't1', d, { ownedByName: 'Other supervisor' }));
+      await assertSucceeds(save(P.sup3, 't3', dayKey(-1), { ownedByName: 'Other supervisor' }));
       await assertSucceeds(save(P.sup1, 't1', d));
+    });
+
+    test("the owner's name stays with the sheet", async () => {
+      const d = dayKey(-3);
+      await assertSucceeds(save(P.sup3, 't1', d, { ownedByName: 'Other supervisor' }));
+      // The director keeps it as it is.
+      await assertSucceeds(save(P.ceo1, 't1', d, { ownedBy: P.sup3, ownedByName: 'Other supervisor' }));
+      await assertFails(save(P.ceo1, 't1', d, { ownedBy: P.sup3 }));
+      // A director's first save carries no name.
+      await assertFails(save(P.ceo1, 't1', dayKey(-4), { ownedByName: 'x' }));
     });
 
     test('the 1.1.0 app (no owner) still saves an unowned sheet, never an owned one', async () => {

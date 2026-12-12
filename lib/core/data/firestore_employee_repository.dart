@@ -752,10 +752,13 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
           'markedBy': supervisor.phone,
           // The first supervisor to save owns the day; director access
           // never does.
-          if (owner != null)
-            'ownedBy': owner
-          else if (supervisor.role == UserRole.supervisor)
+          if (owner != null) ...{
+            'ownedBy': owner,
+            'ownedByName': ?saved?.ownedByName,
+          } else if (supervisor.role == UserRole.supervisor) ...{
             'ownedBy': supervisor.phone,
+            if (supervisor.name.isNotEmpty) 'ownedByName': supervisor.name,
+          },
           'updatedAt': FieldValue.serverTimestamp(),
         });
       });

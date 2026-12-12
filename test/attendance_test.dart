@@ -335,6 +335,25 @@ void main() {
         expect(bala.onPressed, isNull);
       });
 
+      testWidgets("names the owner after others changed all their entries", (
+        tester,
+      ) async {
+        repo.sheets.add(
+          AttendanceSheet(
+            teamId: 'team-1',
+            date: today,
+            ownedBy: '+919800000011',
+            ownedByName: 'Ravi',
+            entries: const {},
+          ),
+        );
+        await start(tester);
+        expect(
+          find.textContaining("Ravi saved Sales's attendance first"),
+          findsOneWidget,
+        );
+      });
+
       testWidgets('the first to save owns it and keeps changing it', (
         tester,
       ) async {
@@ -342,6 +361,7 @@ void main() {
         await tap(tester, find.text('Mark everyone present'));
         await tap(tester, find.widgetWithText(FilledButton, 'Save'));
         expect(repo.savedSheet('team-1', today)!.ownedBy, repo.phone);
+        expect(repo.savedSheet('team-1', today)!.ownedByName, repo.name);
         // Let the "saved" message go, so it doesn't cover Save.
         await tester.pump(const Duration(seconds: 10));
         await tester.pumpAndSettle();

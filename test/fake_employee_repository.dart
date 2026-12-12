@@ -633,6 +633,9 @@ class FakeEmployeeRepository implements EmployeeRepository {
           markedBy: phone,
           ownedBy:
               saved?.ownedBy ?? (isDirector || isAccountant ? null : phone),
+          ownedByName: saved?.ownedBy != null
+              ? saved!.ownedByName
+              : (isDirector || isAccountant ? null : name),
         ),
       );
     _changed();

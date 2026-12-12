@@ -320,6 +320,7 @@ class AttendanceSheet {
     required this.entries,
     this.markedBy = '',
     this.ownedBy,
+    this.ownedByName,
   });
 
   final String teamId;
@@ -339,12 +340,19 @@ class AttendanceSheet {
   /// supervisor to save becomes its owner.
   final String? ownedBy;
 
+  /// The owner's name as it was when they took the day, so it can be shown
+  /// after others have changed every entry. Null on sheets saved before it
+  /// was kept.
+  final String? ownedByName;
+
   /// Whether [phone] (a supervisor without [Perm.attendanceOthers]) is kept
   /// out of this sheet.
   bool lockedFor(String phone) => ownedBy != null && ownedBy != phone;
 
-  /// The owner's name, from an entry they stamped, or null.
+  /// The owner's name: as kept on the sheet, or from an entry they
+  /// stamped, or null.
   String? get ownerName {
+    if (ownedByName case final name? when name.isNotEmpty) return name;
     for (final e in entries.values) {
       if (e.stamp case final s? when s.byPhone == ownedBy && s.byName != '') {
         return s.byName;
@@ -375,6 +383,9 @@ class AttendanceSheet {
       },
       markedBy: data['markedBy'] is String ? data['markedBy'] as String : '',
       ownedBy: data['ownedBy'] is String ? data['ownedBy'] as String : null,
+      ownedByName: data['ownedByName'] is String
+          ? data['ownedByName'] as String
+          : null,
     );
   }
 }
