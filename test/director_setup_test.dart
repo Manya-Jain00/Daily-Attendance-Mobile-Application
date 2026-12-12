@@ -511,6 +511,40 @@ void main() {
       );
     });
 
+    test("the firm's Accountant designation gets the Accountant set, once", () {
+      Map<String, dynamic> saved(Object? perms, {bool marked = false}) => {
+        'name': 'Accountant',
+        'access': 'accountant',
+        'perms': ?perms,
+        if (marked) Designation.accountantSetKey: true,
+      };
+      bool needs(Map<String, dynamic> data, [String id = 'accountant']) =>
+          Designation.needsAccountantSet(id, data);
+      // As made: View only from before Phase 10 (no list), or See only.
+      expect(needs(saved(null)), isTrue);
+      expect(needs(saved(Perm.keysOf(Perm.viewOnly))), isTrue);
+      expect(needs(saved(Perm.keysOf(Perm.seeOnly))), isTrue);
+      // Already switched, or saved by the director since: kept.
+      expect(needs(saved(null, marked: true)), isFalse);
+      expect(needs(saved(Perm.keysOf(Perm.seeOnly), marked: true)), isFalse);
+      // The director's own choice of rights: kept.
+      expect(needs(saved(Perm.keysOf({Perm.attendanceSee}))), isFalse);
+      expect(needs(saved(Perm.keysOf(Perm.accountant))), isFalse);
+      // Only that designation, with Custom access.
+      expect(needs(saved(null), 'hr'), isFalse);
+      expect(needs({...saved(null), 'access': 'supervisor'}), isFalse);
+
+      // Saving it marks it; other designations aren't.
+      expect(
+        accountantDesignation.toMap()[Designation.accountantSetKey],
+        isTrue,
+      );
+      expect(
+        supervisorDesignation.toMap().containsKey(Designation.accountantSetKey),
+        isFalse,
+      );
+    });
+
     test('a designation reads and writes its supervisor tick', () {
       final d = Designation.fromMap('lead', {
         'name': 'Lead',

@@ -40,6 +40,30 @@ class Designation {
   static const supervisorId = 'supervisor';
   static const accountantId = 'accountant';
 
+  /// Saved on the Accountant designation ([accountantId]) once it has the
+  /// Accountant set (2026-12-13), and with every save of it after that, so
+  /// the switch below happens only once.
+  static const accountantSetKey = 'accountantSet';
+
+  /// Whether the firm's Accountant designation, saved as [data], still has
+  /// the rights it was made with, from before the Accountant set: See only
+  /// (with or without the machinery register), or View only from before
+  /// Phase 10 (no list). The director's app then gives it the Accountant
+  /// set by itself, once. Any other choice of the director's is kept.
+  static bool needsAccountantSet(String id, Map<String, dynamic> data) {
+    if (id != accountantId || data['access'] != UserRole.accountant.name) {
+      return false;
+    }
+    if (data[accountantSetKey] == true) return false;
+    final raw = data['perms'];
+    if (raw == null) return true;
+    if (raw is! List) return false;
+    final perms = Perm.setFrom(raw);
+    bool same(Set<Perm> other) =>
+        perms.length == other.length && perms.containsAll(other);
+    return same(Perm.viewOnly) || same(Perm.seeOnly);
+  }
+
   static Designation? fromMap(String id, Map<String, dynamic> data) {
     final name = data['name'];
     final access = UserRole.tryParse(data['access']);
@@ -76,6 +100,9 @@ class Designation {
     'name': name.trim(),
     'access': access.name,
     'perms': Perm.keysOf(allowedFor(access, perms)),
+    // Once saved by the new app (by the director, or the switch above),
+    // the Accountant designation is never switched by itself again.
+    if (id == accountantId) accountantSetKey: true,
   };
 
   Designation copyWith({String? name, UserRole? access, Set<Perm>? perms}) =>

@@ -534,7 +534,11 @@ service cloud.firestore {
       // changes and deletes them. canSeePay is from before Phase 10.
       match /designations/{designationId} {
         function validDesignation(data) {
-          return data.keys().hasOnly(['name', 'access', 'canSeePay', 'perms'])
+          return data.keys().hasOnly(['name', 'access', 'canSeePay', 'perms',
+                                      'accountantSet'])
+            // The Accountant designation, once it has the Accountant set
+            // (2026-12-13): it isn't switched by itself again.
+            && (!('accountantSet' in data) || data.accountantSet == true)
             && data.name is string
             && data.name.trim().size() > 0
             && data.name.size() <= 40

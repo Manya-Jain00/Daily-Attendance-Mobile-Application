@@ -166,6 +166,7 @@ class FirestoreCompanyRepository implements CompanyRepository {
 
   @override
   Future<void> setUpDesignations() => guardFirestore(() async {
+    await _giveAccountantSet();
     final owner = await _ownerPhone();
     final people = await _companyUsers.get();
     final waiting = [
@@ -186,7 +187,7 @@ class FirestoreCompanyRepository implements CompanyRepository {
         id: Designation.accountantId,
         name: names.accountant.title,
         access: UserRole.accountant,
-        perms: Perm.seeOnly,
+        perms: Perm.accountant,
       ),
     };
     final existing = await _designations.get();
@@ -211,6 +212,19 @@ class FirestoreCompanyRepository implements CompanyRepository {
     }
     await batch.commit();
   });
+
+  /// The firm's Accountant designation still has the rights it was made
+  /// with (See only, or View only from before Phase 10): it gets the
+  /// Accountant set, and so does everyone with it, once (decided
+  /// 2026-12-13). The director can change it in Personnel as before.
+  Future<void> _giveAccountantSet() async {
+    final doc = await _designations.doc(Designation.accountantId).get();
+    final data = doc.data();
+    if (data == null || !Designation.needsAccountantSet(doc.id, data)) return;
+    final designation = Designation.fromMap(doc.id, data);
+    if (designation == null) return;
+    await updateDesignation(designation.copyWith(perms: Perm.accountant));
+  }
 
   Stream<List<AppUser>> _watchRole(UserRole role) => friendlyErrors(
     _companyUsers

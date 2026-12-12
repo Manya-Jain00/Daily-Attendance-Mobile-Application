@@ -2123,6 +2123,9 @@ describe('custom access (Phase 10)', () => {
     await assertFails(setDoc(c1('designations', 'hr')(db), { name: 'HR', access: 'accountant', perms: ['everything'] }));
     await assertFails(setDoc(c1('designations', 'hr')(db), { name: 'HR', access: 'accountant', perms: 'people.see' }));
     await assertFails(setDoc(c1('designations', 'hr')(db), { name: 'HR', access: 'supervisor', perms: ['people.see'] }));
+    // The Accountant designation's marker (2026-12-13): only true.
+    await assertSucceeds(setDoc(c1('designations', 'accountant')(db), { name: 'Accountant', access: 'accountant', perms: ['people.see'], accountantSet: true }));
+    await assertFails(setDoc(c1('designations', 'accountant')(db), { name: 'Accountant', access: 'accountant', perms: ['people.see'], accountantSet: false }));
     // Phase 20: Supervisor access can only have 'attendance.others'.
     await assertSucceeds(setDoc(c1('designations', 'lead')(db), { name: 'Lead', access: 'supervisor', perms: ['attendance.others'] }));
     await assertFails(setDoc(c1('designations', 'lead')(db), { name: 'Lead', access: 'supervisor', perms: ['attendance.others', 'attendance.edit'] }));
