@@ -675,7 +675,7 @@ Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulato
 - [x] **A supervisor who still has machines can be deactivated or deleted, with a warning** (director, 2026-12-11): "Suresh still has 3 Drills (M-0004). Deactivate anyway?" The machines stay listed under them, with their name, until the accountant records them as returned, lost or broken
 
 ### Phase 19: Machinery totals across purchases
-Suggested by the director 2026-12-11; built 2026-12-12 and its rules deployed; the check on the emulator and the release are left. Until now each purchase is its own machine entry with its own ID. Buying 7 sticks gives M-0003; buying 5 more two days later gives M-0007. The Machines tab lists them as two rows, and nothing shows that there are **12 sticks** in all, or how many of them are in the store.
+Suggested by the director 2026-12-11; built, checked on the emulator and its rules deployed 2026-12-12; the release is left. Until now each purchase is its own machine entry with its own ID. Buying 7 sticks gives M-0003; buying 5 more two days later gives M-0007. The Machines tab lists them as two rows, and nothing shows that there are **12 sticks** in all, or how many of them are in the store.
 
 Two ways to do it:
 - **A. Buy more of the same machine (chosen):** each kind of machine has **one ID**. On a machine's page, **Buy more** adds a purchase (quantity, date, total price, supplier, bill photo) under the same ID. The machine shows the totals (12 bought: 7 on 1 Dec, 5 on 3 Dec), and issuing takes from all 12 without asking which purchase. Adding a machine first offers the names already in the register, so "Stick" isn't added again as "Sticks"
@@ -688,7 +688,7 @@ Two ways to do it:
 - [x] **Excel:** the Machines sheet has one line per kind with the totals (and an **average price per machine** formula), and a **Purchases** sheet with every purchase (its price per machine as a formula, and "Entered as" M-0007 for one from a joined entry). The Issues sheet is now the third
 - [x] Security rules, rules tests (5 new, all 137 pass) and app tests (7 new, all 252 pass)
 - [x] **Deploy the rules** (deployed 2026-12-12; `firebase deploy --only firestore:rules`) before anyone uses an app with Phase 19: Buy more and joining are refused by the old rules. The new rules still accept everything the 1.1.0 app does
-- [ ] Check on the emulator: buy 7 sticks, then 5 more, see 12 in all, issue 9, see 3 in the store; add "Sticks" and get offered Buy more; join an old entry into another as the director
+- [x] Check on the emulator (2026-12-12, new test company "Test Firm", live rules): bought 7 sticks, then 5 more (12 in 2 purchases, ₹6,500, average ₹541.67, ₹500 and ₹600 each); issued 9 to a supervisor (more than the first 7, so the rules counted all 12), 3 left in the store; typing "Sticks" offered Buy more of M-0001, and saving it asked first; added it anyway as M-0002 (2), then joined it into M-0001 as the director: "(was M-0002)", 14 in 3 purchases, 5 in store, 9 out, its purchase "Entered as M-0002", and M-0002 gone from the list
 
 **How it works:**
 - A machine entry is now one **kind** of machine. Its first purchase is saved with it, as before; **Buy more** adds the others to a `purchases` map on it (added only, like notes), and keeps a running `bought` total on it so the rules can check an issue against all of them
