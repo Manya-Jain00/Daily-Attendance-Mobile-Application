@@ -1065,21 +1065,93 @@ service cloud.firestore {
             && machineId == machineIdFor(getAfter(counterPath()).data.last);
         }
 
+        // Buy more (Phase 19): one new purchase, the others exactly as they
+        // were (like notes; lastPurchaseId names the new one), and bought
+        // goes up by its quantity. Not on an entry joined into another.
+        function purchaseAdded(before, after) {
+          let added = after.purchases.diff(before.get('purchases', {}));
+          let p = after.purchases[after.lastPurchaseId];
+          return after.diff(before).affectedKeys()
+                   .hasOnly(['purchases', 'lastPurchaseId', 'bought'])
+            && !('joinedInto' in before)
+            && after.purchases is map
+            && after.purchases.size() <= 100
+            && after.lastPurchaseId is string
+            && after.lastPurchaseId.matches('^[A-Za-z0-9]{1,40}$')
+            && added.addedKeys() == [after.lastPurchaseId].toSet()
+            && added.changedKeys().size() == 0
+            && added.removedKeys().size() == 0
+            && p.keys().hasOnly(['quantity', 'date', 'totalPrice', 'supplier',
+                                 'byPhone', 'byName', 'at'])
+            && p.quantity is int
+            && p.quantity >= 1
+            && p.quantity <= 10000
+            && validPastDate(p.date)
+            && p.totalPrice is number
+            && p.totalPrice >= 0
+            && p.totalPrice <= 100000000
+            && (!('supplier' in p) || validName(p.supplier))
+            && stampedNow(p)
+            && after.bought == before.get('bought', before.quantity) + p.quantity;
+        }
+
+        // Joining (Phase 19, director access): this entry takes in
+        // lastJoinedId, with the entries joined into that one, and counts
+        // its machines; that entry says, in the same write, that it was
+        // joined into this one. Neither was joined away before.
+        function joinTakenIn(before, after) {
+          let from = after.lastJoinedId;
+          let fromBefore = get(machinePath(from)).data;
+          return after.diff(before).affectedKeys()
+                   .hasOnly(['joinedIds', 'lastJoinedId', 'bought'])
+            && !('joinedInto' in before)
+            && from is string
+            && from != machineId
+            && !('joinedInto' in fromBefore)
+            && getAfter(machinePath(from)).data.get('joinedInto', '') == machineId
+            && after.joinedIds == before.get('joinedIds', [])
+                 .concat([from]).concat(fromBefore.get('joinedIds', []))
+            && after.joinedIds.size() <= 50
+            && after.bought == before.get('bought', before.quantity)
+                 + fromBefore.get('bought', fromBefore.quantity);
+        }
+
+        function joinedAway(before, after) {
+          return after.diff(before).affectedKeys().hasOnly(['joinedInto'])
+            && !('joinedInto' in before)
+            && after.joinedInto is string
+            && after.joinedInto != machineId
+            && getAfter(machinePath(after.joinedInto)).data
+                 .get('lastJoinedId', '') == machineId;
+        }
+
         allow read: if seesMachinery();
         allow create: if can(companyId, 'machinery.add')
           && isNextId()
           && validMachine(request.resource.data);
-        allow update: if can(companyId, 'machinery.add')
-          && noteAdded(resource.data, request.resource.data);
+        allow update: if (can(companyId, 'machinery.add')
+                          && (noteAdded(resource.data, request.resource.data)
+                              || purchaseAdded(resource.data, request.resource.data)))
+          || (isDirectorOf(companyId)
+              && (joinTakenIn(resource.data, request.resource.data)
+                  || joinedAway(resource.data, request.resource.data)));
         allow delete: if isDirectorOf(companyId);
       }
 
-      // The photo of a machine's bill, kept apart so the list stays light.
-      // Added with the machine or later, never changed.
+      // A later purchase's bill is kept as "M-0003~{purchase id}".
+      function purchaseBillOf(billId) {
+        return billId.matches('^M-[0-9]+~[A-Za-z0-9]{1,40}$')
+          && existsAfter(machinePath(billId.split('~')[0]))
+          && billId.split('~')[1]
+               in getAfter(machinePath(billId.split('~')[0])).data.get('purchases', {});
+      }
+
+      // The photo of a purchase's bill, kept apart so the list stays light.
+      // Added with the purchase or later, never changed.
       match /machineBills/{machineId} {
         allow read: if seesMachinery();
         allow create: if can(companyId, 'machinery.add')
-          && existsAfter(machinePath(machineId))
+          && (existsAfter(machinePath(machineId)) || purchaseBillOf(machineId))
           && request.resource.data.keys().hasOnly(['photo', 'byPhone', 'at'])
           && request.resource.data.photo is bytes
           && request.resource.data.photo.size() <= 800 * 1024
@@ -1098,9 +1170,11 @@ service cloud.firestore {
             && data.machineId is string
             && exists(machinePath(data.machineId))
             && data.machineName == machine.name
+            // Phase 19: issued from the kind it was joined into instead.
+            && !('joinedInto' in machine)
             && data.quantity is int
             && data.quantity >= 1
-            && data.quantity <= machine.quantity
+            && data.quantity <= machine.get('bought', machine.quantity)
             && validPastDate(data.date)
             && data.date >= machine.purchaseDate
             && validPhone(data.supervisorPhone)

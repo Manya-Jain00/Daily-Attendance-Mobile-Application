@@ -141,7 +141,7 @@ void main() {
 
     test('where the machines are: bought = store + out + lost + broken', () {
       final m = machine('M-0001', quantity: 10);
-      final stock = MachineStock.of(m, [
+      final stock = MachineStock.of(MachineKind(m), [
         issue(
           'i1',
           quantity: 4,
@@ -162,6 +162,72 @@ void main() {
         stock.summary,
         '10 bought · 4 in store · 4 out · 1 lost · 1 broken',
       );
+    });
+
+    test('a kind: every purchase, joined entries, and their issues', () {
+      final m3 = Machine.fromMap('M-0003', {
+        'name': 'Stick',
+        'quantity': 7,
+        'purchaseDate': '2026-12-01',
+        'totalPrice': 3500,
+        'byPhone': '+919800000009',
+        'purchases': {
+          'p1': {
+            'quantity': 5,
+            'date': '2026-12-03',
+            'totalPrice': 3000,
+            'supplier': 'Gupta',
+          },
+          'bad': {'quantity': 0, 'date': '2026-12-03', 'totalPrice': 1},
+        },
+        'joinedIds': ['M-0007'],
+        'bought': 14,
+      })!;
+      expect(m3.purchases.single.billId, 'M-0003~p1');
+      expect(m3.bought, 14);
+      final m7 = Machine.fromMap('M-0007', {
+        'name': 'Sticks',
+        'quantity': 2,
+        'purchaseDate': '2026-11-20',
+        'totalPrice': 1000,
+        'joinedInto': 'M-0003',
+      })!;
+      final kinds = MachineKind.group([m7, m3, machine('M-0001')]);
+      expect(kinds.map((k) => k.id), ['M-0001', 'M-0003']);
+      final k = kinds.last;
+      expect(k.ids, ['M-0003', 'M-0007']);
+      expect(k.wasText, '(was M-0007)');
+      expect(k.bought, 14);
+      expect(k.totalPrice, 7500);
+      expect(k.averagePrice, 535.71);
+      expect(k.purchases.map((p) => p.billId), [
+        'M-0007',
+        'M-0003',
+        'M-0003~p1',
+      ]);
+      expect(k.boughtText, startsWith('14 bought: 2 on '));
+      expect(MachineKind.find([m7, m3], 'M-0007')!.id, 'M-0003');
+      final stock = MachineStock.of(k, [
+        issue('i1', machineId: 'M-0003', quantity: 9),
+        issue('i2', machineId: 'M-0007', quantity: 2),
+        issue('i3', machineId: 'M-0001', quantity: 1),
+      ]);
+      expect(stock.out, 11);
+      expect(stock.inStore, 3);
+    });
+
+    test('names spelled a little differently are spotted', () {
+      expect(MachineKind.nameKey(' Sticks '), 'stick');
+      expect(MachineKind.nameKey('Drill machines'), 'drillmachine');
+      expect(MachineKind.nameKey('Boxes'), 'box');
+      final kinds = MachineKind.group([
+        machine('M-0001', name: 'Stick'),
+        machine('M-0002', name: 'Drill machine'),
+      ]);
+      expect(MachineKind.like(kinds, 'sticks').map((k) => k.id), ['M-0001']);
+      expect(MachineKind.like(kinds, 'drill').map((k) => k.id), ['M-0002']);
+      expect(MachineKind.like(kinds, 'd'), isEmpty);
+      expect(MachineKind.like(kinds, 'Mixer'), isEmpty);
     });
 
     test('issue entries read back with their returns and notes', () {
@@ -240,22 +306,29 @@ void main() {
       );
     });
 
-    test('a Machines sheet with the price per machine as a formula', () {
+    test('a Machines sheet with the average price as a formula', () {
       final sheet = files['xl/worksheets/sheet1.xml']!;
       expect(files['xl/workbook.xml'], contains('name="Machines"'));
-      expect(sheet, contains('Price per machine'));
+      expect(sheet, contains('Average price per machine'));
       // M-0001 is first, on row 2.
       expect(sheet.indexOf('M-0001'), lessThan(sheet.indexOf('M-0002')));
-      expect(sheet, contains('<f>IF(C2=0,0,E2/C2)</f>'));
+      expect(sheet, contains('<f>IF(D2=0,0,E2/D2)</f>'));
       expect(sheet, contains('<v>10500</v>'));
       expect(sheet, contains('Note by Meena: Price should be ₹40,000'));
-      expect(sheet, contains('Sharma Tools'));
       // The totals add up the machines.
-      expect(sheet, contains('<f>SUM(C2:C3)</f>'));
+      expect(sheet, contains('<f>SUM(D2:D3)</f>'));
+    });
+
+    test('a Purchases sheet with each purchase and its price per machine', () {
+      final sheet = files['xl/worksheets/sheet2.xml']!;
+      expect(files['xl/workbook.xml'], contains('name="Purchases"'));
+      expect(sheet, contains('Sharma Tools'));
+      expect(sheet, contains('<f>IF(E2=0,0,F2/E2)</f>'));
+      expect(sheet, contains('<f>SUM(E2:E3)</f>'));
     });
 
     test('an Issues sheet with what happened and what is still out', () {
-      final sheet = files['xl/worksheets/sheet2.xml']!;
+      final sheet = files['xl/worksheets/sheet3.xml']!;
       expect(files['xl/workbook.xml'], contains('name="Issues"'));
       expect(sheet, contains('Sector 122'));
       expect(sheet, contains('Ravi'));
@@ -336,7 +409,7 @@ void main() {
       expect(find.text('4 bought · 4 in store'), findsOneWidget);
 
       // A wrong one deleted doesn't free its ID.
-      await repo.deleteMachine('M-0001');
+      await repo.deleteMachine(MachineKind(repo.machines.single));
       await tap(tester, find.text('Add machine'));
       await fill(tester, 'Machine', 'Mixer');
       await fill(tester, 'Total price (for all of them)', '9000');
@@ -647,6 +720,163 @@ void main() {
       expect(find.textContaining('To you · Sector 122'), findsOneWidget);
       expect(find.byTooltip('More for this issue entry'), findsNothing);
       expect(find.byTooltip('Share as Excel'), findsNothing);
+    });
+
+    // ---- Phase 19: totals across purchases ------------------------------
+
+    testWidgets('Buy more adds a purchase under the same ID: 7 + 5 = 12', (
+      tester,
+    ) async {
+      repo.machines.add(
+        machine('M-0001', name: 'Stick', quantity: 7, price: 3500),
+      );
+      await openPage(tester);
+      await tap(tester, find.text('Stick · M-0001'));
+      await tap(tester, find.text('Buy more'));
+      expect(
+        find.text(
+          '7 bought so far. This purchase is added to them, '
+          'with its own date, price, supplier and bill.',
+        ),
+        findsOneWidget,
+      );
+      // No name: it's the same machine.
+      expect(find.widgetWithText(TextFormField, 'Machine'), findsNothing);
+      await fill(tester, 'Quantity bought', '5');
+      await fill(tester, 'Total price (for all of them)', '3000');
+      picker.next = png;
+      await tap(tester, find.text('Add photo'));
+      await tap(tester, find.text('Gallery'));
+      await tap(tester, find.text('Save purchase'));
+      expect(find.text('Add 5 × Stick to M-0001?'), findsOneWidget);
+      expect(
+        find.textContaining('M-0001 will then have 12 in all'),
+        findsOneWidget,
+      );
+      await tap(tester, find.text('Save'));
+
+      expect(find.text('Added 5 to M-0001.'), findsOneWidget);
+      final m = repo.machines.single;
+      expect(m.purchases.single.quantity, 5);
+      expect(m.bought, 12);
+      expect(repo.machineBills['M-0001~p1'], png);
+      // The machine's page: the totals and both purchases, each with its
+      // own price per machine.
+      expect(find.text('12 in 2 purchases'), findsOneWidget);
+      expect(find.text('₹6,500'), findsOneWidget);
+      expect(find.text('Average per machine'), findsOneWidget);
+      expect(find.textContaining('₹500 each'), findsOneWidget);
+      expect(find.textContaining('₹600 each'), findsOneWidget);
+      // The first purchase has no bill: it can still be added.
+      expect(find.text("Add the bill's photo"), findsOneWidget);
+      expect(find.text('See the bill'), findsOneWidget);
+
+      // Issue 9 of the 12: 3 are left in the store.
+      await tap(tester, find.text('Issue to a supervisor'));
+      expect(find.text('12 in the store'), findsOneWidget);
+      await fill(tester, 'Quantity', '9');
+      await tap(tester, find.byType(DropdownButtonFormField<AppUser>));
+      await tap(tester, find.text('Ravi').last);
+      await tap(tester, find.text('Issue'));
+      expect(
+        find.textContaining('3 will be left in the store'),
+        findsOneWidget,
+      );
+      await tap(tester, find.text('Save'));
+      expect(repo.machineIssues.single.machineId, 'M-0001');
+      await tap(tester, find.byTooltip('Back'));
+      expect(find.text('12 bought · 3 in store · 9 out'), findsOneWidget);
+    });
+
+    testWidgets('adding a name already in the register offers Buy more', (
+      tester,
+    ) async {
+      repo.machines.add(machine('M-0001', name: 'Stick', quantity: 7));
+      await openPage(tester);
+      await tap(tester, find.text('Add machine'));
+      await fill(tester, 'Machine', 'Sticks');
+      await tester.pumpAndSettle();
+      expect(find.text('Already in the register'), findsOneWidget);
+      expect(find.text('Stick · M-0001'), findsWidgets);
+
+      // Saving it anyway asks first.
+      await fill(tester, 'Total price (for all of them)', '100');
+      await tap(tester, find.text('Save machine'));
+      expect(find.text('Stick is already in the register'), findsOneWidget);
+      await tap(tester, find.text('Buy more of M-0001'));
+      expect(
+        find.text(
+          '7 bought so far. This purchase is added to them, '
+          'with its own date, price, supplier and bill.',
+        ),
+        findsOneWidget,
+      );
+      await fill(tester, 'Quantity bought', '5');
+      await fill(tester, 'Total price (for all of them)', '3000');
+      await tap(tester, find.text('Save purchase'));
+      await tap(tester, find.text('Save'));
+      // Both forms close: back on the register.
+      expect(find.text('Added 5 to M-0001.'), findsOneWidget);
+      expect(find.text('12 bought · 12 in store'), findsOneWidget);
+      expect(repo.machines, hasLength(1));
+    });
+
+    testWidgets('a new machine anyway, when it is another one', (tester) async {
+      repo
+        ..machines.add(machine('M-0001', name: 'Drill'))
+        ..lastMachineNumber = 1;
+      await openPage(tester);
+      await tap(tester, find.text('Add machine'));
+      await fill(tester, 'Machine', 'Drills');
+      await tester.pumpAndSettle();
+      await fill(tester, 'Total price (for all of them)', '100');
+      await tap(tester, find.text('Save machine'));
+      await tap(tester, find.text('Add as a new machine'));
+      await tap(tester, find.text('Save'));
+      expect(find.text('Saved as M-0002.'), findsOneWidget);
+      expect(repo.machines.map((m) => m.id), ['M-0001', 'M-0002']);
+    });
+
+    testWidgets('the director joins an old entry into another', (tester) async {
+      repo
+        ..isAccountant = false
+        ..isDirector = true;
+      repo.machines.addAll([
+        machine('M-0003', name: 'Stick', quantity: 7, price: 3500),
+        machine('M-0007', name: 'Sticks', quantity: 5, price: 3000),
+      ]);
+      repo.machineIssues.add(issue('i1', machineId: 'M-0007', quantity: 2));
+      await openPage(tester);
+      await tap(tester, find.text('Sticks · M-0007'));
+      await tap(tester, find.byTooltip('Join into another machine'));
+      await tap(tester, find.byType(DropdownButtonFormField<String>));
+      await tap(tester, find.text('Stick · M-0003 (7)').last);
+      expect(find.textContaining('then has 12 in all'), findsOneWidget);
+      expect(find.textContaining("can't be undone"), findsOneWidget);
+      await tap(tester, find.text('Join'));
+
+      expect(find.text('M-0007 joined into M-0003.'), findsOneWidget);
+      expect(
+        repo.machines.firstWhere((m) => m.id == 'M-0007').joinedInto,
+        'M-0003',
+      );
+      // The page now shows M-0003, with M-0007's purchase and issue entry.
+      expect(find.text('(was M-0007)'), findsOneWidget);
+      expect(find.text('12 in 2 purchases'), findsOneWidget);
+      expect(find.text('Entered as M-0007'), findsOneWidget);
+      expect(find.text('2 with them'), findsOneWidget);
+      await tap(tester, find.byTooltip('Back'));
+      expect(find.text('Stick · M-0003 · (was M-0007)'), findsOneWidget);
+      expect(find.text('12 bought · 10 in store · 2 out'), findsOneWidget);
+      expect(find.textContaining('M-0007 ·'), findsNothing);
+    });
+
+    testWidgets('only director access joins', (tester) async {
+      repo.machines.addAll([machine('M-0001'), machine('M-0002')]);
+      await openPage(tester);
+      await tap(tester, find.text('Drill machine · M-0001'));
+      expect(find.byTooltip('Join into another machine'), findsNothing);
+      expect(find.text('Buy more'), findsOneWidget);
     });
   });
 

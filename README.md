@@ -675,17 +675,28 @@ Suggested by the director 2026-12-11; built 2026-12-12, the check on the emulato
 - [x] **A supervisor who still has machines can be deactivated or deleted, with a warning** (director, 2026-12-11): "Suresh still has 3 Drills (M-0004). Deactivate anyway?" The machines stay listed under them, with their name, until the accountant records them as returned, lost or broken
 
 ### Phase 19: Machinery totals across purchases
-Suggested by the director 2026-12-11; not started. Today each purchase is its own machine entry with its own ID. Buying 7 sticks gives M-0003; buying 5 more two days later gives M-0007. The Machines tab lists them as two rows, and nothing shows that there are **12 sticks** in all, or how many of them are in the store.
+Suggested by the director 2026-12-11; built 2026-12-12, deploying the rules, the check on the emulator and the release are left. Until now each purchase is its own machine entry with its own ID. Buying 7 sticks gives M-0003; buying 5 more two days later gives M-0007. The Machines tab lists them as two rows, and nothing shows that there are **12 sticks** in all, or how many of them are in the store.
 
 Two ways to do it:
 - **A. Buy more of the same machine (chosen):** each kind of machine has **one ID**. On a machine's page, **Buy more** adds a purchase (quantity, date, total price, supplier, bill photo) under the same ID. The machine shows the totals (12 bought: 7 on 1 Dec, 5 on 3 Dec), and issuing takes from all 12 without asking which purchase. Adding a machine first offers the names already in the register, so "Stick" isn't added again as "Sticks"
 - **B. Keep separate IDs, add up by name:** every purchase keeps its own ID, as now, and the Machines tab adds up entries with the same name ("Stick · 12 in all · M-0003, M-0007"). Simpler, but a different spelling counts as a different machine, and the accountant still picks which ID to issue from
 
-- [ ] **Totals for each kind:** bought, in store, out with supervisors, lost and broken, across every purchase, on the Machines tab and the machine's page
-- [ ] **Each purchase keeps** its own date, quantity, price (so the price per machine for each purchase), supplier and bill, and can't be changed, as now (notes for mistakes)
-- [ ] **Old entries:** each existing machine stays as it is until the director joins it into another (below)
-- [ ] **Excel:** the Machines sheet has one line per kind with the totals, and a **Purchases** sheet with every purchase
-- [ ] Security rules, rules tests, app tests, and a check on the emulator: buy 7 sticks, then 5 more, see 12 in all, issue 9, see 3 in the store
+- [x] **Totals for each kind:** bought, in store, out with supervisors, lost and broken, across every purchase, on the Machines tab and the machine's page. *The page shows "12 in 2 purchases", the total price and the **average** per machine, then a **Purchases** list (each with its own price per machine and bill) with **Buy more** next to it*
+- [x] **Each purchase keeps** its own date, quantity, price (so the price per machine for each purchase), supplier and bill, and can't be changed, as now (notes for mistakes)
+- [x] **Adding a machine offers the names already in the register:** as the name is typed, "Already in the register: Stick · M-0003, 7 bought" with **Buy more**. Saving a name that is the same apart from spelling ("Sticks", "stick ") asks first: **Buy more of M-0003** or **Add as a new machine**
+- [x] **Old entries:** each existing machine stays as it is until the director joins it into another (below)
+- [x] **Excel:** the Machines sheet has one line per kind with the totals (and an **average price per machine** formula), and a **Purchases** sheet with every purchase (its price per machine as a formula, and "Entered as" M-0007 for one from a joined entry). The Issues sheet is now the third
+- [x] Security rules, rules tests (5 new, all 137 pass) and app tests (7 new, all 252 pass)
+- [ ] **Deploy the rules** (`firebase deploy --only firestore:rules`) before anyone uses an app with Phase 19: Buy more and joining are refused by the old rules. The new rules still accept everything the 1.1.0 app does
+- [ ] Check on the emulator: buy 7 sticks, then 5 more, see 12 in all, issue 9, see 3 in the store; add "Sticks" and get offered Buy more; join an old entry into another as the director
+
+**How it works:**
+- A machine entry is now one **kind** of machine. Its first purchase is saved with it, as before; **Buy more** adds the others to a `purchases` map on it (added only, like notes), and keeps a running `bought` total on it so the rules can check an issue against all of them
+- A later purchase's bill is kept as `machineBills/M-0003~{purchase}`; the first one's stays `machineBills/M-0003`
+- **Joining** (director access, the merge icon on a machine's page): M-0007 is marked "joined into M-0003", and M-0003 lists M-0007 and counts its machines. Nothing else moves: M-0007's purchase, bill, notes and issue entries stay where they are and are counted under M-0003, so returns on its old issue entries still work. M-0007 disappears from the Machines tab; opening it shows M-0003. An entry that had others joined into it brings them along. It can't be undone
+- New issues are always made from the kind's own ID (M-0003). The rules refuse issuing from, or buying more of, an entry that was joined away
+- Issuing is allowed from the first purchase date of the kind's own entry (as before). Joining an older entry into a newer one doesn't make earlier dates possible
+- **Old app:** an accountant on 1.1.0 sees only each entry's first purchase, so its "in store" would be wrong after Buy more, and it shows joined entries separately (issuing from one is refused). The accountant should update before anyone uses Buy more or joins
 
 **Settled with the director (2026-12-11):**
 - [x] **A: one ID per kind of machine, with Buy more**
@@ -730,8 +741,8 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 15   ← supervisor visits to several teams (built)
                                         → 16   ← borrowing a worker for some hours (built)
                                         → 17   ← workers with no team, and search (built)
-                                        → 18   ← machinery issued to a supervisor (suggested)
-                                        → 19   ← machinery totals across purchases (suggested)
+                                        → 18   ← machinery issued to a supervisor (built)
+                                        → 19   ← machinery totals across purchases (built)
                                         → 20   ← machinery chat (suggested)
 ```
 

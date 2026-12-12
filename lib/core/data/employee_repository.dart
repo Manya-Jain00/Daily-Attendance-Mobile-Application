@@ -174,8 +174,9 @@ abstract class EmployeeRepository {
   /// [Perm.machinerySee], and for a supervisor those issued to them only.
   Stream<List<MachineIssue>> watchMachineIssues();
 
-  /// The photo of [machineId]'s bill, or null when none was added.
-  Future<Uint8List?> readMachineBill(String machineId);
+  /// The photo of a purchase's bill ([MachinePurchase.billId]), or null
+  /// when none was added.
+  Future<Uint8List?> readMachineBill(String billId);
 
   /// Adds a machine entry under the next free ID (M-0001, M-0002, …), with
   /// the photo of its [bill] if there is one, stamped with who entered it
@@ -189,16 +190,34 @@ abstract class EmployeeRepository {
     Uint8List? bill,
   });
 
-  /// Adds the bill's photo to a machine entry saved without one
-  /// ([Perm.machineryAdd]). It can't be changed afterwards.
-  Future<void> addMachineBill(String machineId, Uint8List bill);
+  /// Adds the bill's photo to a purchase saved without one
+  /// ([MachinePurchase.billId]; [Perm.machineryAdd]). It can't be changed
+  /// afterwards.
+  Future<void> addMachineBill(String billId, Uint8List bill);
+
+  /// Buy more (Phase 19): adds a purchase to machine entry [machineId],
+  /// with the photo of its [bill] if there is one ([Perm.machineryAdd]).
+  Future<void> addMachinePurchase(
+    String machineId, {
+    required int quantity,
+    required Day date,
+    required double totalPrice,
+    String supplier = '',
+    Uint8List? bill,
+  });
+
+  /// Joins machine entry [machineId] into [intoId] (Phase 19, director
+  /// access only): its purchases, issue entries and notes are counted
+  /// there from now on. Can't be undone.
+  Future<void> joinMachine(String machineId, {required String intoId});
 
   /// Adds a note to a machine entry ([Perm.machineryAdd]).
   Future<void> addMachineNote(String machineId, String text);
 
-  /// Deletes a wrong machine entry, its bill and its issue entries.
-  /// Director access only. Its ID is never used again.
-  Future<void> deleteMachine(String machineId);
+  /// Deletes a wrong kind of machine: its entries (with those joined into
+  /// it), their bills and their issue entries. Director access only. Its
+  /// IDs are never used again.
+  Future<void> deleteMachine(MachineKind kind);
 
   /// Lends [quantity] of [machine] to [supervisor] on [date], noting the
   /// [team] or site it's for when there is one ([Perm.machineryAdd]).

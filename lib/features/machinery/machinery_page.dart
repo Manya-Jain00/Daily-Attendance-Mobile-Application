@@ -91,11 +91,16 @@ class _RegisterPageState extends State<_RegisterPage> {
 
   bool get _canAdd => _repo.can(Perm.machineryAdd);
 
-  Future<void> _add() async {
-    final id = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => AddMachinePage(repository: _repo)),
+  Future<void> _add(List<Machine> machines) async {
+    final message = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => AddMachinePage(
+          repository: _repo,
+          kinds: MachineKind.group(machines),
+        ),
+      ),
     );
-    if (id != null && mounted) showMessage(context, 'Saved as $id.');
+    if (message != null && mounted) showMessage(context, message);
   }
 
   Future<void> _share(List<Machine> machines, List<MachineIssue> issues) async {
@@ -142,9 +147,9 @@ class _RegisterPageState extends State<_RegisterPage> {
                     ),
                 ],
               ),
-              floatingActionButton: _canAdd
+              floatingActionButton: _canAdd && loading == null
                   ? FloatingActionButton.extended(
-                      onPressed: _add,
+                      onPressed: () => _add(machines),
                       icon: const Icon(Icons.add),
                       label: const Text('Add machine'),
                     )
@@ -200,21 +205,24 @@ class _MachineList extends StatelessWidget {
         icon: Icons.construction_outlined,
         title: 'No machines yet',
         message: repository.can(Perm.machineryAdd)
-            ? 'When the firm buys machinery, tap Add machine. Each entry '
-                  'gets its own ID (M-0001, M-0002, …).'
+            ? 'When the firm buys machinery, tap Add machine. Each kind of '
+                  'machine gets its own ID (M-0001, M-0002, …); buying more '
+                  'of one is added to it.'
             : 'Machines the firm buys show here, with where they are.',
       );
     }
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
       children: [
-        for (final m in machines)
+        for (final k in MachineKind.group(machines))
           Card(
             margin: const EdgeInsets.only(top: 8),
             child: ListTile(
-              title: Text('${m.name} · ${m.id}'),
+              title: Text(
+                [k.name, k.id, if (k.wasText.isNotEmpty) k.wasText].join(' · '),
+              ),
               subtitle: Text(
-                MachineStock.of(m, issues).summary,
+                MachineStock.of(k, issues).summary,
                 style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
               ),
               trailing: const Icon(Icons.chevron_right),
@@ -222,7 +230,7 @@ class _MachineList extends StatelessWidget {
                 MaterialPageRoute<void>(
                   builder: (_) => MachineDetailPage(
                     repository: repository,
-                    machineId: m.id,
+                    machineId: k.id,
                   ),
                 ),
               ),
@@ -279,8 +287,9 @@ class _IssueList extends StatelessWidget {
   }
 }
 
-/// One machine entry: its details, the bill, where its machines are, its
-/// notes and its issue entries.
+/// One kind of machine: every purchase (each with its bill), where its
+/// machines are, its notes and its issue entries. Opened for an entry
+/// joined into another, it shows that one.
 class MachineDetailPage extends StatefulWidget {
   const MachineDetailPage({
     super.key,
@@ -299,45 +308,38 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
   EmployeeRepository get _repo => widget.repository;
   late final _machines = _repo.watchMachines();
   late final _issues = _repo.watchMachineIssues();
-  late Future<Uint8List?> _bill = _repo.readMachineBill(widget.machineId);
 
   bool get _canAdd => _repo.can(Perm.machineryAdd);
 
-  Future<void> _addNote(Machine m) async {
+  Future<void> _addNote(MachineKind k) async {
     final text = await showDialog<String>(
       context: context,
-      builder: (_) => NoteDialog(about: '${m.name} (${m.id}).'),
+      builder: (_) => NoteDialog(about: '${k.name} (${k.id}).'),
     );
     if (text == null || text.trim().isEmpty || !mounted) return;
     try {
-      await _repo.addMachineNote(m.id, text);
+      await _repo.addMachineNote(k.id, text);
       if (mounted) showMessage(context, 'Note added.');
     } on DataFailure catch (e) {
       if (mounted) showMessage(context, e.message);
     }
   }
 
-  Future<void> _addBill(Machine m) async {
-    final bill = await pickBillPhoto(context);
-    if (bill == null || !mounted) return;
-    try {
-      await _repo.addMachineBill(m.id, bill);
-      if (!mounted) return;
-      setState(() {
-        _bill = Future.value(bill);
-      });
-      showMessage(context, 'Bill added.');
-    } on DataFailure catch (e) {
-      if (mounted) showMessage(context, e.message);
-    }
+  Future<void> _buyMore(MachineKind k) async {
+    final message = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => AddMachinePage(repository: _repo, buyMoreOf: k),
+      ),
+    );
+    if (message != null && mounted) showMessage(context, message);
   }
 
-  Future<void> _issue(Machine m, MachineStock stock) async {
+  Future<void> _issue(MachineKind k, MachineStock stock) async {
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => IssueMachinePage(
           repository: _repo,
-          machine: m,
+          machine: k,
           inStore: stock.inStore,
         ),
       ),
@@ -345,25 +347,47 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
     if (saved == true && mounted) showMessage(context, 'Issued.');
   }
 
-  Future<void> _delete(Machine m, int issueCount) async {
+  Future<void> _join(MachineKind k, List<Machine> machines) async {
+    final into = await showDialog<String>(
+      context: context,
+      builder: (_) => JoinMachineDialog(
+        repository: _repo,
+        kind: k,
+        others: [
+          for (final o in MachineKind.group(machines))
+            if (o.id != k.id) o,
+        ],
+      ),
+    );
+    if (into != null && mounted) {
+      showMessage(context, '${k.id} joined into $into.');
+    }
+  }
+
+  Future<void> _delete(MachineKind k, int issueCount) async {
+    final ids = k.ids.join(', ');
     final sure = await confirmDelete(
       context,
-      title: 'Delete ${m.id}?',
+      title: 'Delete ${k.id}?',
       message: [
-        '${m.name}, ${m.quantity} bought on ${m.purchaseDate.longLabel}.',
+        '${k.name}, ${k.boughtText}.',
+        if (k.joined.isNotEmpty)
+          'The entries joined into it (${k.joined.map((m) => m.id).join(', ')}) '
+              'go too.',
         if (issueCount > 0)
           'Its $issueCount issue ${issueCount == 1 ? 'entry goes' : 'entries go'} '
               'too.',
-        'The ID ${m.id} is not used again. If something was wrong, add the '
-            'machine again correctly afterwards.',
+        '${k.ids.length == 1 ? 'The ID $ids is' : 'The IDs $ids are'} not used '
+            'again. If something was wrong, add the machine again correctly '
+            'afterwards.',
       ].join(' '),
     );
     if (!sure || !mounted) return;
     try {
-      await _repo.deleteMachine(m.id);
+      await _repo.deleteMachine(k);
       if (!mounted) return;
       Navigator.pop(context);
-      showMessage(context, '${m.id} deleted.');
+      showMessage(context, '${k.id} deleted.');
     } on DataFailure catch (e) {
       if (mounted) showMessage(context, e.message);
     }
@@ -377,46 +401,53 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
         stream: _issues,
         builder: (context, issuesSnap) {
           final loading = loadStateFor([machinesSnap, issuesSnap]);
-          final machine = machinesSnap.data
-              ?.where((m) => m.id == widget.machineId)
-              .firstOrNull;
+          final machines = machinesSnap.data ?? const <Machine>[];
+          final kind = MachineKind.find(machines, widget.machineId);
+          final ids = kind?.ids.toSet() ?? const <String>{};
           final issues = [
             for (final i in issuesSnap.data ?? const <MachineIssue>[])
-              if (i.machineId == widget.machineId) i,
+              if (ids.contains(i.machineId)) i,
           ];
           return Scaffold(
             appBar: BrandAppBar(
-              title: machine?.id ?? widget.machineId,
+              title: kind?.id ?? widget.machineId,
               actions: [
-                if (machine != null && _repo.isDirector)
+                if (kind != null && _repo.isDirector) ...[
+                  IconButton(
+                    tooltip: 'Join into another machine',
+                    icon: const Icon(Icons.merge_type),
+                    onPressed: () => _join(kind, machines),
+                  ),
                   IconButton(
                     tooltip: 'Delete this machine entry',
                     icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _delete(machine, issues.length),
+                    onPressed: () => _delete(kind, issues.length),
                   ),
+                ],
               ],
             ),
             body:
                 loading ??
-                (machine == null
+                (kind == null
                     ? const EmptyState(
                         icon: Icons.construction_outlined,
                         title: 'Not found',
                         message: 'This machine entry was deleted.',
                       )
-                    : _buildBody(machine, issues)),
+                    : _buildBody(kind, issues)),
           );
         },
       ),
     );
   }
 
-  Widget _buildBody(Machine m, List<MachineIssue> issues) {
+  Widget _buildBody(MachineKind k, List<MachineIssue> issues) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
-    final stock = MachineStock.of(m, issues);
+    final stock = MachineStock.of(k, issues);
     final names = namesOf(context);
-    final withEach = MachineStock.bySupervisor(m, issues);
+    final withEach = MachineStock.bySupervisor(k, issues);
+    final purchases = k.purchases;
     Widget fact(String label, String value) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -430,6 +461,15 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
         ],
       ),
     );
+    Widget heading(String text, [Widget? action]) => Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 4),
+      child: Row(
+        children: [
+          Expanded(child: Text(text, style: theme.textTheme.titleSmall)),
+          ?action,
+        ],
+      ),
+    );
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
@@ -439,29 +479,30 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(m.name, style: theme.textTheme.titleLarge),
+                Text(k.name, style: theme.textTheme.titleLarge),
+                if (k.wasText.isNotEmpty)
+                  Text(k.wasText, style: TextStyle(color: muted)),
                 const SizedBox(height: 8),
-                fact('Quantity bought', '${m.quantity}'),
-                fact('Purchase date', m.purchaseDate.longLabel),
-                fact('Total price', moneyText(m.totalPrice)),
-                if (m.quantity > 1)
-                  fact('Price per machine', moneyText(m.pricePerMachine)),
-                if (m.supplier.isNotEmpty) fact('Supplier', m.supplier),
-                const SizedBox(height: 4),
-                Text(
-                  enteredText(m.byPhone, m.byName, m.at, _repo.myPhone),
-                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                fact(
+                  'Quantity bought',
+                  purchases.length == 1
+                      ? '${k.bought}'
+                      : '${k.bought} in ${purchases.length} purchases',
                 ),
-                _BillRow(
-                  bill: _bill,
-                  onAdd: _canAdd ? () => _addBill(m) : null,
-                ),
-                NotesList(notes: m.notes, myPhone: _repo.myPhone),
+                fact('Total price', moneyText(k.totalPrice)),
+                if (k.bought > 1)
+                  fact(
+                    purchases.length == 1
+                        ? 'Price per machine'
+                        : 'Average per machine',
+                    moneyText(k.averagePrice),
+                  ),
+                NotesList(notes: k.notes, myPhone: _repo.myPhone),
                 if (_canAdd)
                   Align(
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
-                      onPressed: () => _addNote(m),
+                      onPressed: () => _addNote(k),
                       icon: const Icon(Icons.sticky_note_2_outlined),
                       label: const Text('Add a note'),
                     ),
@@ -523,7 +564,7 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: stock.inStore > 0
-                        ? () => _issue(m, stock)
+                        ? () => _issue(k, stock)
                         : null,
                     icon: const Icon(Icons.local_shipping_outlined),
                     label: Text(
@@ -537,16 +578,110 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
             ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.only(top: 16, bottom: 4),
-          child: Text('History', style: theme.textTheme.titleSmall),
+        heading(
+          purchases.length == 1 ? 'Purchase' : 'Purchases',
+          _canAdd
+              ? TextButton.icon(
+                  onPressed: () => _buyMore(k),
+                  icon: const Icon(Icons.add_shopping_cart_outlined),
+                  label: const Text('Buy more'),
+                )
+              : null,
         ),
+        for (final p in purchases)
+          _PurchaseCard(
+            key: ValueKey(p.billId),
+            purchase: p,
+            kindId: k.id,
+            repository: _repo,
+          ),
+        heading('History'),
         if (issues.isEmpty)
           Text('Not issued yet.', style: TextStyle(color: muted))
         else
           for (final i in issues)
             IssueCard(issue: i, repository: _repo, showMachine: false),
       ],
+    );
+  }
+}
+
+/// One purchase: how many, when, the price, the supplier, who entered it
+/// and its bill (added here when it has none).
+class _PurchaseCard extends StatefulWidget {
+  const _PurchaseCard({
+    super.key,
+    required this.purchase,
+    required this.kindId,
+    required this.repository,
+  });
+
+  final MachinePurchase purchase;
+
+  /// The kind it is shown under; when it was saved on another entry
+  /// (joined into it), that entry's ID is shown.
+  final String kindId;
+  final EmployeeRepository repository;
+
+  @override
+  State<_PurchaseCard> createState() => _PurchaseCardState();
+}
+
+class _PurchaseCardState extends State<_PurchaseCard> {
+  EmployeeRepository get _repo => widget.repository;
+  late Future<Uint8List?> _bill = _repo.readMachineBill(widget.purchase.billId);
+
+  Future<void> _addBill() async {
+    final bill = await pickBillPhoto(context);
+    if (bill == null || !mounted) return;
+    try {
+      await _repo.addMachineBill(widget.purchase.billId, bill);
+      if (!mounted) return;
+      setState(() {
+        _bill = Future.value(bill);
+      });
+      showMessage(context, 'Bill added.');
+    } on DataFailure catch (e) {
+      if (mounted) showMessage(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final p = widget.purchase;
+    return Card(
+      margin: const EdgeInsets.only(top: 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${p.quantity} bought · ${p.date.longLabel}',
+              style: theme.textTheme.titleSmall,
+            ),
+            Text(
+              [
+                moneyText(p.totalPrice),
+                if (p.quantity > 1) '${moneyText(p.pricePerMachine)} each',
+                if (p.supplier.isNotEmpty) p.supplier,
+              ].join(' · '),
+            ),
+            if (p.machineId != widget.kindId)
+              Text('Entered as ${p.machineId}', style: TextStyle(color: muted)),
+            Text(
+              enteredText(p.byPhone, p.byName, p.at, _repo.myPhone),
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            ),
+            _BillRow(
+              bill: _bill,
+              onAdd: _repo.can(Perm.machineryAdd) ? _addBill : null,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -342,7 +342,7 @@ class FakeEmployeeRepository implements EmployeeRepository {
   final machines = <Machine>[];
   final machineIssues = <MachineIssue>[];
 
-  /// Bill photos by machine ID.
+  /// Bill photos by bill ID (the machine's ID for its first purchase).
   final machineBills = <String, Uint8List>{};
 
   /// The last machine number given out.
@@ -379,8 +379,8 @@ class FakeEmployeeRepository implements EmployeeRepository {
   );
 
   @override
-  Future<Uint8List?> readMachineBill(String machineId) async =>
-      machineBills[machineId];
+  Future<Uint8List?> readMachineBill(String billId) async =>
+      machineBills[billId];
 
   @override
   Future<String> addMachine({
@@ -412,9 +412,58 @@ class FakeEmployeeRepository implements EmployeeRepository {
   }
 
   @override
-  Future<void> addMachineBill(String machineId, Uint8List bill) async {
+  Future<void> addMachineBill(String billId, Uint8List bill) async {
     _failIfAsked();
-    machineBills[machineId] = bill;
+    machineBills[billId] = bill;
+    _changed();
+  }
+
+  @override
+  Future<void> addMachinePurchase(
+    String machineId, {
+    required int quantity,
+    required Day date,
+    required double totalPrice,
+    String supplier = '',
+    Uint8List? bill,
+  }) async {
+    _failIfAsked();
+    final i = machines.indexWhere((m) => m.id == machineId);
+    final m = machines[i];
+    final id = 'p${m.purchases.length + 1}';
+    machines[i] = m.copyWith(
+      purchases: [
+        ...m.purchases,
+        MachinePurchase(
+          id: id,
+          machineId: machineId,
+          quantity: quantity,
+          date: date,
+          totalPrice: totalPrice,
+          supplier: supplier.trim(),
+          byPhone: phone,
+          byName: name,
+          at: machineAt,
+        ),
+      ],
+      bought: m.bought + quantity,
+    );
+    if (bill != null) machineBills['$machineId~$id'] = bill;
+    _changed();
+  }
+
+  @override
+  Future<void> joinMachine(String machineId, {required String intoId}) async {
+    _failIfAsked();
+    final from = machines.indexWhere((m) => m.id == machineId);
+    final into = machines.indexWhere((m) => m.id == intoId);
+    final f = machines[from];
+    final t = machines[into];
+    machines[into] = t.copyWith(
+      joinedIds: [...t.joinedIds, f.id, ...f.joinedIds],
+      bought: t.bought + f.bought,
+    );
+    machines[from] = f.copyWith(joinedInto: intoId);
     _changed();
   }
 
@@ -427,10 +476,13 @@ class FakeEmployeeRepository implements EmployeeRepository {
   }
 
   @override
-  Future<void> deleteMachine(String machineId) async {
-    machines.removeWhere((m) => m.id == machineId);
-    machineIssues.removeWhere((i) => i.machineId == machineId);
-    machineBills.remove(machineId);
+  Future<void> deleteMachine(MachineKind kind) async {
+    final ids = kind.ids.toSet();
+    machines.removeWhere((m) => ids.contains(m.id));
+    machineIssues.removeWhere((i) => ids.contains(i.machineId));
+    for (final p in kind.purchases) {
+      machineBills.remove(p.billId);
+    }
     _changed();
   }
 

@@ -138,11 +138,26 @@ Future<bool> _confirmSave(
     false;
 
 /// Adds a machine entry: name, quantity bought, purchase date, total price,
-/// supplier and a photo of the bill. Pops with its new ID once saved.
+/// supplier and a photo of the bill. Pops with what to tell once saved
+/// ("Saved as M-0001.").
+///
+/// As the name is typed it lists the [kinds] already in the register with
+/// a name like it, so "Sticks" isn't added again next to "Stick": Buy more
+/// adds a purchase to one of them instead (Phase 19).
+///
+/// With [buyMoreOf] it is the Buy more form: no name, and the purchase is
+/// added to that machine.
 class AddMachinePage extends StatefulWidget {
-  const AddMachinePage({super.key, required this.repository});
+  const AddMachinePage({
+    super.key,
+    required this.repository,
+    this.kinds = const [],
+    this.buyMoreOf,
+  });
 
   final EmployeeRepository repository;
+  final List<MachineKind> kinds;
+  final MachineKind? buyMoreOf;
 
   @override
   State<AddMachinePage> createState() => _AddMachinePageState();
@@ -158,6 +173,14 @@ class _AddMachinePageState extends State<AddMachinePage> {
   Uint8List? _bill;
   bool _busy = false;
 
+  MachineKind? get _buyMoreOf => widget.buyMoreOf;
+
+  @override
+  void initState() {
+    super.initState();
+    _name.addListener(() => setState(() {}));
+  }
+
   @override
   void dispose() {
     _name.dispose();
@@ -172,19 +195,71 @@ class _AddMachinePageState extends State<AddMachinePage> {
     if (bill != null && mounted) setState(() => _bill = bill);
   }
 
+  /// Opens Buy more for [kind]; once saved, this page closes too.
+  Future<void> _buyMore(MachineKind kind) async {
+    final message = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) =>
+            AddMachinePage(repository: widget.repository, buyMoreOf: kind),
+      ),
+    );
+    if (message != null && mounted) Navigator.pop(context, message);
+  }
+
+  /// When [name] is already in the register: Buy more of it, or add a new
+  /// machine anyway. False to go back.
+  Future<bool> _checkNotThere(String name) async {
+    final key = MachineKind.nameKey(name);
+    final same = [
+      for (final k in widget.kinds)
+        if (MachineKind.nameKey(k.name) == key) k,
+    ];
+    if (same.isEmpty) return true;
+    final k = same.first;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('${k.name} is already in the register'),
+        content: Text(
+          '${k.id}, ${k.bought} bought. To count these with them, buy more '
+          'of ${k.id} instead of adding a new machine.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'new'),
+            child: const Text('Add as a new machine'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, 'more'),
+            child: Text('Buy more of ${k.id}'),
+          ),
+        ],
+      ),
+    );
+    if (choice == 'more' && mounted) await _buyMore(k);
+    return choice == 'new';
+  }
+
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    final name = _name.text.trim();
+    final kind = _buyMoreOf;
+    final name = kind?.name ?? _name.text.trim();
     final quantity = int.parse(_quantity.text.trim());
     final price = double.parse(_price.text.trim());
     final supplier = _supplier.text.trim();
+    if (kind == null && !await _checkNotThere(name)) return;
+    if (!mounted) return;
     final sure = await _confirmSave(
       context,
-      title: 'Save $quantity × $name?',
+      title: kind == null
+          ? 'Save $quantity × $name?'
+          : 'Add $quantity × $name to ${kind.id}?',
       lines: [
         'Bought on ${_date.longLabel} for ${moneyText(price)}'
             '${quantity > 1 ? ' (${moneyText(price / quantity)} each)' : ''}'
             '${supplier.isEmpty ? '' : ' from $supplier'}.',
+        if (kind != null)
+          '${kind.id} will then have ${kind.bought + quantity} in all.',
         _bill == null
             ? 'No bill photo (it can be added later).'
             : 'With the bill\'s photo.',
@@ -193,15 +268,29 @@ class _AddMachinePageState extends State<AddMachinePage> {
     if (!sure || !mounted) return;
     setState(() => _busy = true);
     try {
-      final id = await widget.repository.addMachine(
-        name: name,
-        quantity: quantity,
-        purchaseDate: _date,
-        totalPrice: price,
-        supplier: supplier,
-        bill: _bill,
-      );
-      if (mounted) Navigator.pop(context, id);
+      final String message;
+      if (kind == null) {
+        final id = await widget.repository.addMachine(
+          name: name,
+          quantity: quantity,
+          purchaseDate: _date,
+          totalPrice: price,
+          supplier: supplier,
+          bill: _bill,
+        );
+        message = 'Saved as $id.';
+      } else {
+        await widget.repository.addMachinePurchase(
+          kind.id,
+          quantity: quantity,
+          date: _date,
+          totalPrice: price,
+          supplier: supplier,
+          bill: _bill,
+        );
+        message = 'Added $quantity to ${kind.id}.';
+      }
+      if (mounted) Navigator.pop(context, message);
     } on DataFailure catch (e) {
       if (mounted) showMessage(context, e.message);
     } finally {
@@ -212,32 +301,68 @@ class _AddMachinePageState extends State<AddMachinePage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
     final bill = _bill;
+    final kind = _buyMoreOf;
+    final like = kind == null
+        ? MachineKind.like(widget.kinds, _name.text)
+        : const <MachineKind>[];
     return Scaffold(
-      appBar: const BrandAppBar(title: 'Add machine'),
+      appBar: BrandAppBar(title: kind == null ? 'Add machine' : 'Buy more'),
       body: Form(
         key: _form,
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            Text(
-              'The app gives it the next ID (M-0001, M-0002, …).',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            if (kind == null) ...[
+              Text(
+                'The app gives it the next ID (M-0001, M-0002, …). To buy '
+                'more of a machine already in the register, open it and tap '
+                'Buy more.',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _name,
-              maxLength: Machine.maxName,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Machine',
-                hintText: 'e.g. Drill machine',
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _name,
+                maxLength: Machine.maxName,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Machine',
+                  hintText: 'e.g. Drill machine',
+                ),
+                validator: (v) =>
+                    (v ?? '').trim().isEmpty ? 'Type what was bought' : null,
               ),
-              validator: (v) =>
-                  (v ?? '').trim().isEmpty ? 'Type what was bought' : null,
-            ),
+              if (like.isNotEmpty) ...[
+                Text(
+                  'Already in the register',
+                  style: theme.textTheme.titleSmall,
+                ),
+                for (final k in like)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    leading: const Icon(Icons.construction_outlined),
+                    title: Text('${k.name} · ${k.id}'),
+                    subtitle: Text('${k.bought} bought'),
+                    trailing: TextButton(
+                      onPressed: _busy ? null : () => _buyMore(k),
+                      child: const Text('Buy more'),
+                    ),
+                  ),
+              ],
+            ] else ...[
+              Text(
+                '${kind.name} · ${kind.id}',
+                style: theme.textTheme.titleMedium,
+              ),
+              Text(
+                '${kind.bought} bought so far. This purchase is added to '
+                'them, with its own date, price, supplier and bill.',
+                style: TextStyle(color: muted),
+              ),
+              const SizedBox(height: 12),
+            ],
             const SizedBox(height: 8),
             TextFormField(
               controller: _quantity,
@@ -319,7 +444,7 @@ class _AddMachinePageState extends State<AddMachinePage> {
             FilledButton.icon(
               onPressed: _busy ? null : _save,
               icon: _busyIcon(_busy, Icons.check),
-              label: const Text('Save machine'),
+              label: Text(kind == null ? 'Save machine' : 'Save purchase'),
             ),
           ],
         ),
@@ -328,7 +453,114 @@ class _AddMachinePageState extends State<AddMachinePage> {
   }
 }
 
-/// Issues some of [machine] to a supervisor, who is responsible for them
+/// Director access joins [kind] into another kind of machine (Phase 19):
+/// asks which, then what moves. Pops with the ID it was joined into.
+class JoinMachineDialog extends StatefulWidget {
+  const JoinMachineDialog({
+    super.key,
+    required this.repository,
+    required this.kind,
+    required this.others,
+  });
+
+  final EmployeeRepository repository;
+  final MachineKind kind;
+
+  /// The kinds it can be joined into.
+  final List<MachineKind> others;
+
+  @override
+  State<JoinMachineDialog> createState() => _JoinMachineDialogState();
+}
+
+class _JoinMachineDialogState extends State<JoinMachineDialog> {
+  MachineKind? _into;
+  bool _busy = false;
+
+  Future<void> _join() async {
+    final into = _into;
+    if (into == null) return;
+    setState(() => _busy = true);
+    try {
+      await widget.repository.joinMachine(widget.kind.id, intoId: into.id);
+      if (mounted) Navigator.pop(context, into.id);
+    } on DataFailure catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        showMessage(context, e.message);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final k = widget.kind;
+    final into = _into;
+    return AlertDialog(
+      title: Text('Join ${k.id} into another machine'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'For the same machine entered twice (like "Stick" and '
+              '"Sticks"). ${k.name} (${k.id}): ${k.bought} bought.',
+            ),
+            const SizedBox(height: 8),
+            if (widget.others.isEmpty)
+              const Text('There is no other machine to join it into.')
+            else
+              DropdownButtonFormField<String>(
+                initialValue: into?.id,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Join it into'),
+                items: [
+                  for (final o in widget.others)
+                    DropdownMenuItem(
+                      value: o.id,
+                      child: Text(
+                        '${o.name} · ${o.id} (${o.bought})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (id) => setState(
+                        () => _into = widget.others
+                            .where((o) => o.id == id)
+                            .firstOrNull,
+                      ),
+              ),
+            if (into != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                '${k.id}\'s purchases, issue entries, returns, losses and '
+                'notes are counted under ${into.id} (${into.name}), which '
+                'then has ${into.bought + k.bought} in all and shows "(was '
+                '${k.id})". ${k.id} is not used again. This can\'t be '
+                'undone.',
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _busy || into == null ? null : _join,
+          child: const Text('Join'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Issues some of [machine] (every purchase of it, Phase 19) to a supervisor, who is responsible for them
 /// wherever they go (Phase 18). One of their teams can be noted, for
 /// information. Pops with true once saved.
 class IssueMachinePage extends StatefulWidget {
@@ -340,7 +572,7 @@ class IssueMachinePage extends StatefulWidget {
   });
 
   final EmployeeRepository repository;
-  final Machine machine;
+  final MachineKind machine;
 
   /// How many are in the store as the page opens.
   final int inStore;
@@ -357,8 +589,8 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
   );
   late final _supervisors = _repo.watchSupervisors();
   late final _teams = _repo.watchTeams();
-  late Day _date = Day.today() < widget.machine.purchaseDate
-      ? widget.machine.purchaseDate
+  late Day _date = Day.today() < widget.machine.firstIssueDate
+      ? widget.machine.firstIssueDate
       : Day.today();
   AppUser? _supervisor;
 
@@ -407,7 +639,7 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
       if (!sure || !mounted) return;
       setState(() => _busy = true);
       await _repo.issueMachine(
-        machine: m,
+        machine: m.main,
         quantity: quantity,
         date: _date,
         supervisor: supervisor,
@@ -472,7 +704,7 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
                   _DateTile(
                     label: 'Date issued',
                     day: _date,
-                    first: m.purchaseDate,
+                    first: m.firstIssueDate,
                     enabled: !_busy,
                     onChanged: (d) => setState(() => _date = d),
                   ),

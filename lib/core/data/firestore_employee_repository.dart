@@ -473,12 +473,11 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
   }
 
   @override
-  Future<Uint8List?> readMachineBill(String machineId) =>
-      guardFirestore(() async {
-        final doc = await _machineBills.doc(machineId).get();
-        final photo = doc.data()?['photo'];
-        return photo is Blob ? photo.bytes : null;
-      });
+  Future<Uint8List?> readMachineBill(String billId) => guardFirestore(() async {
+    final doc = await _machineBills.doc(billId).get();
+    final photo = doc.data()?['photo'];
+    return photo is Blob ? photo.bytes : null;
+  });
 
   /// In a transaction with the counter, so two people adding at once get
   /// different IDs; the rules check the ID is the next one.
@@ -517,11 +516,75 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
   };
 
   @override
-  Future<void> addMachineBill(String machineId, Uint8List bill) =>
-      guardFirestore(
-        () => _machineBills.doc(machineId).set({
+  Future<void> addMachineBill(String billId, Uint8List bill) => guardFirestore(
+    () => _machineBills.doc(billId).set({'photo': Blob(bill), ..._billStamp()}),
+  );
+
+  /// How many [data]'s entry counts: `bought` once it has one, else its
+  /// first purchase (entries from before Phase 19).
+  static int _boughtOf(Map<String, dynamic>? data) =>
+      ((data?['bought'] ?? data?['quantity']) as num?)?.toInt() ?? 0;
+
+  /// Like notes: a map keyed by a new id, `lastPurchaseId` naming the new
+  /// one, and `bought` going up by its quantity, in a transaction so two
+  /// purchases at once both count. The bill goes in the same write.
+  @override
+  Future<void> addMachinePurchase(
+    String machineId, {
+    required int quantity,
+    required Day date,
+    required double totalPrice,
+    String supplier = '',
+    Uint8List? bill,
+  }) => guardFirestore(
+    () => _db.runTransaction((tx) async {
+      final ref = _machines.doc(machineId);
+      final snap = await tx.get(ref);
+      final id = _machineIssues.doc().id;
+      tx.update(ref, {
+        'purchases.$id': {
+          'quantity': quantity,
+          'date': date.key,
+          'totalPrice': roundMoney(totalPrice),
+          if (supplier.trim().isNotEmpty) 'supplier': supplier.trim(),
+          ..._stamp(),
+        },
+        'lastPurchaseId': id,
+        'bought': _boughtOf(snap.data()) + quantity,
+      });
+      if (bill != null) {
+        tx.set(_machineBills.doc('$machineId~$id'), {
           'photo': Blob(bill),
           ..._billStamp(),
+        });
+      }
+    }),
+  );
+
+  /// Both entries in one transaction: [intoId] lists [machineId] (and the
+  /// entries joined into it) and counts its machines; [machineId] says
+  /// where it went. The rules check each side against the other.
+  @override
+  Future<void> joinMachine(String machineId, {required String intoId}) =>
+      guardFirestore(
+        () => _db.runTransaction((tx) async {
+          final from = await tx.get(_machines.doc(machineId));
+          final into = await tx.get(_machines.doc(intoId));
+          final fromData = from.data();
+          final intoData = into.data();
+          if (fromData == null || intoData == null) {
+            throw const DataFailure('That machine entry was deleted.');
+          }
+          List<String> ids(Map<String, dynamic> d) => [
+            for (final j in d['joinedIds'] as List? ?? const [])
+              if (j is String) j,
+          ];
+          tx.update(into.reference, {
+            'joinedIds': [...ids(intoData), machineId, ...ids(fromData)],
+            'lastJoinedId': machineId,
+            'bought': _boughtOf(intoData) + _boughtOf(fromData),
+          });
+          tx.update(from.reference, {'joinedInto': intoId});
         }),
       );
 
@@ -543,17 +606,20 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
       _addEntryNote(_machines.doc(machineId), text);
 
   @override
-  Future<void> deleteMachine(String machineId) => guardFirestore(() async {
+  Future<void> deleteMachine(MachineKind kind) => guardFirestore(() async {
     final issues = await _machineIssues
-        .where('machineId', isEqualTo: machineId)
+        .where('machineId', whereIn: kind.ids)
         .get();
     final batch = _db.batch();
     for (final d in issues.docs) {
       batch.delete(d.reference);
     }
-    batch
-      ..delete(_machineBills.doc(machineId))
-      ..delete(_machines.doc(machineId));
+    for (final p in kind.purchases) {
+      batch.delete(_machineBills.doc(p.billId));
+    }
+    for (final id in kind.ids) {
+      batch.delete(_machines.doc(id));
+    }
     await batch.commit();
   });
 

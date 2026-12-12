@@ -3117,4 +3117,171 @@ describe('machinery register (Phase 13)', () => {
     await assertSucceeds(deleteDoc(c1('machineBills', 'M-0001')(as(P.ceo1))));
     await assertSucceeds(deleteDoc(c1('machines', 'M-0001')(as(P.ceo1))));
   });
+
+  // ---- Phase 19: totals across purchases --------------------------------
+
+  /** Buy more: a purchase added to M-0001, as the app writes it. */
+  const buyMore = (phone, { id = 'p1', bought = 12, extra = {}, bill: photo } = {}) => {
+    const db = as(phone);
+    const batch = writeBatch(db);
+    batch.update(c1('machines', 'M-0001')(db), {
+      [`purchases.${id}`]: {
+        quantity: 7,
+        date: today,
+        totalPrice: 3500,
+        supplier: 'Gupta',
+        byPhone: phone,
+        byName: 'Meena',
+        at: serverTimestamp(),
+        ...extra,
+      },
+      lastPurchaseId: id,
+      bought,
+    });
+    if (photo) batch.set(c1('machineBills', `M-0001~${id}`)(db), photo);
+    return batch.commit();
+  };
+
+  test('Buy more adds a purchase under the same ID, and bought goes up by it', async () => {
+    await assertFails(buyMore(ph.viewer));
+    await assertFails(buyMore(ph.sup));
+    await assertFails(buyMore(P.ceo2));
+    await assertFails(buyMore(ph.acct, { bought: 13 }));
+    await assertFails(buyMore(ph.acct, { extra: { quantity: 0 }, bought: 5 }));
+    await assertFails(buyMore(ph.acct, { extra: { date: '2099-01-01' } }));
+    await assertFails(buyMore(ph.acct, { extra: { totalPrice: -1 } }));
+    await assertFails(buyMore(ph.acct, { extra: { byPhone: P.ceo1 } }));
+    await assertSucceeds(buyMore(ph.acct));
+    // A purchase is never changed, and the next one counts from 12.
+    await assertFails(buyMore(ph.acct, { extra: { totalPrice: 3000 } }));
+    await assertFails(buyMore(ph.acct, { id: 'p2', bought: 14 }));
+    await assertSucceeds(buyMore(P.ceo1, { id: 'p2', bought: 19 }));
+    // Issues are checked against all 19, not the first 5.
+    await assertSucceeds(addIssue(ph.acct, { quantity: 19 }));
+    await assertFails(addIssue(ph.acct, { quantity: 20 }));
+  });
+
+  test("a later purchase's bill: with it or later, for a real purchase only", async () => {
+    await assertFails(buyMore(ph.acct, { bill: bill(ph.acct, 900 * 1024) }));
+    await assertSucceeds(buyMore(ph.acct, { bill: bill(ph.acct) }));
+    await assertFails(setDoc(c1('machineBills', 'M-0001~p1')(as(ph.acct)), bill(ph.acct)));
+    await assertFails(setDoc(c1('machineBills', 'M-0001~nope')(as(ph.acct)), bill(ph.acct)));
+    await assertFails(setDoc(c1('machineBills', 'M-0009~p1')(as(ph.acct)), bill(ph.acct)));
+    await assertSucceeds(buyMore(ph.acct, { id: 'p2', bought: 19 }));
+    await assertFails(setDoc(c1('machineBills', 'M-0001~p2')(as(ph.viewer)), bill(ph.viewer)));
+    await assertSucceeds(setDoc(c1('machineBills', 'M-0001~p2')(as(ph.acct)), bill(ph.acct)));
+    await assertSucceeds(getDoc(c1('machineBills', 'M-0001~p2')(as(ph.viewer))));
+    await assertFails(getDoc(c1('machineBills', 'M-0001~p2')(as(ph.sup))));
+  });
+
+  describe('joining one entry into another', () => {
+    beforeEach(() =>
+      seed(async (db) => {
+        await setDoc(c1('counters', 'machines')(db), { last: 3 });
+        const entry = (name, quantity) => ({
+          name,
+          quantity,
+          purchaseDate: '2026-11-02',
+          totalPrice: 1000,
+          byPhone: P.acc1,
+          byName: 'Meena',
+          at: new Date(),
+        });
+        await setDoc(c1('machines', 'M-0002')(db), entry('Drill machines', 2));
+        await setDoc(c1('machines', 'M-0003')(db), {
+          ...entry('Drill', 1),
+          joinedIds: [],
+        });
+      }),
+    );
+
+    /** M-0002 into M-0001, both sides in one write, as the app does. */
+    const join = (phone, { into = {}, from = { joinedInto: 'M-0001' } } = {}) => {
+      const db = as(phone);
+      const batch = writeBatch(db);
+      if (into) {
+        batch.update(c1('machines', 'M-0001')(db), {
+          joinedIds: ['M-0002'],
+          lastJoinedId: 'M-0002',
+          bought: 7,
+          ...into,
+        });
+      }
+      if (from) batch.update(c1('machines', 'M-0002')(db), from);
+      return batch.commit();
+    };
+
+    test('only director access joins, both sides at once, counting every machine', async () => {
+      await assertFails(join(ph.acct));
+      await assertFails(join(ph.viewer));
+      await assertFails(join(P.ceo2));
+      await assertFails(join(P.ceo1, { into: { bought: 8 } }));
+      await assertFails(join(P.ceo1, { into: { joinedIds: ['M-0002', 'M-0003'] } }));
+      await assertFails(join(P.ceo1, { into: { name: 'Drill' } }));
+      await assertFails(join(P.ceo1, { into: null }));
+      await assertFails(join(P.ceo1, { from: null }));
+      await assertFails(join(P.ceo1, { from: { joinedInto: 'M-0001', name: 'x' } }));
+      await assertSucceeds(join(P.ceo1));
+    });
+
+    test('after joining: issued and bought from the kind, not the old entry', async () => {
+      await assertSucceeds(join(P.ceo1));
+      await assertFails(addIssue(ph.acct, { machineId: 'M-0002', machineName: 'Drill machines' }));
+      await assertSucceeds(addIssue(ph.acct, { quantity: 7 }));
+      await assertFails(addIssue(ph.acct, { quantity: 8 }));
+      // Buying more counts from 7.
+      await assertFails(buyMore(ph.acct, { bought: 12 }));
+      await assertSucceeds(buyMore(ph.acct, { bought: 14 }));
+      await assertFails(
+        updateDoc(c1('machines', 'M-0002')(as(ph.acct)), {
+          'purchases.p1': {
+            quantity: 1,
+            date: today,
+            totalPrice: 1,
+            byPhone: ph.acct,
+            byName: 'Meena',
+            at: serverTimestamp(),
+          },
+          lastPurchaseId: 'p1',
+          bought: 3,
+        }),
+      );
+      // Neither can be joined again into something else, nor M-0002 back.
+      const db = as(P.ceo1);
+      const again = writeBatch(db);
+      again.update(c1('machines', 'M-0003')(db), {
+        joinedIds: ['M-0002'],
+        lastJoinedId: 'M-0002',
+        bought: 3,
+      });
+      again.update(c1('machines', 'M-0002')(db), { joinedInto: 'M-0003' });
+      await assertFails(again.commit());
+    });
+
+    test('an entry that took others in brings them along', async () => {
+      // M-0002 into M-0003 first, then M-0003 into M-0001.
+      const db = as(P.ceo1);
+      const first = writeBatch(db);
+      first.update(c1('machines', 'M-0003')(db), {
+        joinedIds: ['M-0002'],
+        lastJoinedId: 'M-0002',
+        bought: 3,
+      });
+      first.update(c1('machines', 'M-0002')(db), { joinedInto: 'M-0003' });
+      await assertSucceeds(first.commit());
+      const second = (joinedIds, bought) => {
+        const b = writeBatch(db);
+        b.update(c1('machines', 'M-0001')(db), {
+          joinedIds,
+          lastJoinedId: 'M-0003',
+          bought,
+        });
+        b.update(c1('machines', 'M-0003')(db), { joinedInto: 'M-0001' });
+        return b.commit();
+      };
+      await assertFails(second(['M-0003'], 8));
+      await assertFails(second(['M-0003', 'M-0002'], 6));
+      await assertSucceeds(second(['M-0003', 'M-0002'], 8));
+    });
+  });
 });

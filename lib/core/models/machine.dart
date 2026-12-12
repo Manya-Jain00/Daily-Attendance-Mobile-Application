@@ -2,10 +2,90 @@ import 'added_note.dart';
 import 'attendance_report.dart' show roundMoney;
 import 'day.dart';
 
+/// One purchase of a kind of machine (Phase 19): the first one, saved with
+/// the machine entry, or one added later with **Buy more**. Never changed.
+class MachinePurchase {
+  const MachinePurchase({
+    required this.id,
+    required this.machineId,
+    required this.quantity,
+    required this.date,
+    required this.totalPrice,
+    this.supplier = '',
+    required this.byPhone,
+    required this.byName,
+    this.at,
+  });
+
+  /// Empty for the first purchase of [machineId]; the key in its
+  /// `purchases` map for one added later.
+  final String id;
+
+  /// The machine entry it is saved on: the kind's own ID, or one joined
+  /// into it.
+  final String machineId;
+  final int quantity;
+  final Day date;
+
+  /// ₹, for all of them together.
+  final double totalPrice;
+
+  /// May be empty.
+  final String supplier;
+  final String byPhone;
+  final String byName;
+  final DateTime? at;
+
+  /// Whether it is the first purchase of its machine entry.
+  bool get isFirst => id.isEmpty;
+
+  /// The `machineBills` document with its bill's photo: the machine's ID
+  /// for the first purchase, "M-0003~{id}" for a later one.
+  String get billId => isFirst ? machineId : '$machineId~$id';
+
+  /// What one of them cost, to value a lost or broken one.
+  double get pricePerMachine =>
+      quantity == 0 ? 0 : roundMoney(totalPrice / quantity);
+
+  static MachinePurchase? _fromMap(String machineId, String id, Object? raw) {
+    if (raw is! Map) return null;
+    final quantity = raw['quantity'];
+    final date = raw['date'] is String
+        ? Day.tryParse(raw['date'] as String)
+        : null;
+    final price = raw['totalPrice'];
+    if (quantity is! num || quantity < 1 || date == null || price is! num) {
+      return null;
+    }
+    final at = raw['at'];
+    return MachinePurchase(
+      id: id,
+      machineId: machineId,
+      quantity: quantity.toInt(),
+      date: date,
+      totalPrice: price.toDouble(),
+      supplier: raw['supplier'] is String ? raw['supplier'] as String : '',
+      byPhone: raw['byPhone'] is String ? raw['byPhone'] as String : '',
+      byName: raw['byName'] is String ? raw['byName'] as String : '',
+      at: at is DateTime ? at : null,
+    );
+  }
+
+  /// Oldest date first, then the earliest entered.
+  static int oldestFirstOf(MachinePurchase a, MachinePurchase b) {
+    final byDate = a.date.compareTo(b.date);
+    return byDate != 0 ? byDate : oldestFirst(a.at, b.at);
+  }
+}
+
 /// A machine entry in the machinery register (Phase 13), kept in
-/// `companies/{id}/machines/{id}`: what the firm bought, all at once. The
-/// app gives it the next ID (M-0001, M-0002, …), never reused, even after a
-/// delete.
+/// `companies/{id}/machines/{id}`: one kind of machine. The app gives it
+/// the next ID (M-0001, M-0002, …), never reused, even after a delete.
+///
+/// Its first purchase is saved with it ([quantity], [purchaseDate],
+/// [totalPrice], [supplier]); **Buy more** adds others ([purchases],
+/// Phase 19). Director access can join it into another entry
+/// ([joinedInto]); it is then counted there ([MachineKind]).
 ///
 /// Never changed once saved: mistakes are written in [notes]. Director
 /// access deletes a wrong one.
@@ -21,13 +101,17 @@ class Machine {
     required this.byName,
     this.at,
     this.notes = const [],
+    this.purchases = const [],
+    this.joinedIds = const [],
+    this.joinedInto,
+    this.storedBought,
   });
 
   /// "M-0001".
   final String id;
   final String name;
 
-  /// How many were bought.
+  /// How many were bought in the first purchase.
   final int quantity;
   final Day purchaseDate;
 
@@ -47,7 +131,41 @@ class Machine {
   /// Oldest first.
   final List<AddedNote> notes;
 
-  /// What one of them cost, to value a lost or broken one.
+  /// Purchases added with Buy more, oldest first (not the first one).
+  final List<MachinePurchase> purchases;
+
+  /// The entries joined into this one, in the order they were joined
+  /// (with the ones they had taken in themselves).
+  final List<String> joinedIds;
+
+  /// The entry this one was joined into; null when it wasn't.
+  final String? joinedInto;
+
+  /// The entry's `bought` field: kept on it from its first Buy more or
+  /// join (Phase 19), so the security rules can check an issue against it.
+  final int? storedBought;
+
+  /// How many this entry counts, with the entries joined into it.
+  int get bought =>
+      storedBought ?? quantity + purchases.fold(0, (s, p) => s + p.quantity);
+
+  /// This entry's own purchases, the first one first.
+  List<MachinePurchase> get ownPurchases => [
+    MachinePurchase(
+      id: '',
+      machineId: id,
+      quantity: quantity,
+      date: purchaseDate,
+      totalPrice: totalPrice,
+      supplier: supplier,
+      byPhone: byPhone,
+      byName: byName,
+      at: at,
+    ),
+    ...purchases,
+  ];
+
+  /// What one of the first purchase cost.
   double get pricePerMachine => roundMoney(totalPrice / quantity);
 
   static const maxName = 100;
@@ -75,6 +193,15 @@ class Machine {
       return null;
     }
     final at = data['at'];
+    final rawPurchases = data['purchases'];
+    final purchases = [
+      if (rawPurchases is Map)
+        for (final MapEntry(:key, :value) in rawPurchases.entries)
+          ?MachinePurchase._fromMap(id, '$key', value),
+    ]..sort(MachinePurchase.oldestFirstOf);
+    final joinedIds = data['joinedIds'];
+    final joinedInto = data['joinedInto'];
+    final bought = data['bought'];
     return Machine(
       id: id,
       name: name,
@@ -86,11 +213,27 @@ class Machine {
       byName: data['byName'] is String ? data['byName'] as String : '',
       at: at is DateTime ? at : null,
       notes: AddedNote.listFrom(data['notes']),
+      purchases: purchases,
+      joinedIds: [
+        if (joinedIds is List)
+          for (final j in joinedIds)
+            if (j is String) j,
+      ],
+      joinedInto: joinedInto is String && joinedInto.isNotEmpty
+          ? joinedInto
+          : null,
+      storedBought: bought is num ? bought.toInt() : null,
     );
   }
 
-  /// The same entry with [notes]; used once a note is added.
-  Machine withNotes(List<AddedNote> notes) => Machine(
+  /// The same entry with some things changed; used by the test fakes.
+  Machine copyWith({
+    List<AddedNote>? notes,
+    List<MachinePurchase>? purchases,
+    List<String>? joinedIds,
+    String? joinedInto,
+    int? bought,
+  }) => Machine(
     id: id,
     name: name,
     quantity: quantity,
@@ -100,11 +243,121 @@ class Machine {
     byPhone: byPhone,
     byName: byName,
     at: at,
-    notes: notes,
+    notes: notes ?? this.notes,
+    purchases: purchases ?? this.purchases,
+    joinedIds: joinedIds ?? this.joinedIds,
+    joinedInto: joinedInto ?? this.joinedInto,
+    storedBought: bought ?? storedBought,
   );
+
+  /// The same entry with [notes]; used once a note is added.
+  Machine withNotes(List<AddedNote> notes) => copyWith(notes: notes);
 
   /// M-0001 first.
   static int byId(Machine a, Machine b) => a.id.compareTo(b.id);
+}
+
+/// One kind of machine as the register shows it (Phase 19): a machine entry
+/// with every purchase saved on it and on the entries joined into it.
+/// Issues of any of [ids] count towards it.
+class MachineKind {
+  const MachineKind(this.main, [this.joined = const []]);
+
+  /// The entry the kind is known by.
+  final Machine main;
+
+  /// The entries joined into [main], in the order they were joined.
+  final List<Machine> joined;
+
+  String get id => main.id;
+  String get name => main.name;
+
+  /// [main]'s ID first, then the joined ones'.
+  List<String> get ids => [main.id, for (final m in joined) m.id];
+
+  /// "(was M-0007)", or empty when nothing was joined into it.
+  String get wasText =>
+      joined.isEmpty ? '' : '(was ${joined.map((m) => m.id).join(', ')})';
+
+  /// Every purchase, oldest first.
+  List<MachinePurchase> get purchases => [
+    for (final m in [main, ...joined]) ...m.ownPurchases,
+  ]..sort(MachinePurchase.oldestFirstOf);
+
+  /// How many were bought, in every purchase.
+  int get bought => purchases.fold(0, (s, p) => s + p.quantity);
+
+  /// ₹, for every purchase together.
+  double get totalPrice =>
+      roundMoney(purchases.fold(0.0, (s, p) => s + p.totalPrice));
+
+  /// What one cost on average, over every purchase.
+  double get averagePrice => bought == 0 ? 0 : roundMoney(totalPrice / bought);
+
+  /// The first day issuing is allowed: [main]'s first purchase (the rules
+  /// check it).
+  Day get firstIssueDate => main.purchaseDate;
+
+  /// The notes of [main] and the joined entries, oldest first.
+  List<AddedNote> get notes => [
+    for (final m in [main, ...joined]) ...m.notes,
+  ]..sort((a, b) => oldestFirst(a.at, b.at));
+
+  /// "12 bought: 7 on 1 Dec, 5 on 3 Dec"; just "7 bought" for one purchase.
+  String get boughtText {
+    final all = purchases;
+    if (all.length == 1) return '$bought bought';
+    return '$bought bought: '
+        '${all.map((p) => '${p.quantity} on ${p.date.label}').join(', ')}';
+  }
+
+  /// The kinds in [machines]: an entry joined into another one there is
+  /// counted under it. M-0001 first.
+  static List<MachineKind> group(Iterable<Machine> machines) {
+    final byId = {for (final m in machines) m.id: m};
+    bool joinedAway(Machine m) {
+      final into = m.joinedInto;
+      return into != null && byId.containsKey(into);
+    }
+
+    return [
+      for (final m in byId.values)
+        if (!joinedAway(m))
+          MachineKind(m, [for (final j in m.joinedIds) ?byId[j]]),
+    ]..sort((a, b) => Machine.byId(a.main, b.main));
+  }
+
+  /// The kind [machineId] is counted under: its own, or the one it was
+  /// joined into. Null when it isn't there (deleted).
+  static MachineKind? find(Iterable<Machine> machines, String machineId) {
+    for (final k in group(machines)) {
+      if (k.ids.contains(machineId)) return k;
+    }
+    return null;
+  }
+
+  /// "stick" for "Sticks" or " STICK ": to spot a name already in the
+  /// register, spelled a little differently.
+  static String nameKey(String name) {
+    var key = name.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    if (key.length > 3 && RegExp(r'(x|z|ch|sh|ss)es$').hasMatch(key)) {
+      key = key.substring(0, key.length - 2); // boxes, benches
+    } else if (key.length > 2 && key.endsWith('s') && !key.endsWith('ss')) {
+      key = key.substring(0, key.length - 1); // sticks, machines
+    }
+    return key;
+  }
+
+  /// The kinds whose names look like [typed], to offer Buy more instead of
+  /// a second entry for the same machine. Empty for under 2 letters.
+  static List<MachineKind> like(List<MachineKind> kinds, String typed) {
+    final key = nameKey(typed);
+    if (key.length < 2) return const [];
+    return [
+      for (final k in kinds)
+        if (nameKey(k.name).contains(key) || key.contains(nameKey(k.name))) k,
+    ];
+  }
 }
 
 /// What happened to machines while they were out with a supervisor.
@@ -331,8 +584,8 @@ class MachineIssue {
   }
 }
 
-/// Where a machine entry's machines are: bought = in store + out with
-/// supervisors + lost + broken.
+/// Where a kind of machine is: bought = in store + out with supervisors +
+/// lost + broken, across every purchase.
 class MachineStock {
   const MachineStock({
     required this.bought,
@@ -342,18 +595,20 @@ class MachineStock {
     required this.broken,
   });
 
-  /// [machine]'s machines, from its [issues] (others are ignored).
-  factory MachineStock.of(Machine machine, Iterable<MachineIssue> issues) {
+  /// [kind]'s machines, from its [issues] (others are ignored).
+  factory MachineStock.of(MachineKind kind, Iterable<MachineIssue> issues) {
+    final ids = kind.ids.toSet();
     var out = 0, lost = 0, broken = 0;
     for (final i in issues) {
-      if (i.machineId != machine.id) continue;
+      if (!ids.contains(i.machineId)) continue;
       out += i.out;
       lost += i.lost;
       broken += i.broken;
     }
+    final bought = kind.bought;
     return MachineStock(
-      bought: machine.quantity,
-      inStore: machine.quantity - out - lost - broken,
+      bought: bought,
+      inStore: bought - out - lost - broken,
       out: out,
       lost: lost,
       broken: broken,
@@ -366,14 +621,17 @@ class MachineStock {
   final int lost;
   final int broken;
 
-  /// How many of [machine]'s are with each supervisor now, most first:
+  /// How many of [kind]'s are with each supervisor now, most first:
   /// their number, their name (from their latest entry) and how many.
   static List<({String phone, String name, int out})> bySupervisor(
-    Machine machine,
+    MachineKind kind,
     Iterable<MachineIssue> issues,
-  ) => MachineIssue.outBySupervisor(
-    issues.where((i) => i.machineId == machine.id),
-  );
+  ) {
+    final ids = kind.ids.toSet();
+    return MachineIssue.outBySupervisor(
+      issues.where((i) => ids.contains(i.machineId)),
+    );
+  }
 
   /// "5 bought · 2 in store · 2 out · 1 broken".
   String get summary => [
