@@ -812,15 +812,17 @@ Asked for by the director and built 2026-12-21. A worker's history (Dashboard, t
 ### Phase 24: Team expenses and rentals
 Asked for 2026-12-21; **planned, not built**. A daily record of what each team buys, with the bill, kept in a section of its own like the machinery register (Phase 13). It is separate from advances (Phase 12) and never changes Dihadi, pay or Balance to pay. Rentals (things hired for a team and paid for by the day, week or month) were asked for the same day and are part of it.
 
-**To confirm with the director before building** (the plan below uses the suggested answers):
-- [ ] Who adds expenses? *Suggested: supervisors for their own teams; the Accountant set and director access for any team*
-- [ ] Is a bill photo compulsory? *Suggested: no, since small shops often give no bill. Expenses without one show "No bill"*
-- [ ] Who records money given to supervisors? *Suggested: the Accountant set and director access*
-- [ ] Do shops give goods on credit, to be paid later? *Not in the plan: if yes, what is owed to shops must be tracked too*
-- [ ] Will any supervisor already hold the firm's money, or be owed some, on the day this starts? *If yes, they need an opening balance (below)*
-- [ ] Rentals: who ends one or changes its rent? *Suggested: the Accountant set and director access. Supervisors add rentals for their own teams and record payments*
-- [ ] Rentals: is a deposit paid that comes back at the end? *Suggested: only noted on the rental, not counted as an expense*
-- [ ] Rentals: should the app send an alert when rent is unpaid? *Suggested: not at first; unpaid rent shows in the app*
+**Decided 2026-12-21** (no questions left open):
+- Supervisors add expenses for their own teams; the Accountant set and director access for any team
+- A bill photo is optional. Expenses without one show "No bill"
+- The Accountant set and director access record money given to supervisors
+- Goods bought from shops on credit are left out completely
+- Supervisors add rentals for their own teams and record payments; only the Accountant set and director access end one or change its rent
+- A deposit is only noted on the rental, not counted as an expense
+- No alert for unpaid rent; it shows in the app
+
+**Before starting to use it:**
+- [ ] Ask whether any supervisor already holds the firm's money or is owed some, and enter it as their opening balance (below)
 
 **Categories** (decided 2026-12-21: none come with the app; the firm makes its own)
 - [ ] The list starts empty. The director, supervisors and the accountant can each create categories, with **New category** in the Add expense form, so the first expense needs one created first
