@@ -79,7 +79,8 @@ Install app → Log in with mobile number + SMS code
 ### 2. Supervisor setup
 ```
 Install app → Log in with the mobile number the director added + the SMS code
-   → Add employees to each of their teams (Emp ID, name, designation)
+   → Put existing employees on each of their teams' monthly lists
+     (new employees are added by the director or the accountant)
 ```
 
 ### 3. Daily attendance (supervisor)
@@ -187,8 +188,9 @@ The app starts with one firm but is meant to be offered to other firms later. So
 
 1. **Login**
 2. **Director:** Dashboard · Teams · Employees · People (supervisors and accountants) · Reports · Settings
-3. **Supervisor:** Today's Attendance · My Employees · Past Days
+3. **Supervisor:** Today · Employees · Past days · Reports (their own teams)
 4. **Custom access (e.g. Accountant):** the director's tabs that their designation lets them see (Dashboard with employee history · Teams · Employees · People · Reports · Settings), with only the changes it ticks
+5. **Top bar, for everyone who logs in:** Machinery chat · Machinery register (for Custom access, only if their designation sees it; supervisors see only what is issued to them) · My profile (photo, Log out)
 
 ---
 
@@ -279,7 +281,7 @@ The director saves the supervisor's profile under their mobile number (`users/{p
 - [x] Monthly summary per employee (present, absent, half-days, leaves, late marks, total hours) on the director's Reports tab. Opens on last month; step to any month, or pick any dates. Lists everyone a team marked, plus active people on a team list with nothing marked
 - [x] Dihadi: the firm's hours table, total per employee and for everyone. Warns about days with a missing in or out time
 - [x] Export to an Excel file laid out like the firm's sheet: summary tab, all employees' blocks on one sheet (a printed page each), one tab per employee. The director types each daily rate once on the Summary tab; Amount, D\*A and pay totals are Excel formulas that fill in from it
-- [ ] Check on the emulator: check Dihadi in Reports against the table, try Custom dates (1–15), share the Excel file, type a rate on the Summary tab and compare with the paper sheet
+- [ ] Check on the emulator: check Dihadi in Reports against the table, try Custom dates (1–15), share the Excel file, change a worker's rate in it (the first Amount cell of their block) and compare with the paper sheet
 - [x] Check on the emulator: open Reports, step through months, share the Excel file and open it in a spreadsheet app
 
 **Done when:** the director can process salaries from the report.
@@ -303,7 +305,7 @@ Requested by the director after seeing the app. Every change made after Phase 8 
 - [x] Security rules and tests updated (profiles keyed by phone number; 53 tests in [firestore_tests/](firestore_tests/))
 - [x] SHA-1/SHA-256 fingerprints added to the Firebase Android app, debug and release (2026-11-27, with the Firebase CLI; `google-services.json` unchanged)
 - [x] Firebase console: Phone sign-in turned on (2026-11-27), with test numbers for trying out the app (kept in the console only, not in this public repo). Test numbers send no SMS
-- [ ] Before the firm uses the app for real: delete the test numbers (Authentication → Sign-in method → Phone) and the test company, and turn off Email/Password
+- [ ] Turn off Email/Password in the Firebase console (Authentication → Sign-in method). After the last checks, delete the test numbers (same page, under Phone) and the last test company, Test Firm. The two old "ABCD" test companies were deleted 2026-12-21
 - Note: **real SMS codes need the Blaze plan** (a billing account on the Firebase project). On the free Spark plan Firebase refuses to send them (`BILLING_NOT_ENABLED`, found 2026-11-28); only test numbers work. SMS are charged per message. People stay logged in, so a code is only needed on a new phone, after a reinstall or after logging out
 - [x] Delete the old test data (`users`/`companies`/`companyCodes`, all of Firestore, 2026-11-27) and publish the new rules
 - [ ] Delete the old email logins (Firebase console → Authentication → Users). Optional: they can't get into the phone-only app
@@ -359,7 +361,7 @@ Requested by the director after seeing the app. Every change made after Phase 8 
   - Gone from the marking screen, the Dashboard counts, employee history, Reports and the Excel file (Summary tab: no Half-days or Leave columns, so Dihadi, Daily rate and Pay move two columns left). Settings no longer has the Half day rule
   - Entries saved earlier as half-day read as Present, and as leave read as Absent
   - `halfDayBelowHours` is still stored in the settings, unused, because the security rules require it (no rules change needed). 115 app tests pass
-- [ ] Check on the emulator: a supervisor sees only Present and Absent; the Excel Summary tab has no Half-days or Leave columns
+- [ ] Check on the emulator: a supervisor sees only Present and Absent; the Excel file has no Half-days or Leave columns
 - [x] Version **1.0.1** (build 2), 2026-11-28: release APK with everything above, installed over the 27 Nov build
 - [x] Login errors Firebase reports as "unknown" now show Firebase's own explanation under "Details:", so the cause can be read on the phone (a real number failed on a real phone with "Something went wrong (unknown)"; test numbers work). Version **1.0.2** (build 3)
 - [x] Found why a real number can't get an SMS code: the emulator's log shows `BILLING_NOT_ENABLED`. The project is on the free Spark plan, which sends no real SMS
@@ -577,7 +579,7 @@ Planned 2026-12-08, **live 2026-12-12** at **https://daily-attendance-b1b1e.web.
 - **Notifications: skipped** (2026-12-12). Alerts go only to director access, and the iPhone user is a supervisor, so nobody using the browser would get one. If someone with director access uses the browser later, it needs a web key in Firebase Cloud Messaging, a `firebase-messaging-sw.js` service worker, and `PushRegistration` turned on for the web. On iPhone, Safari shows them only when the app is added to the Home Screen (iOS 16.4 or later)
 
 **How it works:**
-- The browser version is built from the same code as the APK. Whatever is on `main` when it's published goes live for browser users at once, with no install. So it can be ahead of the APK: it went live with Phase 15 and the Dihadi fixes of 2026-12-10, which Android phones on 1.1.0 don't have yet
+- The browser version is built from the same code as the APK. Whatever is on `main` when it's published goes live for browser users at once, with no install. So it can be ahead of the APK: since 2026-12-21 it has Phases 22 and 23, Log out in My profile and the In store button, which Android phones on 1.2.0 don't have yet
 - It uses the same Firestore data and security rules as the app, so it can do nothing the app can't
 - Browsers check for the newest app files every time they open the site (`no-cache` in [firebase.json](firebase.json)), so an update shows up the next time someone opens it. Only the graphics engine (`canvaskit`), which doesn't change between versions, is kept for an hour
 
