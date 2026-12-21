@@ -21,7 +21,7 @@ class ShellTab {
 }
 
 /// Home layout shared by the director and supervisor areas: gradient app bar,
-/// bottom navigation, and a log-out button.
+/// bottom navigation, and My profile (which has Log out).
 ///
 /// With one tab there's no bottom navigation; with none (Custom access with
 /// nothing ticked) [empty] is shown under [emptyTitle].
@@ -73,12 +73,6 @@ class _RoleShellState extends State<RoleShell> {
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(builder: (_) => const ProfilePage()),
             ),
-          ),
-          IconButton(
-            tooltip: 'Log out',
-            icon: const Icon(Icons.logout),
-            // The router moves to the login screen once signed out.
-            onPressed: () => AuthScope.of(context).signOut(),
           ),
         ],
       ),

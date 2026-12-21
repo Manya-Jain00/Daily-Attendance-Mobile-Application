@@ -142,14 +142,30 @@ void main() {
     expect(find.text('The code has 6 digits'), findsOneWidget);
   });
 
-  testWidgets('log out returns to the login screen', (tester) async {
+  testWidgets('log out is in My profile, asks first, then returns to the '
+      'login screen', (tester) async {
     await startApp(tester, initial: const SignedIn(supervisorUser));
     expect(find.text('Past days'), findsWidgets);
+    expect(find.byTooltip('Log out'), findsNothing);
 
-    await tester.tap(find.byTooltip('Log out'));
+    await tester.tap(find.byTooltip('My profile'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Log out'), 100);
+    await tester.tap(find.text('Log out'));
+    await tester.pumpAndSettle();
+    expect(find.text('Log out?'), findsOneWidget);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('My profile'), findsOneWidget);
+
+    await tester.tap(find.text('Log out'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Log out'));
     await tester.pumpAndSettle();
 
     expect(find.text('Send code'), findsOneWidget);
+    expect(find.text('My profile'), findsNothing);
   });
 
   testWidgets('a deactivated account sees the problem screen', (tester) async {

@@ -15,7 +15,8 @@ import '../../shared/widgets/role_names_scope.dart';
 import '../../core/models/role_names.dart';
 
 /// Director, supervisor or accountant: their own name, the mobile number
-/// they log in with, and their photo, which they can change here.
+/// they log in with, and their photo, which they can change here. Logging
+/// out is here too.
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 
@@ -59,6 +60,31 @@ class _ProfilePageState extends State<ProfilePage> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Future<void> _logOut() async {
+    final auth = AuthScope.of(context);
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Log out?'),
+        content: const Text('To log in again you will need a new code by SMS.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Log out'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    // The router moves to the login screen once signed out, which closes
+    // this page along with the home screen under it.
+    await auth.signOut();
   }
 
   @override
@@ -129,6 +155,12 @@ class _ProfilePageState extends State<ProfilePage> {
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
+                ),
+                const SizedBox(height: 24),
+                OutlinedButton.icon(
+                  onPressed: _saving ? null : _logOut,
+                  icon: const Icon(Icons.logout),
+                  label: const Text('Log out'),
                 ),
               ],
             ),
