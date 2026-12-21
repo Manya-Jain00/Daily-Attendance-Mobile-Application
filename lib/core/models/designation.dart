@@ -136,7 +136,7 @@ String accessDescription(UserRole access) => switch (access) {
   UserRole.accountant =>
     'You tick what they can do, area by area: attendance, employees, '
         'daily rates, teams, people, settings, reports, advance payments, '
-        'the machinery register and team expenses.',
+        'wage payments, the machinery register and team expenses.',
   UserRole.supervisor =>
     'Marks attendance for the teams they are given on the People tab, and '
         "sees their teams' pay in Reports.",
