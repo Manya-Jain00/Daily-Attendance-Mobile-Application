@@ -266,18 +266,45 @@ class AttendanceReport {
         ),
     ]..sort((a, b) => Employee.compareByEmpId(a.employee, b.employee));
     final listed = {for (final r in rows) r.employee.empId};
-    return AttendanceReport._(period, rows, [
-      for (final MapEntry(key: empId, value: list) in advancesOf.entries)
-        if (!listed.contains(empId)) ...list,
-    ]);
+    return AttendanceReport._(
+      period,
+      rows,
+      [
+        for (final MapEntry(key: empId, value: list) in advancesOf.entries)
+          if (!listed.contains(empId)) ...list,
+      ],
+      noTeamRows: [
+        for (final empId in {
+          for (final e in employees)
+            if (e.active) e.empId,
+          ...advancesOf.keys,
+        })
+          if (!listed.contains(empId))
+            ReportRow(
+              employee:
+                  byId[empId] ??
+                  Employee(
+                    empId: empId,
+                    name: advancesOf[empId]!.first.empName,
+                  ),
+              teamIds: const [],
+              days: const [],
+              rate: rates[empId],
+              advances: advancesOf[empId] ?? const [],
+              onList: false,
+            ),
+      ]..sort((a, b) => Employee.compareByEmpId(a.employee, b.employee)),
+    );
   }
 
   AttendanceReport._(
     this.period,
     this.rows,
-    this.advancesLeftOut, [
+    this.advancesLeftOut, {
     this.teamName,
-  ]);
+    this.noTeamRows = const [],
+    this.isNoTeam = false,
+  });
 
   /// Only what [teamId] marked: its part of each day, and its Dihadi and
   /// pay. A date someone worked in another team is left out here and is in
@@ -320,10 +347,31 @@ class AttendanceReport {
         ),
       );
     }
-    return AttendanceReport._(period, teamRows, const [], teamName);
+    return AttendanceReport._(period, teamRows, const [], teamName: teamName);
   }
 
-  /// The team's name, when this is one team's report ([forTeam]).
+  /// People in no team in the period: active employees on no team's list
+  /// and never marked, and anyone else like that who was given an advance.
+  final List<ReportRow> noTeamRows;
+
+  /// The report of the [noTeamRows]: no attendance, only their advances.
+  /// With [advancesOnly], just those who had one.
+  AttendanceReport noTeam({bool advancesOnly = false}) => AttendanceReport._(
+    period,
+    [
+      for (final r in noTeamRows)
+        if (!advancesOnly || r.advances.isNotEmpty) r,
+    ],
+    const [],
+    teamName: 'No team',
+    isNoTeam: true,
+  );
+
+  /// Whether this is the report of people in no team ([noTeam]).
+  final bool isNoTeam;
+
+  /// The team's name, when this is one team's report ([forTeam]), or "No
+  /// team" ([noTeam]).
   final String? teamName;
 
   final ReportPeriod period;

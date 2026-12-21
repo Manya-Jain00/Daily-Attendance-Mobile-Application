@@ -99,6 +99,9 @@ class ReportsPage extends StatefulWidget {
   State<ReportsPage> createState() => _ReportsPageState();
 }
 
+/// Picked in the Team list for people in no team; never a real team's ID.
+const _noTeam = '~no-team';
+
 class _ReportsPageState extends State<ReportsPage> {
   EmployeeRepository get _repo => widget.repository;
 
@@ -119,7 +122,7 @@ class _ReportsPageState extends State<ReportsPage> {
   late Stream<List<Advance>> _advances;
   bool _sharing = false;
 
-  /// The one team shown; null for all of them.
+  /// The one team shown, or [_noTeam]; null for all of them.
   String? _teamId;
 
   @override
@@ -246,15 +249,20 @@ class _ReportsPageState extends State<ReportsPage> {
                             for (final t in teams) t.id: t.name,
                           };
                           // A team deleted meanwhile: back to all of them.
-                          final teamId = teamNames.containsKey(_teamId)
+                          final teamId =
+                              teamNames.containsKey(_teamId) ||
+                                  (_teamId == _noTeam && !_ownTeamsOnly)
                               ? _teamId
                               : null;
                           return _buildReport(
                             Column(
                               children: [
                                 header,
-                                if (teams.length > 1)
+                                if (teams.length > 1 || !_ownTeamsOnly)
                                   _TeamPicker(
+                                    // A supervisor can't tell who is in
+                                    // no team: other teams aren't theirs.
+                                    withNoTeam: !_ownTeamsOnly,
                                     teams: teams,
                                     teamId: teamId,
                                     onChanged: (id) =>
@@ -264,6 +272,8 @@ class _ReportsPageState extends State<ReportsPage> {
                             ),
                             teamId == null
                                 ? report
+                                : teamId == _noTeam
+                                ? report.noTeam()
                                 : report.forTeam(teamId, teamNames[teamId]!),
                             teamNames,
                           );
@@ -311,7 +321,10 @@ class _ReportsPageState extends State<ReportsPage> {
             child: EmptyState(
               icon: Icons.insert_chart_outlined,
               title: 'Nothing on these dates',
-              message: report.teamName == null
+              message: report.isNoTeam
+                  ? 'Every ${namesOf(context).employee.word} was in a team on '
+                        'these dates.'
+                  : report.teamName == null
                   ? 'No ${namesOf(context).employee.word} was on a team list or marked by a team on '
                         'these dates.'
                   : 'No ${namesOf(context).employee.word} worked in '
@@ -350,7 +363,11 @@ class _ReportsPageState extends State<ReportsPage> {
                 'Advances given on these dates come off it: Balance to pay '
                     'is pay less advances.',
               'Days nobody marked are not counted.',
-              if (report.teamName case final team?)
+              if (report.isNoTeam)
+                'These ${namesOf(context).employee.words} were on no team '
+                    "list and marked by no team on these dates, so there's "
+                    'no attendance, only any advances.'
+              else if (report.teamName case final team?)
                 'Only attendance marked in $team is shown: days worked in '
                     "another team are in that team's report.",
               if (_ownTeamsOnly) 'Only your teams are shown.',
@@ -375,8 +392,11 @@ class _TeamPicker extends StatelessWidget {
     required this.teams,
     required this.teamId,
     required this.onChanged,
+    required this.withNoTeam,
   });
 
+  /// Whether people in no team can be picked.
+  final bool withNoTeam;
   final List<Team> teams;
   final String? teamId;
   final ValueChanged<String?> onChanged;
@@ -400,6 +420,8 @@ class _TeamPicker extends StatelessWidget {
               value: t.id,
               child: Text(t.name, overflow: TextOverflow.ellipsis),
             ),
+          if (withNoTeam)
+            const DropdownMenuItem(value: _noTeam, child: Text('No team')),
         ],
         onChanged: (v) => onChanged(v == null || v.isEmpty ? null : v),
       ),
@@ -500,7 +522,7 @@ class _TotalsCard extends StatelessWidget {
       if (missing > 0)
         '$missing ${missing == 1 ? 'day has' : 'days have'} an in or out '
             'time missing, counted as 0.',
-      if (noRate > 0)
+      if (noRate > 0 && !report.isNoTeam)
         '$noRate ${noRate == 1 ? '${names.employee.word} has' : '${names.employee.words} have'} '
             'no daily rate, so their pay is not worked out. The '
             "${names.director.word} sets it on the ${names.employee.word}'s "
@@ -510,7 +532,8 @@ class _TotalsCard extends StatelessWidget {
             '${report.advancesLeftOut.length == 1 ? 'advance is' : 'advances are'} '
             'for ${names.employee.words} on no team list and not marked on '
             'these dates, so not taken off here: '
-            '${report.advancesLeftOut.map((a) => '${a.empName} ${moneyText(a.amount)}').join(', ')}.',
+            '${report.advancesLeftOut.map((a) => '${a.empName} ${moneyText(a.amount)}').join(', ')}. '
+            'Pick No team above to see them.',
     ];
     Widget figure(String label, String value) => Expanded(
       child: Column(
@@ -594,7 +617,9 @@ class _EmployeeCard extends StatelessWidget {
     final s = row.summary;
     final details = [
       e.empId,
-      row.teamIds.map((t) => teamNames[t] ?? 'A deleted team').join(', '),
+      row.teamIds.isEmpty
+          ? 'No team'
+          : row.teamIds.map((t) => teamNames[t] ?? 'A deleted team').join(', '),
       if (!e.active && !e.deleted) 'No longer active',
     ];
     final extras = [

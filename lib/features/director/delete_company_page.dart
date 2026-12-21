@@ -65,14 +65,17 @@ class _DeleteCompanyPageState extends State<DeleteCompanyPage> {
       _confirm.text.trim().toLowerCase() ==
       widget.companyName.trim().toLowerCase();
 
-  /// A report for every month with attendance, oldest first; empty when
-  /// nothing was ever marked.
+  /// A report for every month with attendance or advances, oldest first;
+  /// empty when there was neither.
   Future<List<AttendanceReport>> _reports() async {
     final repo = widget.attendance;
     final sheets = await repo
         .watchAttendance(Day(2020, 1, 1), Day.today().next)
         .first;
-    if (sheets.isEmpty) return const [];
+    final advances = await repo
+        .watchAdvances(Day(2020, 1, 1), Day.today().next)
+        .first;
+    if (sheets.isEmpty && advances.isEmpty) return const [];
     final employees = await repo.watchEmployees().first;
     final teams = await repo.watchTeams().first;
     final rosters = await repo.watchRosters(Month.now()).first;
@@ -81,8 +84,10 @@ class _DeleteCompanyPageState extends State<DeleteCompanyPage> {
       for (final t in teams) t.id,
       for (final s in sheets) s.teamId,
     };
-    final months = {for (final s in sheets) s.date.monthOf.key}.toList()
-      ..sort();
+    final months = {
+      for (final s in sheets) s.date.monthOf.key,
+      for (final a in advances) a.date.monthOf.key,
+    }.toList()..sort();
     return [
       for (final key in months)
         AttendanceReport(
@@ -92,6 +97,7 @@ class _DeleteCompanyPageState extends State<DeleteCompanyPage> {
           teamIds: teamIds,
           sheets: sheets,
           rates: rates,
+          advances: advances,
         ),
     ];
   }
@@ -106,7 +112,10 @@ class _DeleteCompanyPageState extends State<DeleteCompanyPage> {
       if (!mounted) return;
       if (reports.isEmpty) {
         setState(() => _downloaded = true);
-        showMessage(context, 'No attendance was ever marked: nothing to keep.');
+        showMessage(
+          context,
+          'No attendance or advances were ever entered: nothing to keep.',
+        );
         return;
       }
       final teams = await widget.attendance.watchTeams().first;
@@ -187,7 +196,8 @@ class _DeleteCompanyPageState extends State<DeleteCompanyPage> {
             done: _downloaded,
             title: 'Download the attendance',
             text:
-                'One Excel file with a sheet for every month. Save it '
+                'One Excel file with a sheet for every month, with the '
+                'advances. Save it '
                 'somewhere safe, such as Drive or email.',
             child: Builder(
               builder: (context) => OutlinedButton.icon(

@@ -13,10 +13,12 @@ import 'package:daily_attendance/core/models/day_value.dart';
 import 'package:daily_attendance/core/models/employee.dart';
 import 'package:daily_attendance/core/models/month.dart';
 import 'package:daily_attendance/core/models/roster.dart';
+import 'package:daily_attendance/features/director/delete_company_page.dart';
 import 'package:daily_attendance/features/director/reports_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_company_repository.dart';
 import 'fake_employee_repository.dart';
 
 /// The files inside an `.xlsx`, as text.
@@ -416,6 +418,150 @@ void main() {
       await tester.tap(find.text('All teams').last);
       await tester.pumpAndSettle();
       expect(find.text('3 employees'), findsOneWidget);
+    });
+  });
+
+  group('people in no team', () {
+    Advance advance(String empId, String name, Day date, double amount) =>
+        Advance(
+          id: '$empId-${date.key}',
+          empId: empId,
+          empName: name,
+          date: date,
+          amount: amount,
+          byPhone: '+910000000000',
+          byName: 'Meena',
+        );
+
+    setUp(() {
+      repo.employees.addAll(const [
+        Employee(empId: 'E5', name: 'Esha'),
+        Employee(empId: 'E6', name: 'Farid', active: false),
+      ]);
+      repo.advances.addAll([
+        advance('E10', 'Suraj', day(5), 200),
+        // No longer active, but still owed for.
+        advance('E6', 'Farid', day(6), 700),
+      ]);
+      repo.rates['E10'] = 500;
+    });
+
+    AttendanceReport full([ReportPeriod? period]) => AttendanceReport(
+      period: period ?? ReportPeriod.month(month),
+      employees: repo.employees,
+      rosters: repo.rosters,
+      teamIds: repo.teams.map((t) => t.id),
+      sheets: repo.sheets,
+      rates: repo.rates,
+      advances: repo.advances,
+    );
+
+    test('active ones, and others with an advance', () {
+      final none = full().noTeam();
+      // Dev is inactive and had no advance.
+      expect(none.rows.map((r) => r.employee.empId), ['E5', 'E6']);
+      expect(none.dihadi, 0);
+      expect(none.advance, 700);
+      expect(none.balance, -700);
+      expect(none.fileName, 'attendance-${month.key}-No team.xlsx');
+      expect(full().rows.map((r) => r.employee.empId), ['E2', 'E3', 'E10']);
+    });
+
+    test('the Excel file has one row each, then their advances', () {
+      final sheet = unzip(
+        attendanceWorkbook(full().noTeam(), const {}),
+      )['xl/worksheets/sheet1.xml']!;
+      expect('Not in any team'.allMatches(sheet).length, 2);
+      expect(sheet, isNot(contains('Not marked')));
+      expect(sheet, contains('>${month.label}   No team<'));
+      expect(sheet, contains('>${sheetDate(day(6))}<'));
+      expect(sheet, contains('<v>-700</v>'));
+    });
+
+    test('the full copy keeps every advance', () {
+      final later = month.next;
+      repo.advances.add(
+        advance('E6', 'Farid', Day(later.year, later.month, 2), 50),
+      );
+      final out = unzip(
+        attendanceArchive([full(), full(ReportPeriod.month(later))], const {}),
+      );
+      final book = out['xl/workbook.xml']!;
+      for (final name in [
+        month.label,
+        '${month.label} No team',
+        '${later.label} No team',
+      ]) {
+        expect(book, contains('name="$name"'));
+      }
+      expect(out['xl/worksheets/sheet1.xml'], contains('Balance to pay'));
+      expect(out['xl/worksheets/sheet1.xml'], isNot(contains('Farid')));
+      expect(out['xl/worksheets/sheet2.xml'], contains('Farid'));
+      // Esha had no advance: nothing to keep.
+      expect(out['xl/worksheets/sheet2.xml'], isNot(contains('Esha')));
+    });
+
+    Future<void> open(WidgetTester tester, Widget page) async {
+      tester.view
+        ..physicalSize = const Size(400, 2400)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: page)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('picked in the Team list', (tester) async {
+      await open(tester, ReportsPage(repository: repo));
+      expect(find.textContaining('Pick No team above'), findsOneWidget);
+      await tester.tap(find.text('All teams'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('No team').last);
+      await tester.pumpAndSettle();
+      expect(find.text('2 employees'), findsOneWidget);
+      expect(find.text('Esha'), findsOneWidget);
+      expect(find.text('Farid'), findsOneWidget);
+      expect(find.text('Suraj'), findsNothing);
+      expect(find.textContaining('Advance ₹700'), findsOneWidget);
+    });
+
+    testWidgets("a supervisor doesn't get it", (tester) async {
+      repo
+        ..isDirector = false
+        ..myTeamIds = ['team-1', 'team-2'];
+      await open(tester, ReportsPage(repository: repo));
+      await tester.tap(find.text('All teams'));
+      await tester.pumpAndSettle();
+      expect(find.text('Accounts'), findsWidgets);
+      expect(find.text('No team'), findsNothing);
+    });
+
+    testWidgets('deleting the company downloads the advances too', (
+      tester,
+    ) async {
+      // Only an advance, no attendance at all.
+      repo.sheets.clear();
+      Uint8List? shared;
+      await open(
+        tester,
+        DeleteCompanyPage(
+          repository: FakeCompanyRepository(),
+          attendance: repo,
+          companyName: 'Acme',
+          share: ({
+            required fileName,
+            required bytes,
+            required mimeType,
+            required subject,
+            origin,
+          }) async => shared = bytes,
+        ),
+      );
+      await tester.tap(find.text('Download Excel'));
+      await tester.pumpAndSettle();
+      final out = unzip(shared!).values.join();
+      expect(out, contains('Farid'));
+      expect(out, contains('>${sheetDate(day(5))}<'));
+      expect(out, contains('Balance to pay'));
     });
   });
 

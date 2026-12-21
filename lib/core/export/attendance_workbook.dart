@@ -47,21 +47,34 @@ Uint8List attendanceWorkbook(
 
 /// Every report in one workbook, a sheet each named after its period (e.g.
 /// "November 2026"), laid out as in [attendanceWorkbook]. Used to keep a
-/// copy of all the attendance before the company is deleted.
+/// copy of all the attendance before the company is deleted. Advances to
+/// people in no team that month are on a sheet of their own after it (e.g.
+/// "November 2026 No team").
 Uint8List attendanceArchive(
   List<AttendanceReport> reports,
   Map<String, String> teamNames, {
   RoleNames names = RoleNames.defaults,
   bool withPay = true,
 }) => buildXlsx([
-  for (final report in reports)
-    attendanceSheet(
-      report,
-      teamNames,
-      names: names,
-      withPay: withPay,
-      sheetName: report.period.label,
-    ),
+  for (final report in reports) ...[
+    // A month with nothing but advances to people in no team has only the
+    // second sheet.
+    if (report.rows.isNotEmpty || report.advancesLeftOut.isEmpty || !withPay)
+      attendanceSheet(
+        report,
+        teamNames,
+        names: names,
+        withPay: withPay,
+        sheetName: report.period.label,
+      ),
+    if (withPay && report.advancesLeftOut.isNotEmpty)
+      attendanceSheet(
+        report.noTeam(advancesOnly: true),
+        teamNames,
+        names: names,
+        sheetName: '${report.period.label} No team',
+      ),
+  ],
 ]);
 
 /// One sheet of [attendanceWorkbook].
@@ -73,8 +86,9 @@ XlsxSheet attendanceSheet(
   String sheetName = 'Attendance',
 }) {
   final teamIds = <String>{for (final row in report.rows) ...row.teamIds};
-  final teams = [for (final t in teamIds) teamNames[t] ?? 'A deleted team']
-      .join(', ');
+  final teams = report.isNoTeam
+      ? report.teamName!
+      : [for (final t in teamIds) teamNames[t] ?? 'A deleted team'].join(', ');
   final width = withPay ? 9 : 7;
 
   final sheet = XlsxSheet(
@@ -293,6 +307,21 @@ _Block _addBlock(
       _text(notes.join(', ')),
     ]);
     if (!worked) sheet.merge(r, 2, 4);
+  }
+  if (sheet.nextRow == first) {
+    // In no team: one row, which also holds the rate.
+    sheet
+      ..addRow([
+        _text(null),
+        _text(name, nameStyle),
+        _text('Not in any team', XlsxStyle.textCenter),
+        _text(null),
+        _text(null),
+        const XlsxCell(0, style: XlsxStyle.decimal),
+        if (withPay) ..._payCells(row, first, first, rateCell, 0),
+        _text(null),
+      ])
+      ..merge(first, 2, 4);
   }
   final last = sheet.nextRow - 1;
   String sum(int col) =>
