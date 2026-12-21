@@ -581,7 +581,7 @@ Planned 2026-12-08, **live 2026-12-12** at **https://daily-attendance-b1b1e.web.
 - **Notifications: skipped** (2026-12-12). Alerts go only to director access, and the iPhone user is a supervisor, so nobody using the browser would get one. If someone with director access uses the browser later, it needs a web key in Firebase Cloud Messaging, a `firebase-messaging-sw.js` service worker, and `PushRegistration` turned on for the web. On iPhone, Safari shows them only when the app is added to the Home Screen (iOS 16.4 or later)
 
 **How it works:**
-- The browser version is built from the same code as the APK. Whatever is on `main` when it's published goes live for browser users at once, with no install. So it can be ahead of the APK: since 2026-12-21 it has Phases 22, 23 and 24, Log out in My profile and the In store button, which Android phones on 1.2.0 don't have yet
+- The browser version is built from the same code as the APK. Whatever is on `main` when it's published goes live for browser users at once, with no install. So it can be ahead of the APK: since 2026-12-21 it has Phases 22 to 25, Log out in My profile and the In store button, which Android phones on 1.2.0 don't have yet
 - It uses the same Firestore data and security rules as the app, so it can do nothing the app can't
 - Browsers check for the newest app files every time they open the site (`no-cache` in [firebase.json](firebase.json)), so an update shows up the next time someone opens it. Only the graphics engine (`canvaskit`), which doesn't change between versions, is kept for an hour
 
@@ -1027,7 +1027,8 @@ Custom access gets one new right, **Wage payments: Record, and add notes to them
 - [x] Found on the way and fixed: in the browser version, messages such as "Emp ID 14 is already used" or that another supervisor saved the day first never showed, as Firestore wraps them there (`transact` in `firestore_helpers.dart`)
 - [ ] Check on the emulator and in the browser version as a supervisor, the accountant, someone with "Same as director" access and the director
 - [x] Published 2026-12-21, from commit `0ddbd47`: the rules and index settings (`--only firestore`), then the Cloud Function (`--only functions:remindToLock`)
-- [ ] Then a new APK and the browser version, **before 1 January 2027, 10 AM**: the first reminder goes out then, also to phones still on 1.2.0, which have no Pay periods page. Install it on **every phone** before the first lock: 1.2.0 can't save to a locked period, but it doesn't explain why and still shows pay at today's rate
+- [x] Browser version published 2026-12-21, still numbered 1.2.0, together with Who paid no longer being asked (Phase 24). All 378 app tests pass on that code
+- [ ] Then a new APK, **before 1 January 2027, 10 AM**: the first reminder goes out then, also to phones still on 1.2.0, which have no Pay periods page. Install it on **every phone** before the first lock: 1.2.0 can't save to a locked period, but it doesn't explain why and still shows pay at today's rate
 
 ### Milestones
 ```
@@ -1048,7 +1049,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 22   ← reports for one team (built)
                                         → 23   ← one worker's Excel file (built)
                                         → 24   ← team expenses and rentals (in the browser version; needs a new APK)
-                                        → 25   ← lock a pay period and mark workers paid (built; needs a new APK and the browser version)
+                                        → 25   ← lock a pay period and mark workers paid (in the browser version; needs a new APK)
 ```
 
 ---

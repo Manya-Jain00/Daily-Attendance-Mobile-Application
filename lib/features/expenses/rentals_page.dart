@@ -6,7 +6,6 @@ import '../../core/data/company_repository.dart';
 import '../../core/data/expense_repository.dart';
 import '../../core/models/access.dart';
 import '../../core/models/added_note.dart';
-import '../../core/models/app_user.dart';
 import '../../core/models/attendance_report.dart' show shortDate;
 import '../../core/models/company.dart';
 import '../../core/models/day.dart';

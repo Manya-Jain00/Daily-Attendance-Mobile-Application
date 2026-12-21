@@ -772,8 +772,8 @@ void main() {
         'record, and add notes to them. Machinery register: '
         'add machines, issue them, record returns and losses, add notes. '
         'Team expenses: add expenses and rentals, rename or hide categories; '
-        'manage rentals (end one, change its rent); record supervisors\' '
-        'money.',
+        'manage rentals (end one, change its rent); record supervisor '
+        'balance.',
       );
     });
 
