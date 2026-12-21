@@ -31,6 +31,9 @@ import 'xlsx.dart';
 /// Without [withPay] (for someone whose designation doesn't show pay) the
 /// rate, Amount, D*A and pay columns are left out.
 ///
+/// When someone's advance comes off in another team's report, a line under
+/// their total and one under the summary say so.
+///
 /// One team's report ([AttendanceReport.forTeam]) has no row for a date they
 /// worked in another team; someone lent to the team has only the dates it
 /// marked them.
@@ -123,9 +126,10 @@ class _Block {
     this.name,
     this.nameStyle,
     this.total,
-    this.advances, [
-    this.teamRows = const {},
-  ]);
+    this.advances,
+    this.teamRows, {
+    this.advanceNote,
+  });
 
   final String name;
   final XlsxStyle nameStyle;
@@ -138,6 +142,9 @@ class _Block {
 
   /// The first and last advance rows, when they had any.
   final (int, int)? advances;
+
+  /// Says their advance comes off in another team's report, when it does.
+  final String? advanceNote;
 }
 
 /// Bold, or bold red for someone deleted.
@@ -356,7 +363,20 @@ _Block _addBlock(
       team: (teamRows[team]!..sort()),
   };
   if (!withPay || row.advances.isEmpty) {
-    return _Block(name, nameStyle, total, null, byTeam);
+    final team = row.advancesInTeam;
+    if (!withPay || team == null) {
+      return _Block(name, nameStyle, total, null, byTeam);
+    }
+    // So nobody paying from this file alone misses it.
+    final note =
+        'Had an advance of ₹${_plain(row.advanceElsewhere)}: it comes off in '
+        'the report of ${teamNames[team] ?? 'a deleted team'}';
+    final r = sheet.addRow([
+      _text(note, XlsxStyle.bold),
+      for (var i = 1; i < 9; i++) _text(null),
+    ]);
+    sheet.merge(r, 0, 8);
+    return _Block(name, nameStyle, total, null, byTeam, advanceNote: note);
   }
 
   // Each advance: its date, "Advance", the amount under D*A, and its note
@@ -532,6 +552,16 @@ void _addSummary(
       ),
     ],
   ]);
+  // Advances taken off in another team's report, not in this total.
+  for (final _Block(:name, :advanceNote) in blocks) {
+    if (advanceNote == null) continue;
+    final r = sheet.addRow([
+      null,
+      _text('$name: $advanceNote', XlsxStyle.bold),
+      for (var i = 2; i < 9; i++) _text(null),
+    ]);
+    sheet.merge(r, 1, 8);
+  }
 }
 
 /// The number already in [column] of [row] (1-based), shown until Excel

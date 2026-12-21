@@ -347,6 +347,30 @@ void main() {
       expect(one.balance + two.balance, all.balance);
     });
 
+    test("the other team's Excel file says where the advance comes off", () {
+      String sheetOf(String id, {bool withPay = true}) => unzip(
+        attendanceWorkbook(withAdvance().forTeam(id, 'x'), {
+          'team-1': 'Sector 122',
+          'team-2': 'Accounts',
+        }, withPay: withPay),
+      )['xl/worksheets/sheet1.xml']!;
+      const note =
+          'Had an advance of ₹200: it comes off in the report of Sector 122';
+      final two = sheetOf('team-2');
+      // Under Suraj's total and under the summary; the pay stays the same.
+      expect(note.allMatches(two).length, 2);
+      expect(two, contains('Labour Suraj (500): $note'));
+      expect(two, isNot(contains('Balance to pay')));
+      expect(two, contains('<v>1000</v>'));
+      // Not where it does come off, nor for someone who can't see pay.
+      expect(sheetOf('team-1'), isNot(contains('Had an advance')));
+      expect(sheetOf('team-1'), contains('Balance to pay'));
+      expect(
+        sheetOf('team-2', withPay: false),
+        isNot(contains('Had an advance')),
+      );
+    });
+
     test('the Excel file has no rows for days in another team', () {
       String sheetOf(String id, String name) => unzip(
         attendanceWorkbook(report().forTeam(id, name), {

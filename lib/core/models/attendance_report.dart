@@ -129,6 +129,7 @@ class ReportRow {
     this.elsewhere = const {},
     this.onList = true,
     this.advancesInTeam,
+    this.advanceElsewhere = 0,
   }) : advances = [...advances]..sort((a, b) => a.date.compareTo(b.date)),
        summary = HistorySummary(days),
        days = [for (final d in days.reversed) ReportDay(d)]
@@ -153,6 +154,9 @@ class ReportRow {
   /// In one team's report: the team whose report their advances come off
   /// in, when it's another one.
   final String? advancesInTeam;
+
+  /// The advances (₹) that come off in [advancesInTeam]'s report.
+  final double advanceElsewhere;
 
   /// Whether a date nobody marked shows as "Not marked".
   bool showsUnmarked(Day date) => onList && !elsewhere.contains(date);
@@ -348,6 +352,7 @@ class AttendanceReport {
           elsewhere: elsewhere,
           onList: row.listTeamIds.contains(teamId),
           advancesInTeam: home == teamId || row.advances.isEmpty ? null : home,
+          advanceElsewhere: home == teamId ? 0 : row.advance,
         ),
       );
     }

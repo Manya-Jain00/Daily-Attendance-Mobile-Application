@@ -755,7 +755,8 @@ class _EmployeeCard extends StatelessWidget {
             ],
             if (row.advancesInTeam case final team?)
               Text(
-                'Had an advance: it comes off in the report of '
+                'Had an advance of ${moneyText(row.advanceElsewhere)}: it '
+                'comes off in the report of '
                 '${teamNames[team] ?? 'a deleted team'}',
                 style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
