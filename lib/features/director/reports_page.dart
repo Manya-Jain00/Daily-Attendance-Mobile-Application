@@ -119,6 +119,9 @@ class _ReportsPageState extends State<ReportsPage> {
   late Stream<List<Advance>> _advances;
   bool _sharing = false;
 
+  /// The one team shown; null for all of them.
+  String? _teamId;
+
   @override
   void initState() {
     super.initState();
@@ -167,7 +170,11 @@ class _ReportsPageState extends State<ReportsPage> {
         fileName: report.fileName,
         bytes: attendanceWorkbook(report, teamNames, names: namesOf(context)),
         mimeType: xlsxMimeType,
-        subject: 'Attendance, ${report.period.label}',
+        subject: [
+          'Attendance',
+          ?report.teamName,
+          report.period.label,
+        ].join(', '),
         origin: origin,
       );
     } catch (e) {
@@ -235,9 +242,31 @@ class _ReportsPageState extends State<ReportsPage> {
                             rates: ratesSnap.data!,
                             advances: advancesSnap.data!,
                           );
-                          return _buildReport(header, report, {
+                          final teamNames = {
                             for (final t in teams) t.id: t.name,
-                          });
+                          };
+                          // A team deleted meanwhile: back to all of them.
+                          final teamId = teamNames.containsKey(_teamId)
+                              ? _teamId
+                              : null;
+                          return _buildReport(
+                            Column(
+                              children: [
+                                header,
+                                if (teams.length > 1)
+                                  _TeamPicker(
+                                    teams: teams,
+                                    teamId: teamId,
+                                    onChanged: (id) =>
+                                        setState(() => _teamId = id),
+                                  ),
+                              ],
+                            ),
+                            teamId == null
+                                ? report
+                                : report.forTeam(teamId, teamNames[teamId]!),
+                            teamNames,
+                          );
                         },
                       ),
                 ),
@@ -282,9 +311,11 @@ class _ReportsPageState extends State<ReportsPage> {
             child: EmptyState(
               icon: Icons.insert_chart_outlined,
               title: 'Nothing on these dates',
-              message:
-                  'No ${namesOf(context).employee.word} was on a team list or marked by a team on '
-                  'these dates.',
+              message: report.teamName == null
+                  ? 'No ${namesOf(context).employee.word} was on a team list or marked by a team on '
+                        'these dates.'
+                  : 'No ${namesOf(context).employee.word} worked in '
+                        '${report.teamName} on these dates.',
             ),
           )
         else ...[
@@ -319,6 +350,9 @@ class _ReportsPageState extends State<ReportsPage> {
                 'Advances given on these dates come off it: Balance to pay '
                     'is pay less advances.',
               'Days nobody marked are not counted.',
+              if (report.teamName case final team?)
+                'Only attendance marked in $team is shown: days worked in '
+                    "another team are in that team's report.",
               if (_ownTeamsOnly) 'Only your teams are shown.',
               if (!_ownTeamsOnly)
                 'In the Excel file a rate can still be changed in the '
@@ -333,6 +367,40 @@ class _ReportsPageState extends State<ReportsPage> {
       ],
     );
   }
+}
+
+/// All teams together, or one team's attendance only.
+class _TeamPicker extends StatelessWidget {
+  const _TeamPicker({
+    required this.teams,
+    required this.teamId,
+    required this.onChanged,
+  });
+
+  final List<Team> teams;
+  final String? teamId;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 4, bottom: 12),
+    child: DropdownButtonFormField<String>(
+      // Rebuilt if the team shown is deleted.
+      key: ValueKey(teamId),
+      initialValue: teamId ?? '',
+      isExpanded: true,
+      decoration: const InputDecoration(labelText: 'Team'),
+      items: [
+        const DropdownMenuItem(value: '', child: Text('All teams')),
+        for (final t in teams)
+          DropdownMenuItem(
+            value: t.id,
+            child: Text(t.name, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (v) => onChanged(v == null || v.isEmpty ? null : v),
+    ),
+  );
 }
 
 /// Month arrows (or the custom dates) and the way to switch between them.
@@ -656,6 +724,12 @@ class _EmployeeCard extends StatelessWidget {
                   style: theme.textTheme.bodySmall?.copyWith(color: muted),
                 ),
             ],
+            if (row.advancesInTeam case final team?)
+              Text(
+                'Had an advance: it comes off in the report of '
+                '${teamNames[team] ?? 'a deleted team'}',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              ),
             const SizedBox(height: 4),
             Text(
               extras.join(' · '),

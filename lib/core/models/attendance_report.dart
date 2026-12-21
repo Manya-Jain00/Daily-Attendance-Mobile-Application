@@ -121,6 +121,10 @@ class ReportRow {
     required List<EmployeeDay> days,
     this.rate,
     List<Advance> advances = const [],
+    this.listTeamIds = const {},
+    this.elsewhere = const {},
+    this.onList = true,
+    this.advancesInTeam,
   }) : advances = [...advances]..sort((a, b) => a.date.compareTo(b.date)),
        summary = HistorySummary(days),
        days = [for (final d in days.reversed) ReportDay(d)]
@@ -131,6 +135,23 @@ class ReportRow {
   /// Teams whose list they were on, then any other team that marked them
   /// (e.g. lent for a day).
   final List<String> teamIds;
+
+  /// The teams in [teamIds] whose list they were on.
+  final Set<String> listTeamIds;
+
+  /// In one team's report ([AttendanceReport.forTeam]): the dates only
+  /// other teams marked them on, which are left out of it.
+  final Set<Day> elsewhere;
+
+  /// In one team's report: on that team's list, not just lent to it.
+  final bool onList;
+
+  /// In one team's report: the team whose report their advances come off
+  /// in, when it's another one.
+  final String? advancesInTeam;
+
+  /// Whether a date nobody marked shows as "Not marked".
+  bool showsUnmarked(Day date) => onList && !elsewhere.contains(date);
 
   final HistorySummary summary;
 
@@ -207,11 +228,13 @@ class AttendanceReport {
 
     // Emp ID -> teams, in order: list teams first, then teams that marked them.
     final teamsOf = <String, Set<String>>{};
+    final listsOf = <String, Set<String>>{};
     for (final month in period.months) {
       for (final teamId in teamIds) {
         for (final empId in EffectiveRoster.of(rosters, teamId, month).empIds) {
           if (byId[empId]?.active ?? false) {
             (teamsOf[empId] ??= <String>{}).add(teamId);
+            (listsOf[empId] ??= <String>{}).add(teamId);
           }
         }
       }
@@ -239,6 +262,7 @@ class AttendanceReport {
           days: historyOf(empId, inPeriod),
           rate: rates[empId],
           advances: advancesOf[empId] ?? const [],
+          listTeamIds: listsOf[empId] ?? const {},
         ),
     ]..sort((a, b) => Employee.compareByEmpId(a.employee, b.employee));
     final listed = {for (final r in rows) r.employee.empId};
@@ -248,7 +272,59 @@ class AttendanceReport {
     ]);
   }
 
-  AttendanceReport._(this.period, this.rows, this.advancesLeftOut);
+  AttendanceReport._(
+    this.period,
+    this.rows,
+    this.advancesLeftOut, [
+    this.teamName,
+  ]);
+
+  /// Only what [teamId] marked: its part of each day, and its Dihadi and
+  /// pay. A date someone worked in another team is left out here and is in
+  /// that team's report, so the teams' reports add up to this one.
+  ///
+  /// Someone on the team's list who only worked in other teams is left out.
+  /// An advance isn't given for a team, so it comes off in one team's report
+  /// only: the first of their teams (list teams first) that marked them, as
+  /// in the Excel summary.
+  AttendanceReport forTeam(String teamId, String teamName) {
+    final teamRows = <ReportRow>[];
+    for (final row in rows) {
+      if (!row.teamIds.contains(teamId)) continue;
+      final days = <EmployeeDay>[];
+      final elsewhere = <Day>{};
+      for (final d in row.days.reversed) {
+        final mine = [
+          for (final e in d.day.entries)
+            if (e.teamId == teamId) e,
+        ];
+        if (mine.isEmpty) {
+          elsewhere.add(d.date);
+        } else {
+          days.add(EmployeeDay(d.date, mine));
+        }
+      }
+      if (days.isEmpty && elsewhere.isNotEmpty) continue;
+      final home = row.dihadiByTeam.keys.firstOrNull ?? row.teamIds.first;
+      teamRows.add(
+        ReportRow(
+          employee: row.employee,
+          teamIds: [teamId],
+          days: days,
+          rate: row.rate,
+          advances: home == teamId ? row.advances : const [],
+          listTeamIds: row.listTeamIds.intersection({teamId}),
+          elsewhere: elsewhere,
+          onList: row.listTeamIds.contains(teamId),
+          advancesInTeam: home == teamId || row.advances.isEmpty ? null : home,
+        ),
+      );
+    }
+    return AttendanceReport._(period, teamRows, const [], teamName);
+  }
+
+  /// The team's name, when this is one team's report ([forTeam]).
+  final String? teamName;
 
   final ReportPeriod period;
 
@@ -280,6 +356,13 @@ class AttendanceReport {
       if (r.rate == null) r,
   ];
 
-  /// `attendance-2026-11.xlsx`.
-  String get fileName => 'attendance-${period.key}.xlsx';
+  /// `attendance-2026-11.xlsx`, or `attendance-2026-11-Team A.xlsx` for one
+  /// team.
+  String get fileName {
+    final team = teamName
+        ?.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), ' ')
+        .trim();
+    return 'attendance-${period.key}'
+        '${team == null || team.isEmpty ? '' : '-$team'}.xlsx';
+  }
 }

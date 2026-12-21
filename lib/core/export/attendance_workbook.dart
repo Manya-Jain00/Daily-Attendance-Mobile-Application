@@ -31,6 +31,10 @@ import 'xlsx.dart';
 /// Without [withPay] (for someone whose designation doesn't show pay) the
 /// rate, Amount, D*A and pay columns are left out.
 ///
+/// One team's report ([AttendanceReport.forTeam]) has no row for a date they
+/// worked in another team; someone lent to the team has only the dates it
+/// marked them.
+///
 /// Someone deleted shows as "Name (deleted)", in red.
 Uint8List attendanceWorkbook(
   AttendanceReport report,
@@ -208,6 +212,8 @@ _Block _addBlock(
     final r = sheet.nextRow;
     final day = marked[date];
     if (day == null) {
+      // One team's report: they were in another team, or only lent here.
+      if (!row.showsUnmarked(date)) continue;
       sheet
         ..addRow([
           _text(sheetDate(date)),

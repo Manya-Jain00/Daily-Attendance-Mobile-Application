@@ -109,7 +109,7 @@ Dashboard
 
 ### 5. Month-end payroll
 ```
-Reports → pick a month (or any dates) → review → share the Excel file → process salaries
+Reports → pick a month (or any dates) → all teams or one team → review → share the Excel file → process salaries
 ```
 The report shows, per employee: days present, absent, late marks, hours and **Dihadi** (days' pay earned, see below). Each worker's daily rate is kept in the app (see Phase 9). The Excel file is one sheet laid out like the firm's paper sheet: a yellow title with the dates and teams, then each worker's block (Date, Name (rate), In, Out, Time in hr, Dihadi, Amount, D\*A; one row per day, absent days marked across In/Out/Time, yellow total), and at the bottom the team summary (each worker's Dihadi and Amount, and the grand total). The rate sits in the first Amount cell of each block; the other days, D\*A and all totals are formulas that follow it.
 
@@ -429,6 +429,8 @@ The director set up a company with one number, then had to start again with anot
 - [ ] Check on the emulator: 9 AM – 1:30 PM shows 4 h 30 m; 1 PM – 6 PM shows 4 h
 - [x] **Two supervisors on one team** (found 2026-12-11; solved differently in Phase 20: the first to save a team's day owns it). Their **own** attendance never clashes, since each has their own entry. The **workers' sheet** does: a team has one sheet a day, and Save writes the whole sheet as it was on that phone when they started changing it. If A opens the sheet, B saves, then A saves, A's copy replaces B's for **every** worker, even ones A didn't touch, without a warning (each entry still shows who marked it). Fix: save only the workers that phone changed; if the other supervisor saved the same worker since, ask which to keep ("Ravi marked Ramesh Absent at 9:40. Keep his, or use yours?"). The rules stay as they are
 - [x] **Stuck on the splash screen** (found 2026-12-12, fixed 2026-12-13): someone logged in whose profile got no answer from the server (no connection, or a connection that hangs) waited on the splash screen for good. Now, after 20 seconds, "Can't open your account" says to check the internet connection, with **Try again** and **Back to login**; if the profile arrives later, the app opens by itself. A profile that can't be read (an error) also gets Try again. App tests: 1 new, all 276 pass
+- [x] **Reports for one team** (2026-12-20). Reports has a **Team** list: All teams, or one team. One team's report, on screen and in Excel, has only what that team marked: if a Team A worker spends 2 days in Team B, those 2 days are in Team B's report and not in Team A's. Someone on the team's list who only worked elsewhere is left out. An advance isn't given for a team, so it comes off in one team's report only (the worker's own list team, if they worked in it), and the other team's report says so on screen. The teams' reports therefore add up to the All teams report. Supervisors with two or more teams get the list too, for their own teams. No rules change. App tests: 4 new, all 281 pass
+- [ ] Check on the emulator: a worker lent to another team for 2 days, in both teams' reports and Excel files
 
 **Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
 

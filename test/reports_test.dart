@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:daily_attendance/core/export/attendance_workbook.dart';
 import 'package:daily_attendance/core/export/xlsx.dart';
+import 'package:daily_attendance/core/models/advance.dart';
 import 'package:daily_attendance/core/models/attendance.dart';
 import 'package:daily_attendance/core/models/attendance_report.dart';
 import 'package:daily_attendance/core/models/company.dart';
@@ -263,6 +264,158 @@ void main() {
       final rows = report().rows;
       expect(rows.map((r) => r.employee.empId), ['E2', 'E3', 'E10']);
       expect(rows.every((r) => r.daysRecorded == 0 && r.dihadi == 0), isTrue);
+    });
+  });
+
+  group("one team's report", () {
+    // Suraj (Sector 122's list) works the 3rd and 4th in Accounts.
+    setUp(() {
+      for (final d in [3, 4]) {
+        repo.sheets
+          ..add(
+            AttendanceSheet(
+              teamId: 'team-1',
+              date: day(d),
+              entries: {'E10': const AttendanceEntry.workingIn('team-2')},
+            ),
+          )
+          ..add(
+            AttendanceSheet(
+              teamId: 'team-2',
+              date: day(d),
+              entries: {
+                'E10': worked(
+                  AttendanceStatus.present,
+                  '09:00',
+                  '18:00',
+                  guest: true,
+                ),
+              },
+            ),
+          );
+      }
+      repo.rates['E10'] = 500;
+    });
+
+    AttendanceReport withAdvance() => AttendanceReport(
+      period: ReportPeriod.month(month),
+      employees: repo.employees,
+      rosters: repo.rosters,
+      teamIds: repo.teams.map((t) => t.id),
+      sheets: repo.sheets,
+      rates: repo.rates,
+      advances: [
+        Advance(
+          id: 'a1',
+          empId: 'E10',
+          empName: 'Suraj',
+          date: day(5),
+          amount: 200,
+          byPhone: '+910000000000',
+          byName: 'Meena',
+        ),
+      ],
+    );
+
+    test('days in another team are only in that team', () {
+      final all = report();
+      final one = all.forTeam('team-1', 'Sector 122');
+      final two = all.forTeam('team-2', 'Accounts');
+      expect(rowOf(one, 'E10').days.map((d) => d.date), [
+        day(1),
+        day(2),
+        day(16),
+      ]);
+      expect(rowOf(two, 'E10').days.map((d) => d.date), [day(3), day(4)]);
+      expect(rowOf(two, 'E10').pay, 1000);
+      // Chitra is on Accounts' list but only worked in Sector 122.
+      expect(two.rows.map((r) => r.employee.empId), ['E10']);
+      expect(one.dihadi + two.dihadi, all.dihadi);
+      expect(one.pay + two.pay, all.pay);
+      expect(one.fileName, 'attendance-${month.key}-Sector 122.xlsx');
+    });
+
+    test('an advance comes off in one team only', () {
+      final all = withAdvance();
+      final one = all.forTeam('team-1', 'Sector 122');
+      final two = all.forTeam('team-2', 'Accounts');
+      expect(one.advance, 200);
+      expect(two.advance, 0);
+      expect(rowOf(two, 'E10').advancesInTeam, 'team-1');
+      expect(one.balance + two.balance, all.balance);
+    });
+
+    test('the Excel file has no rows for days in another team', () {
+      String sheetOf(String id, String name) => unzip(
+        attendanceWorkbook(report().forTeam(id, name), {
+          'team-1': 'Sector 122',
+          'team-2': 'Accounts',
+        }),
+      )['xl/worksheets/sheet1.xml']!;
+      int count(String sheet, Day d) =>
+          '>${sheetDate(d)}<'.allMatches(sheet).length;
+
+      final one = sheetOf('team-1', 'Sector 122');
+      // Bala only on the 3rd; both of them on the 5th ("Not marked").
+      expect(count(one, day(3)), 1);
+      expect(count(one, day(5)), 2);
+      expect(one, isNot(contains('Accounts')));
+
+      // Lent to Accounts: just the two days.
+      final two = sheetOf('team-2', 'Accounts');
+      expect(count(two, day(3)), 1);
+      expect(count(two, day(4)), 1);
+      expect(two, isNot(contains('Not marked')));
+      expect(two, contains('<f>SUM(F3:F4)</f><v>2</v>'));
+    });
+
+    testWidgets('picked on the page, and shared', (tester) async {
+      tester.view
+        ..physicalSize = const Size(400, 2000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      String? sharedName;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ReportsPage(
+              repository: repo,
+              share: ({
+                required fileName,
+                required bytes,
+                required mimeType,
+                required subject,
+                origin,
+              }) async => sharedName = fileName,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('3 employees'), findsOneWidget);
+
+      await tester.tap(find.text('All teams'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Accounts').last);
+      await tester.pumpAndSettle();
+      expect(find.text('1 employee'), findsOneWidget);
+      expect(find.text('Dihadi 2 · Pay ₹1,000'), findsOneWidget);
+
+      await tester.tap(find.text('Share as Excel file'));
+      await tester.pumpAndSettle();
+      expect(sharedName, 'attendance-${month.key}-Accounts.xlsx');
+
+      // Still that team in another month; then back to all.
+      await tester.tap(find.byTooltip('Previous month'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('worked in Accounts'), findsOneWidget);
+      await tester.tap(find.byTooltip('Next month'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Accounts').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All teams').last);
+      await tester.pumpAndSettle();
+      expect(find.text('3 employees'), findsOneWidget);
     });
   });
 
