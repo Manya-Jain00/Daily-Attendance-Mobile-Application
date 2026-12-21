@@ -1032,6 +1032,9 @@ Custom access gets one new right, **Wage payments: Record, and add notes to them
 - [x] Published 2026-12-21, from commit `0ddbd47`: the rules and index settings (`--only firestore`), then the Cloud Function (`--only functions:remindToLock`)
 - [x] Browser version published 2026-12-21, still numbered 1.2.0, together with Who paid no longer being asked (Phase 24). All 378 app tests pass on that code
 - [ ] Then a new APK, **before 1 January 2027, 10 AM**: the first reminder goes out then, also to phones still on 1.2.0, which have no Pay periods page. Install it on **every phone** before the first lock: 1.2.0 can't save to a locked period, but it doesn't explain why and still shows pay at today's rate
+- [ ] After the release: the director ticks **Wage payments** for the firm's Accountant in Settings → Personnel (it isn't added by itself)
+- [ ] On 1 January 2027, 10 AM: check on a real phone with director access that the reminder to lock 16–31 December arrives, and that tapping it opens that period
+- [ ] Publish the browser version again, for the description of Custom access fixed 2026-12-22
 
 ### Milestones
 ```
