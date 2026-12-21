@@ -41,7 +41,7 @@ Everyone who logs in, besides the director who set up the company, is added on t
 |---|---|
 | **Same as director** | Everything the director does, except change the director who set up the company or delete the company |
 | **Supervisor** | What the Supervisor row below describes |
-| **Custom** | What the director ticks, area by area: attendance, employees, daily rates, teams, people, settings, reports, advance payments, the machinery register (see Phase 10). Ready-made sets: **See only** (sees everything, changes nothing) and **Accountant** (the row below). Personnel and deleting the company stay with Same as director |
+| **Custom** | What the director ticks, area by area: attendance, employees, daily rates, teams, people, settings, reports, advance payments, the machinery register (see Phase 10), team expenses (Phase 24). Ready-made sets: **See only** (sees everything, changes nothing) and **Accountant** (the row below). Personnel and deleting the company stay with Same as director |
 
 | Role | Can do |
 |---|---|
@@ -580,7 +580,7 @@ Planned 2026-12-08, **live 2026-12-12** at **https://daily-attendance-b1b1e.web.
 - **Notifications: skipped** (2026-12-12). Alerts go only to director access, and the iPhone user is a supervisor, so nobody using the browser would get one. If someone with director access uses the browser later, it needs a web key in Firebase Cloud Messaging, a `firebase-messaging-sw.js` service worker, and `PushRegistration` turned on for the web. On iPhone, Safari shows them only when the app is added to the Home Screen (iOS 16.4 or later)
 
 **How it works:**
-- The browser version is built from the same code as the APK. Whatever is on `main` when it's published goes live for browser users at once, with no install. So it can be ahead of the APK: since 2026-12-21 it has Phases 22 and 23, Log out in My profile and the In store button, which Android phones on 1.2.0 don't have yet
+- The browser version is built from the same code as the APK. Whatever is on `main` when it's published goes live for browser users at once, with no install. So it can be ahead of the APK: since 2026-12-21 it has Phases 22, 23 and 24, Log out in My profile and the In store button, which Android phones on 1.2.0 don't have yet
 - It uses the same Firestore data and security rules as the app, so it can do nothing the app can't
 - Browsers check for the newest app files every time they open the site (`no-cache` in [firebase.json](firebase.json)), so an update shows up the next time someone opens it. Only the graphics engine (`canvaskit`), which doesn't change between versions, is kept for an hour
 
@@ -811,7 +811,7 @@ Asked for by the director and built 2026-12-21. A worker's history (Dashboard, t
 - [ ] Release it on Android with Phase 22: a new APK
 
 ### Phase 24: Team expenses and rentals
-Asked for 2026-12-21; **built 2026-12-21, not released yet**. A daily record of what each team buys, with the bill, kept in a section of its own like the machinery register (Phase 13). It is separate from advances (Phase 12) and never changes Dihadi, pay or Balance to pay. Rentals (things hired for a team and paid for by the day, week or month) were asked for the same day and are part of it.
+Asked for 2026-12-21; **built 2026-12-21 and live in the browser version the same day; Android phones need a new APK**. A daily record of what each team buys, with the bill, kept in a section of its own like the machinery register (Phase 13). It is separate from advances (Phase 12) and never changes Dihadi, pay or Balance to pay. Rentals (things hired for a team and paid for by the day, week or month) were asked for the same day and are part of it.
 
 **Decided 2026-12-21** (no questions left open):
 - Supervisors add expenses for their own teams; the Accountant set and director access for any team
@@ -929,8 +929,11 @@ Custom access gets four new rights, for all teams and supervisors: **Team expens
 **Testing and release**
 - [x] Tested 2026-12-21: rules tests all pass (new file `firestore_tests/expenses.test.js`), app tests all pass (`test/expense_models_test.dart`, `test/expenses_test.dart`), and the app's own database code was run against the real rules on the Firebase emulators as a supervisor, the accountant and the director (indexes aren't checked there)
 - [x] Rules tests and app tests, with the rent worked out: by the day, week and month, both ways of being due, part months, months of 28 to 31 days, part payments, a changed rent and ended rentals
-- [ ] Check on the emulator and in the browser version as a supervisor with one team, a supervisor with several, the accountant and the director
-- [ ] Publish the rules (and any index) first, then a new APK and the browser version
+- [x] Looked at in Chrome with local test data, 2026-12-21 (a supervisor with two teams, the accountant and the director): the team cards, a team's page, Add expense, an expense, a rental and My money, at phone width, and a team's page at desktop width
+- [ ] Try it on the live site and an Android phone, as a supervisor with one team, a supervisor with several, the accountant and the director: add an expense with a bill photo, add a rental and record its rent, give a supervisor money, and share the Excel files
+- [x] Published 2026-12-21: the rules, then the two indexes (they took a few minutes to build), then the browser version (from commit `36030fd`)
+- [ ] Release it on Android with Phases 22 and 23: a new APK
+- [ ] After the release: the director ticks the Team expenses rights for the firm's Accountant in Settings → Personnel (they aren't added by themselves)
 
 **Storage:** at 150–300 KB a bill, 15 bills a day come to 1 GB in about 8–15 months. The free 1 GB is shared with all other data; past it, about ₹15 a GB a month.
 
@@ -945,16 +948,14 @@ Asked for 2026-12-21; **planned, not built**. To be built after Phase 24 is rele
 
 **How a pay period goes:** the period ends → attendance is checked and corrected → workers are paid and marked paid → the director locks it.
 
-**Questions for the director** (the plan below uses the suggested answers):
-
-| Question | Suggested |
-|---|---|
-| Who can mark workers paid? | Director access and the Accountant set |
-| Can "Same as director" access lock and unlock too, or only the director who set up the company? | Both, as for the other director-only actions |
-| Can a period be locked while someone is still unpaid? | Yes, after a warning with their names. They can still be paid and marked paid afterwards |
-| Do supervisors see who has been paid? | Yes, for their own teams' workers, read only, like advances |
-| Should the Excel file show what was paid? | Yes, two more columns in the team summary: Paid and Left to pay |
-| Should periods from before this phase be locked? | Only those whose rates are still the ones paid. Locking saves today's rates, so it can't bring back an older one |
+**Decided 2026-12-21** (no questions left open):
+- **Only director access** locks and unlocks: the director who set up the company, and anyone with "Same as director" access. Nobody else can
+- They are **reminded on the 1st and the 16th** of every month, in the morning, to lock the pay period that has just ended
+- Director access and the Accountant set mark workers paid
+- A period can be locked while someone is still unpaid, after a warning with their names. They can still be paid and marked paid afterwards
+- Supervisors see who has been paid, for their own teams' workers only, read only, like advances
+- The Excel file's team summary gets two more columns: Paid and Left to pay
+- Periods from before this phase are locked only if their rates are still the ones paid. Locking saves today's rates, so it can't bring back an older one
 
 **Pay periods page** (Reports → Pay periods)
 - [ ] A list of periods, newest first, each with its total to pay, paid, left to pay, how many workers are unpaid, and **Open** or **Locked**
@@ -968,18 +969,29 @@ Asked for 2026-12-21; **planned, not built**. To be built after Phase 24 is rele
 - [ ] Paying more than is left asks first, so nobody is paid twice by mistake
 - [ ] If attendance, the rate or an advance changes after a payment and before the lock, the difference shows: "₹300 left to pay" or "₹300 paid extra"
 - [ ] **No changes** once saved, as for advances: shown before saving, add-only notes, and only director access deletes a wrong one
-- [ ] Reports: with a whole pay period picked, each worker's card also shows Paid and Left to pay. **Balance to pay** still means earned less advances
+- [ ] Reports: with a whole pay period picked, each worker's card also shows Paid and Left to pay. **Balance to pay** still means earned less advances. Supervisors see the same on their own Reports tab, for their teams' workers
+- [ ] Excel: with a whole pay period picked, **Paid** and **Left to pay** columns in the team summary, after Balance to pay, with totals. A period with no payments gives exactly the same file as before
 - [ ] The app only records payments; it doesn't send money
 
 **Lock**
-- [ ] **Lock period,** for director access, once the period has ended. First it shows the totals and what needs attention: workers unpaid, part paid or paid extra, with no daily rate, or with a time missing
+- [ ] **Lock period,** for director access only, once the period has ended (from the 16th for 1–15, from the 1st for 16–end). Everyone else sees only whether it is locked. First it shows the totals and what needs attention: workers unpaid, part paid or paid extra, with no daily rate, or with a time missing. Unpaid workers don't stop the lock
+- [ ] **Locking a period from before this phase** also asks: "This saves today's rates. Are they the ones that were paid?" Such a period can simply be left open
 - [ ] **What a lock stops,** for everyone including the director: marking or correcting workers' attendance on those days, and adding or deleting an advance dated in them. The screens show "Locked by Meena on 18 Dec" in place of the buttons
 - [ ] **What it keeps:** each worker's rate, Dihadi, earned, advance and balance at that moment. Reports, history and Excel use the saved rate for those days, whatever the rate is now
 - [ ] **What stays possible:** recording a payment to someone still unpaid, adding notes, and changing a daily rate, which then counts only for periods that aren't locked
 - [ ] A supervisor's own attendance (Phase 11) isn't locked, as it has no pay
-- [ ] **Unlock,** for director access, with a reason. The saved rates **stay in use** while it is unlocked, so correcting one day doesn't bring in today's rate for the whole period. A rate for that period can be changed on its page. Locking again saves the new figures
+- [ ] **Unlock,** for director access only, with a reason. The saved rates **stay in use** while it is unlocked, so correcting one day doesn't bring in today's rate for the whole period. A rate for that period can be changed on its page. Locking again saves the new figures
 - [ ] **History** on the period's page: every lock and unlock, with who, when and the reason. Never changed or deleted
 - [ ] **Changing a daily rate** while a period that has ended isn't locked warns first: "1–15 December isn't locked. Its pay will change too." A raise from the 16th is entered after 1–15 is locked
+
+**Reminder to lock**
+- [ ] **Phone notification at 10 AM on the 1st and the 16th,** every month, to everyone with director access, even when the app is closed. Tapping it opens that period's page
+  - **1st:** "16–31 December isn't locked. Check it, pay the workers, then lock it"
+  - **16th:** "1–15 December isn't locked. Check it, pay the workers, then lock it"
+- [ ] An older period still open is named in the same reminder. If everything is already locked, none is sent
+- [ ] **On the Dashboard,** for director access only: "1–15 December isn't locked", from the day after the period ends until it is locked. This also covers a missed notification, and the browser version, which gets none
+- [ ] Reminders start with the first period that ends after this phase is released, so old periods don't cause any
+- [ ] Sent by a new scheduled Cloud Function, on India time, to the phones that people with director access are logged in on (like the alerts in Phase 10)
 
 **Not dated rates:** a raise in the middle of a pay period counts for the whole of it. If the firm needs raises from any date ("₹600 from 10 Dec"), dated rates can be added later; locked periods wouldn't change.
 
@@ -1001,15 +1013,16 @@ Custom access gets one new right, **Wage payments: Record, and add notes to them
 - [ ] `companies/{id}/payPeriods`, keyed `{yyyy-MM}-1` (1st–15th) or `{yyyy-MM}-2` (16th–end): locked or not, each worker's saved figures, and the add-only history of locks and unlocks. A period that was never locked has no record
 - [ ] `companies/{id}/wagePayments`: period, Emp ID and name, amount, date paid, method, note, who entered it, the server time and add-only `notes`. Paid and left to pay are worked out from these, never stored
 - [ ] Rules: the period is worked out from the entry's date, and a write to `attendance`, or adding or deleting in `advances`, is refused while that period is locked. Checked on the server, so an older app can't get past it
-- [ ] Rules: only director access locks and unlocks, only after the period has ended, stamped with who and the server time. Nobody can delete a period's record
+- [ ] Rules: only director access (`isDirectorOf`) locks and unlocks, only after the period has ended, stamped with who and the server time. Nobody can delete a period's record, except when the whole company is deleted, which a lock doesn't stop
 - [ ] Locking first closes the period, then reads the attendance again and saves the figures, so a sheet saved at the same moment isn't missed. If the phone loses its connection in between, the page asks to finish the lock
 - [ ] Add the new right to `knownPerms()`, both collections to the exceptions in the last rule of `firestore.rules` (or the director skips the checks), and both to the list deleted with the company
 
 **Testing and release**
 - [ ] App tests: a rate raised after a lock leaves that period's reports and Excel unchanged; unlock, correct a day, lock again; part, extra and several payments at once; a report across a locked and an open period; February and months of 30 and 31 days
-- [ ] Rules tests: nobody, the director included, changes attendance or advances in a locked period; only director access locks, unlocks or deletes a payment; the right is needed to record one
-- [ ] Check on the emulator and in the browser version as a supervisor, the accountant and the director
-- [ ] Publish the rules first, then a new APK and the browser version. Install it on **every phone** before the first lock: 1.2.0 can't save to a locked period, but it doesn't explain why and still shows pay at today's rate
+- [ ] Rules tests: nobody, the director included, changes attendance or advances in a locked period; only director access (including "Same as director") locks, unlocks or deletes a payment; the right is needed to record one
+- [ ] Reminder tests: the right dates and period (the 1st of January names 16–31 December), only director access gets it, none when everything is locked
+- [ ] Check on the emulator and in the browser version as a supervisor, the accountant, someone with "Same as director" access and the director
+- [ ] Publish the rules and the Cloud Function first, then a new APK and the browser version. Install it on **every phone** before the first lock: 1.2.0 can't save to a locked period, but it doesn't explain why and still shows pay at today's rate
 
 ### Milestones
 ```
@@ -1029,7 +1042,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 21   ← machinery chat (built)
                                         → 22   ← reports for one team (built)
                                         → 23   ← one worker's Excel file (built)
-                                        → 24   ← team expenses and rentals (planned)
+                                        → 24   ← team expenses and rentals (in the browser version; needs a new APK)
                                         → 25   ← lock a pay period and mark workers paid (planned)
 ```
 
