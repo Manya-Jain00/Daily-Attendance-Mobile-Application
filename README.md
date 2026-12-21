@@ -798,7 +798,7 @@ Asked for by the director and built 2026-12-21. A worker's history (Dashboard, t
 - [x] **Summary below:** Dihadi and amount for each team, the total, advances and the balance to pay. The daily rate is in one cell (B3), and every amount follows it
 - [x] The figures come from the same code as Reports. The Reports Excel file keeps its layout
 - [x] App tests: 12 new, all 299 pass. No rules change. A file made by the app opened in Excel with the right totals (2026-12-21)
-- [ ] Check on the emulator: share a worker who worked in two teams
+- [x] Check on the emulator (2026-12-21, Test Firm, 1 to 21 December): Ramesh, with days in Site A and Site B, one of them split, and an advance. His file had both tables side by side, and its totals matched Reports: Dihadi 3, ₹1,800, advance ₹500, balance ₹1,300
 - [ ] Release it with Phase 22: a new APK, and republish the browser version
 
 ### Milestones
