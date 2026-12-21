@@ -808,7 +808,7 @@ Asked for by the director and built 2026-12-21. A worker's history (Dashboard, t
 - [ ] Release it on Android with Phase 22: a new APK
 
 ### Phase 24: Team expenses and rentals
-Asked for 2026-12-21; **planned, not built**. A daily record of what each team buys, with the bill, kept in a section of its own like the machinery register (Phase 13). It is separate from advances (Phase 12) and never changes Dihadi, pay or Balance to pay. Rentals (things hired for a team and paid for every month) were asked for the same day and are part of it.
+Asked for 2026-12-21; **planned, not built**. A daily record of what each team buys, with the bill, kept in a section of its own like the machinery register (Phase 13). It is separate from advances (Phase 12) and never changes Dihadi, pay or Balance to pay. Rentals (things hired for a team and paid for by the day, week or month) were asked for the same day and are part of it.
 
 **To confirm with the director before building** (the plan below uses the suggested answers):
 - [ ] Who adds expenses? *Suggested: supervisors for their own teams; the Accountant set and director access for any team*
@@ -816,10 +816,9 @@ Asked for 2026-12-21; **planned, not built**. A daily record of what each team b
 - [ ] Who records money given to supervisors? *Suggested: the Accountant set and director access*
 - [ ] Do shops give goods on credit, to be paid later? *Not in the plan: if yes, what is owed to shops must be tracked too*
 - [ ] Will any supervisor already hold the firm's money, or be owed some, on the day this starts? *If yes, they need an opening balance (below)*
-- [ ] Rentals: is rent counted by calendar month, or from the day the rental started (10th to 9th)? *Suggested: calendar month. The first and last months can be paid in part*
-- [ ] Rentals: who adds and ends one? *Suggested: the Accountant set and director access. Supervisors see their own teams' rentals and can record a payment they made*
+- [ ] Rentals: who ends one or changes its rent? *Suggested: the Accountant set and director access. Supervisors add rentals for their own teams and record payments*
 - [ ] Rentals: is a deposit paid that comes back at the end? *Suggested: only noted on the rental, not counted as an expense*
-- [ ] Rentals: should the app send an alert when rent is unpaid? *Suggested: not at first; unpaid months show in the app*
+- [ ] Rentals: should the app send an alert when rent is unpaid? *Suggested: not at first; unpaid rent shows in the app*
 
 **Categories** (decided 2026-12-21: none come with the app; the firm makes its own)
 - [ ] The list starts empty. The director, supervisors and the accountant can each create categories, with **New category** in the Add expense form, so the first expense needs one created first
@@ -845,19 +844,27 @@ Asked for 2026-12-21; **planned, not built**. A daily record of what each team b
 
 **Rentals**
 
-Something hired for a team, such as a mixer or scaffolding, instead of bought. It is entered once, like a machine, and paid for every month. It isn't in the machinery register: it isn't the firm's, so it has no purchase, store or issue to a supervisor.
+Something hired for a team, such as a mixer or scaffolding, instead of bought. It is entered once, like a machine, and its rent is paid by the day, week or month. It isn't in the machinery register: it isn't the firm's, so it has no purchase, store or issue to a supervisor.
 
-- [ ] **Rentals** on a team's page, and for all teams under All teams: those running now first, then the ended ones, each with its monthly rent and what is unpaid
-- [ ] **Add rental:** required: team, what is rented, quantity, monthly rent (for all of them together), start date, category (used for its payments). Optional: who it's rented from, their phone number, deposit, note
-- [ ] **Record payment:** the month it is for, date paid, amount (filled in with what is left for that month), who paid, payment method, bill photo, note. Each payment is saved as an **ordinary expense** of that team, marked with the rental and the month, so it counts once in the team's totals, categories and Excel, and in the supervisor's balance if a supervisor paid
-- [ ] **Payments are never added by themselves:** the app can't know the rent was really paid. Each month shows **Paid**, **Part paid** (₹2,000 of ₹5,000) or **Unpaid**. Paying more than the month's rent asks first, so a month isn't paid twice by mistake
-- [ ] An expense counts on the **date it was paid**; the month the rent is for is shown next to it
-- [ ] **Part months:** in the first and last month the amount due can be typed in, since shops charge these differently
-- [ ] **Change the rent** from a month onwards: added to the rental with its date; earlier months keep the old rent
-- [ ] **End rental:** the date it went back. No rent is due after that month; unpaid months before it still show
-- [ ] **Moved to another team:** end it and add it again for the new team, so each team's cost stays right
+Decided 2026-12-21: how rent is charged, when it is due and how a part month is charged differ from rental to rental, so whoever adds the rental is asked. A rental doesn't change team in the middle of a month. There can be any number of rentals, as with machines.
+
+- [ ] **Rentals** on a team's page, and for all teams under All teams: those running now first, then the ended ones, each with its rent and what is unpaid
+- [ ] **Add rental** (supervisors for their own teams; the Accountant set and director access for any team): required: team, what is rented, quantity, rent (for all of them together), the terms below, start date, category (used for its payments). Optional: who it's rented from, their phone number, deposit, note
+- [ ] **The terms,** asked for each rental, with nothing picked beforehand:
+  - **Rent is charged:** by the day, week or month
+  - **When is it due?** (week or month) On a fixed day (e.g. the 1st, or every Monday), or counted from the start date (rented on the 10th: 10th to 9th, due on the 10th). In a month without that date, the last day of the month
+  - **Part month or week:** full rent, or only the days used (monthly rent ÷ days in that month × days used)
+- [ ] **Before saving,** the app shows the terms and the first rent worked out, e.g. "10–31 December, 22 days: ₹5,677 of ₹8,000"
+- [ ] **Rent by the day** adds up from the start date until the rental ends, less what was paid, and can be paid at any time
+- [ ] **Record payment:** the month or week it is for (not asked for rent by the day), date paid, amount (filled in with what is left to pay), who paid, payment method, bill photo, note. Each payment is saved as an **ordinary expense** of that team, marked with the rental and the month or week, so it counts once in the team's totals, categories and Excel, and in the supervisor's balance if a supervisor paid
+- [ ] **Payments are never added by themselves:** the app can't know the rent was really paid. Each month or week shows **Paid**, **Part paid** (₹2,000 of ₹5,000) or **Unpaid**. Paying more than is due asks first, so rent isn't paid twice by mistake
+- [ ] An expense counts on the **date it was paid**; the month or week the rent is for is shown next to it
+- [ ] **Part months and weeks** (the first or last one) are worked out from the terms, and the last one again when the rental ends
+- [ ] **Change the rent** from a month, week or day onwards: added to the rental with its date; rent before that date stays as it was
+- [ ] **End rental:** the date it went back. No rent is charged after it, except the rest of a month or week when the terms say full rent; unpaid rent before it still shows
+- [ ] **No moving to another team mid-month.** From the start of a new month, end it and add it again for the new team, so each team's cost stays right
 - [ ] **No changes** once saved, as for expenses: add-only notes, and only director access deletes a wrong one. A rental with payments can't be deleted until its payments are, so no expense is left without its rental
-- [ ] Excel: a **Rentals** sheet with each rental, its team, monthly rent, dates, paid and unpaid
+- [ ] Excel: a **Rentals** sheet with each rental, its team, rent and terms, dates, paid and unpaid
 
 **Supervisors' money (running balance)**
 
@@ -888,9 +895,9 @@ Supervisors get money from the director to spend. Sometimes they pay from their 
 | Accountant set | All teams | All teams | No |
 | Director access | All teams | All teams | Yes |
 
-Supervisors see their own teams' rentals and record payments for them, but adding, ending or changing the rent of one is for the Accountant set and director access.
+Supervisors see and add rentals for their own teams and record payments for them, but ending one or changing its rent is for the Accountant set and director access.
 
-Custom access gets four new rights, for all teams and supervisors: **Team expenses: See** (rentals too), **Add**, **Manage rentals**, and **Record supervisors' money**. A designation already saved with the Accountant set doesn't get them by itself: the director ticks them in Settings → Personnel.
+Custom access gets four new rights, for all teams and supervisors: **Team expenses: See** (rentals too), **Add** (rentals too), **Manage rentals** (end one, change its rent), and **Record supervisors' money**. A designation already saved with the Accountant set doesn't get them by itself: the director ticks them in Settings → Personnel.
 
 **Excel**
 - [ ] One team or all teams, for the dates shown: a row for each expense, with totals by category. All teams has a summary comparing the teams, then a sheet for each team
@@ -900,14 +907,14 @@ Custom access gets four new rights, for all teams and supervisors: **Team expens
 - [ ] `companies/{id}/expenseBills`: the photo, under the expense's ID (about 1,200 px, at most 800 KB), kept apart so lists load quickly
 - [ ] `companies/{id}/expenseCategories`: name, hidden or not, `deleted` (the record is kept so past expenses still show the name), who created it and when. Each expense keeps the category's ID and its name at the time. Everyone who can add expenses can create one; the rules allow only the Accountant set and director access to rename or hide, and only director access to delete
 - [ ] `companies/{id}/supervisorMoney`: the supervisor (number and name), kind (given, returned or opening), date, amount, note, who entered it, the server time and add-only `notes`. The balance is worked out from these and the expenses the supervisor paid, never typed or stored
-- [ ] `companies/{id}/rentals`: team ID and name, what is rented, quantity, start and end dates, the monthly rent and its later changes with their months, the amount due in a part month, category, supplier, deposit, who entered it, the server time and add-only `notes`. A payment is an entry in `expenses` with `rentalId` and `rentalMonth`; what is paid and unpaid is worked out from these, never stored
-- [ ] Rules for rentals: supervisors read only their own teams'. A payment must name a real rental of the same team and a month within it
+- [ ] `companies/{id}/rentals`: team ID and name, what is rented, quantity, start and end dates, the rent and its later changes with their dates, the terms (by the day, week or month; the due day; full rent or days used), category, supplier, deposit, who entered it, the server time and add-only `notes`. A payment is an entry in `expenses` with `rentalId` and `rentalPeriod` (the first day of the month or week it is for; none for rent by the day); what is paid and unpaid is worked out from these, never stored
+- [ ] Rules for rentals: supervisors read and add only their own teams', and can't end one or change its rent. A payment must name a real rental of the same team
 - [ ] Rules for supervisors' money: a supervisor reads only their own entries, and also every expense they paid, even for a team they no longer have, or their balance would be wrong. They can't record money given to themselves, or put an expense on another supervisor's balance
 - [ ] Rules: supervisors read and add only for their own teams, bills included, so the app must ask for expenses by team (this may need a Firestore index). Each entry is stamped with who and the server time, only one note is added at a time, and only director access deletes
 - [ ] Add the new rights to `knownPerms()`, all five collections to the exceptions in the last rule of `firestore.rules` (or the director skips the checks), and all five to the list deleted with the company
 
 **Testing and release**
-- [ ] Rules tests and app tests
+- [ ] Rules tests and app tests, with the rent worked out: by the day, week and month, both ways of being due, part months, months of 28 to 31 days, part payments, a changed rent and ended rentals
 - [ ] Check on the emulator and in the browser version as a supervisor with one team, a supervisor with several, the accountant and the director
 - [ ] Publish the rules (and any index) first, then a new APK and the browser version
 
