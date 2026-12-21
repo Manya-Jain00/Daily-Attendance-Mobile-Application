@@ -384,21 +384,25 @@ class _TeamPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 4, bottom: 12),
-    child: DropdownButtonFormField<String>(
-      // Rebuilt if the team shown is deleted.
-      key: ValueKey(teamId),
-      initialValue: teamId ?? '',
-      isExpanded: true,
-      decoration: const InputDecoration(labelText: 'Team'),
-      items: [
-        const DropdownMenuItem(value: '', child: Text('All teams')),
-        for (final t in teams)
-          DropdownMenuItem(
-            value: t.id,
-            child: Text(t.name, overflow: TextOverflow.ellipsis),
-          ),
-      ],
-      onChanged: (v) => onChanged(v == null || v.isEmpty ? null : v),
+    // Its own button for screen readers, not joined with the dates above.
+    child: Semantics(
+      container: true,
+      child: DropdownButtonFormField<String>(
+        // Rebuilt if the team shown is deleted.
+        key: ValueKey(teamId),
+        initialValue: teamId ?? '',
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'Team'),
+        items: [
+          const DropdownMenuItem(value: '', child: Text('All teams')),
+          for (final t in teams)
+            DropdownMenuItem(
+              value: t.id,
+              child: Text(t.name, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (v) => onChanged(v == null || v.isEmpty ? null : v),
+      ),
     ),
   );
 }
