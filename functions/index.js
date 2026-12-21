@@ -1,5 +1,6 @@
 // Phone notifications of Alerts (Phase 10) and the machinery chat (Phase
-// 21, sendChat below). Alerts (Phase 10): when a worker is deactivated
+// 21, sendChat below), and the reminder to lock a pay period (Phase 25,
+// remindToLock). Alerts (Phase 10): when a worker is deactivated
 // (or deleted while active), the app writes companies/{id}/notes/{noteId} in
 // the same write. This sends a notification to the phones of the company's
 // active director access, other than whoever made the change. Phones are
@@ -9,6 +10,7 @@
 
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions';
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -22,6 +24,7 @@ import {
   isDeadToken,
   recipients,
 } from './alerts.js';
+import { dayInIndia, endedPeriods, periodsToLock, reminder } from './periods.js';
 
 setGlobalOptions({ region: 'asia-south2', maxInstances: 2, memory: '256MiB' });
 initializeApp();
@@ -81,6 +84,56 @@ export const sendChat = onDocumentCreated(
     });
   },
 );
+
+// Pay periods (Phase 25): at 10 AM on the 1st and the 16th, everyone with
+// director access is reminded to lock the pay period that has just ended, and
+// any older one still open. Tapping it opens the period. Nothing is sent when
+// they are all locked.
+export const remindToLock = onSchedule(
+  { schedule: '0 10 1,16 * *', timeZone: 'Asia/Kolkata' },
+  async (event) => {
+    const db = getFirestore();
+    const today = dayInIndia(new Date(event.scheduleTime));
+    if (endedPeriods(today).length === 0) return;
+    const companies = await db.collection('companies').get();
+    for (const company of companies.docs) {
+      try {
+        await remindCompany(db, company, today);
+      } catch (e) {
+        // The other firms still get theirs.
+        logger.error('reminder failed', { companyId: company.id, error: String(e) });
+      }
+    }
+  },
+);
+
+async function remindCompany(db, company, today) {
+  const companyId = company.id;
+  const { closing, createdAt } = company.data();
+  if (closing === true) return;
+  const saved = await company.ref.collection('payPeriods').select('locked', 'saving').get();
+  const open = periodsToLock(
+    today,
+    new Map(saved.docs.map((d) => [d.id, d.data()])),
+    createdAt ? dayInIndia(createdAt.toDate()) : null,
+  );
+  if (open.length === 0) return;
+  const people = await db
+    .collection('users')
+    .where('companyId', '==', companyId)
+    .where('role', '==', 'director')
+    .get();
+  await sendTo(
+    db,
+    recipients(people.docs.map((d) => ({ phone: d.id, ...d.data() })), companyId),
+    {
+      ...reminder(open),
+      data: { type: 'payPeriod', companyId, period: open[0] },
+      tag: `lock-${open[0]}`,
+      what: 'lock reminder',
+    },
+  );
+}
 
 /** Sends a notification to the phones saved under [phones]. */
 async function sendTo(db, phones, { title, body, data, tag, what }) {

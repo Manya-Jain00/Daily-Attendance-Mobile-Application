@@ -19,6 +19,7 @@ import '../supervisor/attendance_page.dart';
 import 'notes_page.dart';
 import 'supervisor_attendance.dart';
 import 'employee_history_page.dart';
+import 'lock_reminder.dart';
 import '../../shared/widgets/role_names_scope.dart';
 
 /// Director: how every team's day is going (today, or any earlier day), and the
@@ -234,6 +235,7 @@ class _DashboardPageState extends State<DashboardPage> {
                             builder: (context, snap) =>
                                 _notesCard(snap.data ?? const [], user),
                           ),
+                      if (_repo.isDirector) LockReminder(repository: _repo),
                       _DateBar(
                         date: _date,
                         isToday: _picked == null,

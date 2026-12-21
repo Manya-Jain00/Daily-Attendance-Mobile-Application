@@ -11,6 +11,7 @@ import '../../core/models/company.dart';
 import '../../core/models/day.dart';
 import '../../core/models/employee.dart';
 import '../../core/models/overview.dart';
+import '../../core/models/pay_period.dart';
 import '../../core/models/roster.dart';
 import '../../core/theme/app_colors.dart';
 import '../../shared/widgets/brand_app_bar.dart';
@@ -353,6 +354,10 @@ class _ShareWorkerState extends State<_ShareWorker> {
     widget.period.from,
     widget.period.to,
   );
+  late final _periods = widget.repository.watchPayPeriods(
+    widget.period.from,
+    widget.period.to,
+  );
   bool _sharing = false;
 
   /// Their row, worked out as in Reports so the figures are the same.
@@ -360,6 +365,7 @@ class _ShareWorkerState extends State<_ShareWorker> {
     List<Roster> rosters,
     Map<String, double> rates,
     List<Advance> advances,
+    Map<String, PayPeriod> periods,
   ) {
     final empId = widget.employee.empId;
     final report = AttendanceReport(
@@ -376,6 +382,7 @@ class _ShareWorkerState extends State<_ShareWorker> {
         for (final a in advances)
           if (a.empId == empId) a,
       ],
+      payPeriods: periods,
     );
     return [...report.rows, ...report.noTeamRows]
         .where((r) => r.employee.empId == empId)
@@ -408,42 +415,50 @@ class _ShareWorkerState extends State<_ShareWorker> {
       stream: _rates,
       builder: (context, rates) => StreamBuilder<List<Advance>>(
         stream: _advances,
-        builder: (context, advances) {
-          final snapshots = [rosters, rates, advances];
-          final failed = snapshots.where((s) => s.hasError).firstOrNull;
-          if (failed != null) {
+        builder: (context, advances) => StreamBuilder<Map<String, PayPeriod>>(
+          stream: _periods,
+          builder: (context, periods) {
+            final snapshots = [rosters, rates, advances, periods];
+            final failed = snapshots.where((s) => s.hasError).firstOrNull;
+            if (failed != null) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'The Excel file is not available: ${failed.error}',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              );
+            }
+            final ready = snapshots.every((s) => s.hasData);
+            final row = ready
+                ? _row(
+                    rosters.data!,
+                    rates.data!,
+                    advances.data!,
+                    periods.data!,
+                  )
+                : null;
+            if (ready && row == null) return const SizedBox.shrink();
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                'The Excel file is not available: ${failed.error}',
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              child: Builder(
+                builder: (context) => FilledButton.icon(
+                  onPressed: row == null || _sharing
+                      ? null
+                      : () {
+                          final box = context.findRenderObject() as RenderBox?;
+                          final origin = box == null
+                              ? null
+                              : box.localToGlobal(Offset.zero) & box.size;
+                          _share(row, origin);
+                        },
+                  icon: const Icon(Icons.ios_share),
+                  label: const Text('Share as Excel file'),
+                ),
               ),
             );
-          }
-          final ready = snapshots.every((s) => s.hasData);
-          final row = ready
-              ? _row(rosters.data!, rates.data!, advances.data!)
-              : null;
-          if (ready && row == null) return const SizedBox.shrink();
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Builder(
-              builder: (context) => FilledButton.icon(
-                onPressed: row == null || _sharing
-                    ? null
-                    : () {
-                        final box = context.findRenderObject() as RenderBox?;
-                        final origin = box == null
-                            ? null
-                            : box.localToGlobal(Offset.zero) & box.size;
-                        _share(row, origin);
-                      },
-                icon: const Icon(Icons.ios_share),
-                label: const Text('Share as Excel file'),
-              ),
-            ),
-          );
-        },
+          },
+        ),
       ),
     ),
   );

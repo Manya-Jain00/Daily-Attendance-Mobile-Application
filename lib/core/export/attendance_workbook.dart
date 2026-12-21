@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import '../models/attendance.dart';
 import '../models/attendance_report.dart';
+import '../models/day.dart';
+import '../models/pay_period.dart';
 import '../models/role_names.dart';
 import 'xlsx.dart';
 
@@ -27,6 +29,11 @@ import 'xlsx.dart';
 /// empty for the director to type. It sits in the Amount cell of their first
 /// day; the other days, D*A and every total are formulas, so changing it
 /// there changes the whole block and the summary.
+///
+/// Someone paid at two rates in the dates (Phase 25: a locked pay period
+/// keeps its rate) has a rate cell for each: on the first row of each part.
+/// When anyone was paid for the pay period, the summary also has Paid and
+/// Left to pay.
 ///
 /// Without [withPay] (for someone whose designation doesn't show pay) the
 /// rate, Amount, D*A and pay columns are left out.
@@ -115,7 +122,9 @@ XlsxSheet attendanceSheet(
     sheet,
     blocks,
     withPay: withPay,
-    withAdvances: withPay && report.hasAdvances,
+    // Paid follows Balance to pay, so that is there too.
+    withAdvances: withPay && (report.hasAdvances || report.hasPayments),
+    withPaid: withPay && report.hasPayments,
   );
   return sheet;
 }
@@ -128,6 +137,7 @@ class _Block {
     this.total,
     this.advances,
     this.teamRows, {
+    this.paid = 0,
     this.advanceNote,
   });
 
@@ -143,6 +153,9 @@ class _Block {
   /// The first and last advance rows, when they had any.
   final (int, int)? advances;
 
+  /// What they were paid for the pay period (their share of it here).
+  final double paid;
+
   /// Says their advance comes off in another team's report, when it does.
   final String? advanceNote;
 }
@@ -154,11 +167,11 @@ XlsxStyle _nameStyle(ReportRow row) =>
 /// "Labour Akhilesh (550)": designation, name and, with pay, the rate.
 String _name(ReportRow row, bool withPay) {
   final e = row.employee;
-  final rate = row.rate;
+  final rates = [for (final p in row.rateParts) ?p.rate];
   return [
     if (e.designation.trim().isNotEmpty) e.designation.trim(),
     e.shownName,
-    if (withPay && rate != null) '(${_plain(rate)})',
+    if (withPay && rates.isNotEmpty) '(${rates.map(_plain).join(', ')})',
   ].join(' ');
 }
 
@@ -226,8 +239,18 @@ _Block _addBlock(
   ]);
 
   final first = sheet.nextRow;
-  // The rate is typed once, in the first day's Amount cell.
-  final rateCell = '\$${columnName(6)}\$$first';
+  // Each rate is typed once, in the Amount cell of its first row.
+  final rateRows = <int, int>{};
+  List<XlsxCell> payCells(Day date, int r, double dihadi) {
+    final part = row.ratePartOf(date);
+    return _payCells(
+      row.rateParts[part].rate,
+      r,
+      rateRows.putIfAbsent(part, () => r),
+      dihadi,
+    );
+  }
+
   final marked = {for (final day in row.days) day.date: day};
   for (var date = period.from; !(date > period.to); date = date.next) {
     final r = sheet.nextRow;
@@ -243,7 +266,7 @@ _Block _addBlock(
           _text(null),
           _text(null),
           const XlsxCell(0, style: XlsxStyle.decimal),
-          if (withPay) ..._payCells(row, r, first, rateCell, 0),
+          if (withPay) ...payCells(date, r, 0),
           _text(null),
         ])
         ..merge(r, 2, 4);
@@ -278,7 +301,7 @@ _Block _addBlock(
             _text(null),
           ],
           XlsxCell(dihadi, style: XlsxStyle.decimal),
-          if (withPay) ..._payCells(row, r, first, rateCell, dihadi),
+          if (withPay) ...payCells(date, r, dihadi),
           _text(
             [
               teamName(part.teamId),
@@ -310,7 +333,7 @@ _Block _addBlock(
         _text(null),
       ],
       XlsxCell(day.dihadi, style: XlsxStyle.decimal),
-      if (withPay) ..._payCells(row, r, first, rateCell, day.dihadi),
+      if (withPay) ...payCells(date, r, day.dihadi),
       _text(notes.join(', ')),
     ]);
     if (!worked) sheet.merge(r, 2, 4);
@@ -325,7 +348,7 @@ _Block _addBlock(
         _text(null),
         _text(null),
         const XlsxCell(0, style: XlsxStyle.decimal),
-        if (withPay) ..._payCells(row, first, first, rateCell, 0),
+        if (withPay) ...payCells(period.from, first, 0),
         _text(null),
       ])
       ..merge(first, 2, 4);
@@ -365,7 +388,7 @@ _Block _addBlock(
   if (!withPay || row.advances.isEmpty) {
     final team = row.advancesInTeam;
     if (!withPay || team == null) {
-      return _Block(name, nameStyle, total, null, byTeam);
+      return _Block(name, nameStyle, total, null, byTeam, paid: row.paidHere);
     }
     // So nobody paying from this file alone misses it.
     final note =
@@ -376,7 +399,15 @@ _Block _addBlock(
       for (var i = 1; i < 9; i++) _text(null),
     ]);
     sheet.merge(r, 0, 8);
-    return _Block(name, nameStyle, total, null, byTeam, advanceNote: note);
+    return _Block(
+      name,
+      nameStyle,
+      total,
+      null,
+      byTeam,
+      paid: row.paidHere,
+      advanceNote: note,
+    );
   }
 
   // Each advance: its date, "Advance", the amount under D*A, and its note
@@ -406,30 +437,32 @@ _Block _addBlock(
     _text(null, XlsxStyle.totalBlank),
   ]);
   sheet.merge(balance, 0, 4);
-  return _Block(name, nameStyle, total, (firstAdvance, lastAdvance), byTeam);
+  return _Block(
+    name,
+    nameStyle,
+    total,
+    (firstAdvance, lastAdvance),
+    byTeam,
+    paid: row.paidHere,
+  );
 }
 
-/// Amount and D*A for row [r]: the rate itself on the [first] day, then a
-/// formula following it at [rateCell].
-List<XlsxCell> _payCells(
-  ReportRow row,
-  int r,
-  int first,
-  String rateCell,
-  double dihadi,
-) {
+/// Amount and D*A for row [r]: the [rate] itself on the [first] row it's
+/// used on, then a formula following it there.
+List<XlsxCell> _payCells(double? rate, int r, int first, double dihadi) {
+  final rateCell = '\$${columnName(6)}\$$first';
   final amount = cellRef(6, r);
   return [
     if (r == first)
-      XlsxCell(row.rate, style: XlsxStyle.money)
+      XlsxCell(rate, style: XlsxStyle.money)
     else
       XlsxCell(
-        row.rate,
+        rate,
         style: XlsxStyle.money,
         formula: _ifRate(rateCell, rateCell),
       ),
     XlsxCell(
-      row.rate == null ? null : roundMoney(dihadi * row.rate!),
+      rate == null ? null : roundMoney(dihadi * rate),
       style: XlsxStyle.money,
       formula: _ifRate(amount, '${cellRef(5, r)}*$amount'),
     ),
@@ -439,12 +472,14 @@ List<XlsxCell> _payCells(
 /// The team summary below the blocks, in columns B to D: Name, Dihadi and
 /// Amount, each picked up from the employee's total row, then the grand
 /// total. [withAdvances] adds Advance (their advance rows added up) and
-/// Balance to pay (Amount − Advance) in E and F.
+/// Balance to pay (Amount − Advance) in E and F, and [withPaid] Paid and
+/// Left to pay (Balance − Paid) in G and H.
 void _addSummary(
   XlsxSheet sheet,
   List<_Block> blocks, {
   required bool withPay,
   required bool withAdvances,
+  required bool withPaid,
 }) {
   sheet
     ..addRow([])
@@ -458,9 +493,13 @@ void _addSummary(
       _text('Advance', XlsxStyle.header),
       _text('Balance to pay', XlsxStyle.header),
     ],
+    if (withPaid) ...[
+      _text('Paid', XlsxStyle.header),
+      _text('Left to pay', XlsxStyle.header),
+    ],
   ]);
   final first = sheet.nextRow;
-  for (final _Block(:name, :nameStyle, :total, :advances, :teamRows)
+  for (final _Block(:name, :nameStyle, :total, :advances, :teamRows, :paid)
       in blocks) {
     // One line, or a line per team: (label, Dihadi, Amount) with formulas.
     final lines = <(String, XlsxCell, XlsxCell)>[
@@ -494,13 +533,20 @@ void _addSummary(
             ),
           ),
     ];
+    final allAdvances = advances == null
+        ? 0.0
+        : _sumCached(sheet, 7, advances.$1, advances.$2);
+    // What they were paid, shared between their lines.
+    final paidParts = splitPaid(paid, [
+      for (final (i, (_, _, amount)) in lines.indexed)
+        roundMoney(((amount.value as num?) ?? 0) - (i == 0 ? allAdvances : 0)),
+    ]);
     for (final (i, (label, dihadi, amount)) in lines.indexed) {
       final r = sheet.nextRow;
       // Advances come off once, on their first line.
       final theirAdvances = i == 0 ? advances : null;
-      final advance = theirAdvances == null
-          ? 0.0
-          : _sumCached(sheet, 7, theirAdvances.$1, theirAdvances.$2);
+      final advance = theirAdvances == null ? 0.0 : allAdvances;
+      final balance = roundMoney(((amount.value as num?) ?? 0) - advance);
       sheet.addRow([
         null,
         _text(label, nameStyle),
@@ -516,9 +562,17 @@ void _addSummary(
                       '${cellRef(7, theirAdvances.$2)})',
           ),
           XlsxCell(
-            roundMoney(((amount.value as num?) ?? 0) - advance),
+            balance,
             style: XlsxStyle.money,
             formula: '${cellRef(3, r)}-${cellRef(4, r)}',
+          ),
+        ],
+        if (withPaid) ...[
+          XlsxCell(paidParts[i], style: XlsxStyle.money),
+          XlsxCell(
+            roundMoney(balance - paidParts[i]),
+            style: XlsxStyle.money,
+            formula: '${cellRef(5, r)}-${cellRef(6, r)}',
           ),
         ],
       ]);
@@ -551,6 +605,13 @@ void _addSummary(
         formula: sum(5),
       ),
     ],
+    if (withPaid)
+      for (final col in [6, 7])
+        XlsxCell(
+          roundMoney(add(col)),
+          style: XlsxStyle.totalMoney,
+          formula: sum(col),
+        ),
   ]);
   // Advances taken off in another team's report, not in this total.
   for (final _Block(:name, :advanceNote) in blocks) {

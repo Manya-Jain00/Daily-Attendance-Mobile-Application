@@ -428,6 +428,8 @@ class FirestoreCompanyRepository implements CompanyRepository {
     'deletedPeople',
     'notes',
     'advances',
+    'payPeriods',
+    'wagePayments',
     'machineIssues',
     'machineBills',
     'machines',

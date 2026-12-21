@@ -8,6 +8,7 @@ import '../../core/models/attendance_report.dart';
 import '../../core/models/day.dart';
 import '../../core/models/employee.dart';
 import '../../core/models/overview.dart';
+import '../../core/models/pay_period.dart';
 import '../../core/phone_number.dart';
 import '../../core/theme/app_colors.dart';
 import '../../shared/widgets/brand_app_bar.dart';
@@ -47,7 +48,14 @@ class _AdvancesPageState extends State<AdvancesPage> {
 
   late ReportPeriod _period = widget.period ?? payPeriodOf(Day.today());
   late Stream<List<Advance>> _advances = _watch();
+  late Stream<Map<String, PayPeriod>> _periods = _watchPeriods();
   late final _employees = _repo.watchEmployees();
+
+  /// Locked pay periods (Phase 25), whose advances can't be deleted. If they
+  /// can't be read, the server still refuses it.
+  Stream<Map<String, PayPeriod>> _watchPeriods() => _repo
+      .watchPayPeriods(_period.from, _period.to)
+      .handleError((Object _) {});
 
   Stream<List<Advance>> _watch() =>
       _repo.watchAdvances(_period.from, _period.to);
@@ -55,6 +63,7 @@ class _AdvancesPageState extends State<AdvancesPage> {
   void _show(ReportPeriod period) => setState(() {
     _period = period;
     _advances = _watch();
+    _periods = _watchPeriods();
   });
 
   bool get _canAdd => _repo.can(Perm.advancesAdd);
@@ -154,7 +163,15 @@ class _AdvancesPageState extends State<AdvancesPage> {
               ],
             );
           }
-          return _buildList(header, snap.data!, employeesSnap.data!);
+          return StreamBuilder<Map<String, PayPeriod>>(
+            stream: _periods,
+            builder: (context, periodsSnap) => _buildList(
+              header,
+              snap.data!,
+              employeesSnap.data!,
+              periodsSnap.data ?? const {},
+            ),
+          );
         },
       ),
     );
@@ -179,6 +196,7 @@ class _AdvancesPageState extends State<AdvancesPage> {
     Widget header,
     List<Advance> advances,
     List<Employee> employees,
+    Map<String, PayPeriod> periods,
   ) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
@@ -201,6 +219,24 @@ class _AdvancesPageState extends State<AdvancesPage> {
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
       children: [
         header,
+        for (final p in periods.values)
+          if (p.locked)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  const Icon(Icons.lock_outline, size: 18),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${payPeriodName(payPeriodFromKey(p.key)!)}: '
+                      "${p.lockedText}. Its advances can't be added or "
+                      'deleted.',
+                    ),
+                  ),
+                ],
+              ),
+            ),
         if (advances.isEmpty)
           SizedBox(
             height: 320,
@@ -254,6 +290,7 @@ class _AdvancesPageState extends State<AdvancesPage> {
               myPhone: _repo.myPhone,
               onAddNote: _canAdd ? _addNote : null,
               onDelete: _canDelete ? _delete : null,
+              isLocked: (a) => lockedPeriodOf(periods, a.date) != null,
             ),
         ],
       ],
@@ -321,7 +358,11 @@ class _WorkerAdvances extends StatelessWidget {
     required this.myPhone,
     required this.onAddNote,
     required this.onDelete,
+    required this.isLocked,
   });
+
+  /// In a locked pay period, so it can't be deleted.
+  final bool Function(Advance) isLocked;
 
   /// Null if the record is missing.
   final Employee? employee;
@@ -429,7 +470,7 @@ class _WorkerAdvances extends StatelessWidget {
                       ],
                     ),
                   ),
-                  if (onAddNote != null || onDelete != null)
+                  if (onAddNote != null || (onDelete != null && !isLocked(a)))
                     PopupMenuButton<String>(
                       tooltip: 'More for this advance',
                       onSelected: (v) =>
@@ -440,7 +481,7 @@ class _WorkerAdvances extends StatelessWidget {
                             value: 'note',
                             child: Text('Add a note'),
                           ),
-                        if (onDelete != null)
+                        if (onDelete != null && !isLocked(a))
                           const PopupMenuItem(
                             value: 'delete',
                             child: Text('Delete'),
@@ -545,6 +586,14 @@ class _AddAdvancePageState extends State<AddAdvancePage> {
   final _note = TextEditingController();
   final _worker = TextEditingController();
   late final _employees = _repo.watchEmployees();
+
+  /// Locked pay periods (Phase 25): no advance can be added in one.
+  late final _periods = _repo
+      .watchPayPeriods(
+        Day.today().addDays(-AddAdvancePage.maxDaysBack),
+        Day.today(),
+      )
+      .handleError((Object _) {});
   Employee? _employee;
   Day _date = Day.today();
   bool _busy = false;
@@ -583,11 +632,17 @@ class _AddAdvancePageState extends State<AddAdvancePage> {
     final sheets = await _repo.watchAttendance(period.from, period.to).first;
     final rates = await _repo.watchRates().first;
     final advances = await _repo.watchAdvances(period.from, period.to).first;
+    final periods = await _repo.watchPayPeriods(period.from, period.to).first;
     final row = ReportRow(
       employee: employee,
       teamIds: const [],
       days: historyOf(employee.empId, sheets),
-      rate: rates[employee.empId],
+      rate: rateOnDay(
+        periods,
+        employee.empId,
+        period.from,
+        rates[employee.empId],
+      ),
     );
     final given = advances
         .where((a) => a.empId == employee.empId)
@@ -801,15 +856,32 @@ class _AddAdvancePageState extends State<AddAdvancePage> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: _busy ? null : _save,
-                  icon: _busy
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.check),
-                  label: const Text('Save advance'),
+                StreamBuilder<Map<String, PayPeriod>>(
+                  stream: _periods,
+                  builder: (context, periodsSnap) {
+                    final locked = lockedPeriodOf(
+                      periodsSnap.data ?? const {},
+                      _date,
+                    );
+                    if (locked != null) {
+                      return Text(
+                        '${payPeriodName(payPeriodOf(_date))}: '
+                        '${locked.lockedText}. No advance can be added on '
+                        'these days. Pick another date.',
+                        style: TextStyle(color: theme.colorScheme.error),
+                      );
+                    }
+                    return FilledButton.icon(
+                      onPressed: _busy ? null : _save,
+                      icon: _busy
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.check),
+                      label: const Text('Save advance'),
+                    );
+                  },
                 ),
               ],
             ),

@@ -5,6 +5,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'chat_opener.dart';
+import 'pay_period_opener.dart';
 
 /// Lets director access get Alerts as phone notifications, even when the
 /// app is closed (Phase 10), and everyone the machinery chat's (Phase 21).
@@ -63,13 +64,18 @@ class PushRegistration {
 
   bool _listening = false;
 
-  /// Tapping a chat notification (Phase 21) opens the chat, whether the app
-  /// was in the background or closed.
+  /// Tapping a chat notification (Phase 21) opens the chat, and a reminder
+  /// to lock a pay period (Phase 25) that period, whether the app was in the
+  /// background or closed.
   void _listenForTaps() {
     if (_listening) return;
     _listening = true;
     void opened(RemoteMessage? message) {
-      if (message?.data['type'] == 'chat') ChatOpener.open();
+      final data = message?.data ?? const {};
+      if (data['type'] == 'chat') ChatOpener.open();
+      if (data['type'] == 'payPeriod') {
+        PayPeriodOpener.open('${data['period']}');
+      }
     }
 
     FirebaseMessaging.onMessageOpenedApp.listen(opened);

@@ -15,6 +15,7 @@ import '../models/employee.dart';
 import '../models/geo.dart';
 import '../models/machine.dart';
 import '../models/month.dart';
+import '../models/pay_period.dart';
 import '../models/roster.dart';
 import '../models/supervisor_day.dart';
 import '../models/worker_ids.dart';
@@ -141,7 +142,7 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     final id = Employee.normalizeEmpId(empId);
     final ref = _employees.doc(id);
     try {
-      await _db.runTransaction((tx) async {
+      await transact(_db, (tx) async {
         final existing = await tx.get(ref);
         if (existing.exists) {
           final other = existing.data()?['name'];
@@ -190,7 +191,7 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     };
     if (active) return ref.update(fields);
     // Deactivating: read first, so someone already inactive gets no note.
-    await _db.runTransaction((tx) async {
+    await transact(_db, (tx) async {
       final before = await tx.get(ref);
       final note = before.data()?['active'] == true
           ? _addNote(tx.set, WorkerNoteKind.deactivated, empId, name.trim())
@@ -352,18 +353,15 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
       );
 
   @override
-  Stream<Map<String, double>> watchRates() => friendlyErrors(
-    _company
-        .collection('rates')
-        .snapshots()
-        .map(
-          (q) => {
-            for (final d in q.docs)
-              if (d.data()['rate'] case final num rate when rate > 0)
-                d.id: rate.toDouble(),
-          },
-        ),
-  );
+  Stream<Map<String, double>> watchRates() =>
+      friendlyErrors(_company.collection('rates').snapshots().map(_ratesOf));
+
+  static Map<String, double> _ratesOf(QuerySnapshot<Map<String, dynamic>> q) =>
+      {
+        for (final d in q.docs)
+          if (d.data()['rate'] case final num rate when rate > 0)
+            d.id: rate.toDouble(),
+      };
 
   @override
   Future<void> setRate(String empId, double? rate) => guardFirestore(() {
@@ -402,7 +400,8 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     required Day date,
     required double amount,
     String note = '',
-  }) => guardFirestore(
+  }) => _orLocked(
+    () async => date,
     () => _advances.add({
       'empId': empId,
       'empName': empName.trim().isEmpty ? empId : empName.trim(),
@@ -433,8 +432,228 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
       });
 
   @override
-  Future<void> deleteAdvance(String advanceId) =>
-      guardFirestore(() => _advances.doc(advanceId).delete());
+  Future<void> deleteAdvance(String advanceId) => _orLocked(() async {
+    final date = (await _advances.doc(advanceId).get()).data()?['date'];
+    return date is String ? Day.tryParse(date) : null;
+  }, () => _advances.doc(advanceId).delete());
+
+  /// Runs [action]; when the server refuses it, says so plainly if that is
+  /// because the pay period of [dateOf] is locked.
+  Future<void> _orLocked(
+    Future<Day?> Function() dateOf,
+    Future<Object?> Function() action,
+  ) => guardFirestore(() async {
+    try {
+      await action();
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied') rethrow;
+      final date = await dateOf();
+      final period = date == null
+          ? null
+          : _periodOf(await _payPeriods.doc(payPeriodKey(date)).get());
+      if (period == null || !period.locked) rethrow;
+      throw DataFailure(_lockedMessage(period));
+    }
+  });
+
+  // ---- Pay periods (Phase 25) --------------------------------------------
+
+  CollectionReference<Map<String, dynamic>> get _payPeriods =>
+      _company.collection('payPeriods');
+
+  CollectionReference<Map<String, dynamic>> get _wagePayments =>
+      _company.collection('wagePayments');
+
+  static PayPeriod? _periodOf(DocumentSnapshot<Map<String, dynamic>> d) =>
+      d.exists ? PayPeriod.fromMap(d.id, plainData(d.data()!)) : null;
+
+  static String _lockedMessage(PayPeriod period) =>
+      '${payPeriodName(payPeriodFromKey(period.key)!)} is locked, so nothing '
+      'in it can change. ${period.lockedText}.';
+
+  /// Keys sort by date, so this is a range on the document ID.
+  @override
+  Stream<Map<String, PayPeriod>> watchPayPeriods(Day from, Day to) =>
+      friendlyErrors(
+        _payPeriods
+            .where(
+              FieldPath.documentId,
+              isGreaterThanOrEqualTo: payPeriodKey(from),
+            )
+            .where(FieldPath.documentId, isLessThanOrEqualTo: payPeriodKey(to))
+            .snapshots()
+            .map((q) => {for (final d in q.docs) d.id: ?_periodOf(d)}),
+      );
+
+  @override
+  Stream<Day?> watchCompanySince() => friendlyErrors(
+    _company.snapshots().map((s) {
+      final at = s.data()?['createdAt'];
+      return at is Timestamp ? Day.of(at.toDate()) : null;
+    }),
+  );
+
+  /// One new event in the history, like notes: `lastEventId` names it and
+  /// the rules check that only it is new.
+  Map<String, Object> _periodEvent(PeriodEventKind kind, [String? reason]) {
+    final id = _payPeriods.doc().id;
+    return {
+      'history': {
+        id: {'kind': kind.name, 'reason': ?reason, ..._stamp()},
+      },
+      'lastEventId': id,
+    };
+  }
+
+  @override
+  Future<void> lockPayPeriod(ReportPeriod period) => guardFirestore(() async {
+    final ref = _payPeriods.doc(payPeriodKey(period.from));
+    final closed = await transact(_db, (tx) async {
+      final now = _periodOf(await tx.get(ref));
+      if (now != null && now.finished) return false;
+      if (now == null || !now.locked) {
+        tx.set(ref, {
+          'locked': true,
+          'saving': true,
+          ..._periodEvent(PeriodEventKind.locked),
+        }, SetOptions(merge: true));
+      }
+      return true;
+    });
+    // Someone else locked it meanwhile.
+    if (!closed) return;
+
+    // From here on nothing in it can change. All read from the server, so
+    // nothing still waiting on this phone is counted.
+    const server = GetOptions(source: Source.server);
+    Future<QuerySnapshot<Map<String, dynamic>>> dated(
+      CollectionReference<Map<String, dynamic>> from,
+    ) => from
+        .where('date', isGreaterThanOrEqualTo: period.from.key)
+        .where('date', isLessThanOrEqualTo: period.to.key)
+        .get(server);
+    final sheets = await dated(_attendance);
+    final advances = await dated(_advances);
+    final rates = await _company.collection('rates').get(server);
+    final employees = await _employees.get(server);
+    final before = _periodOf(await ref.get(server));
+    final report = AttendanceReport(
+      period: period,
+      employees: [
+        for (final d in employees.docs)
+          ?Employee.fromMap(d.id, plainData(d.data())),
+      ],
+      rosters: const [],
+      teamIds: const [],
+      sheets: [
+        for (final d in sheets.docs)
+          ?AttendanceSheet.fromMap(plainData(d.data())),
+      ],
+      rates: _ratesOf(rates),
+      advances: [
+        for (final d in advances.docs)
+          ?Advance.fromMap(d.id, plainData(d.data())),
+      ],
+      payPeriods: {payPeriodKey(period.from): ?before},
+    );
+    final workers = {
+      for (final w in PeriodSummary.workersOf(report)) w.empId: w.toMap(),
+    };
+    await transact(_db, (tx) async {
+      final now = _periodOf(await tx.get(ref));
+      // Finished or unlocked by someone else meanwhile.
+      if (now == null || !now.locked || !now.saving) return;
+      tx.update(ref, {'workers': workers, 'saving': false});
+    });
+  });
+
+  @override
+  Future<void> unlockPayPeriod(ReportPeriod period, String reason) =>
+      guardFirestore(
+        () => transact(_db, (tx) async {
+          final ref = _payPeriods.doc(payPeriodKey(period.from));
+          final now = _periodOf(await tx.get(ref));
+          if (now == null || !now.locked) return;
+          tx.set(ref, {
+            'locked': false,
+            'saving': false,
+            ..._periodEvent(PeriodEventKind.unlocked, reason.trim()),
+          }, SetOptions(merge: true));
+        }),
+      );
+
+  @override
+  Future<void> setPeriodRate(
+    ReportPeriod period, {
+    required String empId,
+    required String empName,
+    required double rate,
+  }) => guardFirestore(
+    () => transact(_db, (tx) async {
+      final ref = _payPeriods.doc(payPeriodKey(period.from));
+      final now = _periodOf(await tx.get(ref));
+      if (now == null || now.locked) {
+        throw const DataFailure('Unlock the pay period first.');
+      }
+      tx.set(ref, {
+        'workers': {
+          empId: {
+            if (!now.workers.containsKey(empId)) 'name': empName,
+            'rate': rate,
+          },
+        },
+        'lastRateId': empId,
+      }, SetOptions(merge: true));
+    }),
+  );
+
+  @override
+  Stream<List<WagePayment>> watchWagePayments(Day from, Day to) =>
+      friendlyErrors(
+        _wagePayments
+            .where('period', isGreaterThanOrEqualTo: payPeriodKey(from))
+            .where('period', isLessThanOrEqualTo: payPeriodKey(to))
+            .snapshots()
+            .map(
+              (q) => [
+                for (final d in q.docs)
+                  ?WagePayment.fromMap(d.id, plainData(d.data())),
+              ]..sort(WagePayment.byDate),
+            ),
+      );
+
+  /// One batch, so nobody is left out if it fails halfway.
+  @override
+  Future<void> addWagePayments({
+    required ReportPeriod period,
+    required List<({String empId, String empName, double amount})> workers,
+    required Day date,
+    required WageMethod method,
+    String note = '',
+  }) => guardFirestore(() {
+    final batch = _db.batch();
+    for (final w in workers) {
+      batch.set(_wagePayments.doc(), {
+        'period': payPeriodKey(period.from),
+        'empId': w.empId,
+        'empName': w.empName.trim().isEmpty ? w.empId : w.empName.trim(),
+        'date': date.key,
+        'amount': roundMoney(w.amount),
+        'method': method.name,
+        if (note.trim().isNotEmpty) 'note': note.trim(),
+        ..._stamp(),
+      });
+    }
+    return batch.commit();
+  });
+
+  @override
+  Future<void> addWagePaymentNote(String paymentId, String text) =>
+      _addEntryNote(_wagePayments.doc(paymentId), text);
+
+  @override
+  Future<void> deleteWagePayment(String paymentId) =>
+      guardFirestore(() => _wagePayments.doc(paymentId).delete());
 
   // ---- Machinery register (Phase 13) -------------------------------------
 
@@ -507,7 +726,7 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     String supplier = '',
     Uint8List? bill,
   }) => guardFirestore(
-    () => _db.runTransaction((tx) async {
+    () => transact(_db, (tx) async {
       final counter = await tx.get(_machineCounter);
       final next = ((counter.data()?['last'] as num?)?.toInt() ?? 0) + 1;
       final id = Machine.idFor(next);
@@ -554,7 +773,7 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     String supplier = '',
     Uint8List? bill,
   }) => guardFirestore(
-    () => _db.runTransaction((tx) async {
+    () => transact(_db, (tx) async {
       final ref = _machines.doc(machineId);
       final snap = await tx.get(ref);
       final id = _machineIssues.doc().id;
@@ -584,7 +803,7 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
   @override
   Future<void> joinMachine(String machineId, {required String intoId}) =>
       guardFirestore(
-        () => _db.runTransaction((tx) async {
+        () => transact(_db, (tx) async {
           final from = await tx.get(_machines.doc(machineId));
           final into = await tx.get(_machines.doc(intoId));
           final fromData = from.data();
@@ -678,7 +897,7 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     // Phase 21: the request counts them, and the chat says so, in the same
     // write. Read first, in case it was cancelled or answered meanwhile.
     try {
-      await _db.runTransaction((tx) async {
+      await transact(_db, (tx) async {
         final ref = _chat.doc(request.id);
         final now = await tx.get(ref);
         final current = now.exists
@@ -964,8 +1183,15 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
   }) async {
     final ref = _attendance.doc(AttendanceSheet.docId(teamId, date));
     try {
-      await _db.runTransaction((tx) async {
+      await transact(_db, (tx) async {
         final before = await tx.get(ref);
+        // Read in the transaction too, so a lock at the same moment is seen.
+        final period = _periodOf(
+          await tx.get(_payPeriods.doc(payPeriodKey(date))),
+        );
+        if (period != null && period.locked) {
+          throw DataFailure(_lockedMessage(period));
+        }
         final saved = before.exists
             ? AttendanceSheet.fromMap(before.data()!)
             : null;

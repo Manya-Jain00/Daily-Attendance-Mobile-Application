@@ -8,7 +8,10 @@ class Day implements Comparable<Day> {
   factory Day.of(DateTime date) => Day(date.year, date.month, date.day);
 
   /// Today on this phone.
-  factory Day.today() => Day.of(DateTime.now());
+  factory Day.today() => Day.of(now());
+
+  /// The phone's clock. Tests set it.
+  static DateTime Function() now = DateTime.now;
 
   /// Midnight UTC, so adding days never trips over clock changes.
   final DateTime _date;

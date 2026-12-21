@@ -53,6 +53,11 @@ enum Perm {
   /// sees advances where they see pay; only director access deletes one.
   advancesAdd('advances.add'),
 
+  /// Records wage payments and adds notes to them (Phase 25). Everyone sees
+  /// them where they see pay; only director access deletes one, and only
+  /// director access locks a pay period.
+  wagesRecord('wages.record'),
+
   /// The machinery register (Phase 13): machines, where they are, their
   /// bills and the Excel file.
   machinerySee('machinery.see'),
@@ -118,7 +123,7 @@ enum Perm {
   /// The director's accountant (2026-12-05): sees everything, adds and
   /// changes workers and their daily wage, deactivates and reactivates them.
   /// Doesn't mark attendance, and deletes nothing. Records advance
-  /// payments (Phase 12), keeps the machinery register (Phase 13) and the
+  /// payments (Phase 12) and wage payments (Phase 25), keeps the machinery register (Phase 13) and the
   /// team expenses, rentals and supervisors' money (Phase 24).
   static const accountant = {
     ...seeOnly,
@@ -126,6 +131,7 @@ enum Perm {
     employeesDeactivate,
     ratesEdit,
     advancesAdd,
+    wagesRecord,
     machineryAdd,
     expensesAdd,
     expensesRentals,
@@ -177,6 +183,9 @@ class PermArea {
     PermArea('Reports and Excel', [(Perm.reportsSee, 'See and share')]),
     PermArea('Advance payments', [
       (Perm.advancesAdd, 'Add, and add notes to them'),
+    ]),
+    PermArea('Wage payments', [
+      (Perm.wagesRecord, 'Record, and add notes to them'),
     ]),
     PermArea('Machinery register', [
       (Perm.machinerySee, 'See'),

@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/data/company_repository.dart';
 import '../../core/data/employee_repository.dart';
 import '../../core/models/access.dart';
+import '../../core/models/day.dart';
 import '../../core/models/employee.dart';
+import '../../core/models/pay_period.dart';
 import '../../core/models/worker_ids.dart';
 import '../../shared/widgets/brand_app_bar.dart';
 import '../../shared/widgets/error_banner.dart';
@@ -232,6 +234,11 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
         return;
       }
       if (employee.active && !_active && !await _confirmDeactivate()) return;
+      if (rateChanged &&
+          _savedRate != null &&
+          !await _confirmRate(employee.empId)) {
+        return;
+      }
     }
 
     await _run(() async {
@@ -389,6 +396,55 @@ class _EmployeeFormPageState extends State<EmployeeFormPage> {
           ? '${employee.name} restored to ${list.team.name}'
           : '${employee.name} restored',
     );
+  }
+
+  /// A period that is over but not locked is still paid at the current rate
+  /// (Phase 25), so a raise should wait until it is locked.
+  Future<bool> _confirmRate(String empId) async {
+    final List<String> open;
+    try {
+      final repo = widget.repository;
+      final saved = await repo
+          .watchPayPeriods(firstTrackedPeriod.from, Day.today())
+          .first;
+      final since = await repo.watchCompanySince().first;
+      open = [
+        for (final p in periodsToLock(saved, companySince: since))
+          // Unlocked again: it keeps the rate saved with it.
+          if (saved[payPeriodKey(p.from)]?.workers[empId]?.rate == null)
+            payPeriodName(p),
+      ];
+    } on DataFailure {
+      // Only a warning: without it the rate can still be saved.
+      return mounted;
+    }
+    if (!mounted) return false;
+    if (open.isEmpty) return true;
+    final one = open.length == 1;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Change the daily rate?'),
+        content: Text(
+          '${open.join(', ')} ${one ? "isn't" : "aren't"} locked. '
+          '${one ? 'Its' : 'Their'} pay will change too. For a raise from '
+          'now on, lock ${one ? 'it' : 'them'} first '
+          '(Reports, then Pay periods).',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(64, 40)),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Change anyway'),
+          ),
+        ],
+      ),
+    );
+    return sure == true && mounted;
   }
 
   Future<bool> _confirmDeactivate() async {

@@ -19,6 +19,8 @@ import 'xlsx.dart';
 ///
 /// The rate is in one cell (B3), empty when it isn't set. Amounts and
 /// totals are formulas, so typing or changing it there changes them all.
+/// With two rates (Phase 25: a locked pay period keeps its rate) there is a
+/// cell for each, with its dates next to it.
 ///
 /// [row] is their row in a report of every team, so the figures are the
 /// same as in Reports.
@@ -47,7 +49,10 @@ const _headings = [
   'Amount',
   'Note',
 ];
-const _rateRef = r'$B$3';
+
+/// The cell of the rate for [day]: B3, or the ones below it when they were
+/// paid at more than one.
+String _rateRef(ReportRow row, Day day) => '\$B\$${3 + row.ratePartOf(day)}';
 
 /// The sheet of [workerWorkbook].
 XlsxSheet workerSheet(
@@ -81,12 +86,20 @@ XlsxSheet workerSheet(
   ], height: 28);
   sheet
     ..merge(title, 0, width - 1)
-    ..addRow([_cell('Emp ID', XlsxStyle.bold), _cell(e.empId)])
-    ..addRow([
+    ..addRow([_cell('Emp ID', XlsxStyle.bold), _cell(e.empId)]);
+  for (final (i, part) in row.rateParts.indexed) {
+    final from = i == 0 ? period.from : part.from;
+    final to = i + 1 < row.rateParts.length
+        ? row.rateParts[i + 1].from.previous
+        : period.to;
+    sheet.addRow([
       _cell('Daily rate', XlsxStyle.bold),
-      XlsxCell(row.rate, style: XlsxStyle.money),
-    ])
-    ..addRow([]);
+      XlsxCell(part.rate, style: XlsxStyle.money),
+      if (row.hasRates)
+        _cell('${sheetDate(from)} to ${sheetDate(to)}', XlsxStyle.plain),
+    ]);
+  }
+  sheet.addRow([]);
 
   final totals = <_TeamTotal>[];
   if (teams.isNotEmpty) {
@@ -115,6 +128,8 @@ XlsxSheet workerSheet(
     final marked = {for (final day in row.days) day.date: day};
     for (var date = period.from; !(date > period.to); date = date.next) {
       final r = sheet.nextRow;
+      final rate = row.rateParts[row.ratePartOf(date)].rate;
+      final rateRef = _rateRef(row, date);
       final cells = <List<XlsxCell>>[];
       for (final (t, team) in teams.indexed) {
         final part = marked[date]?.day.entries
@@ -132,11 +147,12 @@ XlsxSheet workerSheet(
             ..._dayCells(
               part.entry,
               ReportDay.dihadiOf(part),
-              row.rate,
+              rate,
               dihadiRef,
+              rateRef,
             )
           else if (unmarked)
-            ..._notWorked('Not marked', row.rate, dihadiRef)
+            ..._notWorked('Not marked', rate, dihadiRef, rateRef)
           else ...[
             for (var i = 1; i < _tableWidth - 1; i++)
               _cell('–', XlsxStyle.textCenter),
@@ -149,6 +165,7 @@ XlsxSheet workerSheet(
     final last = sheet.nextRow - 1;
 
     final byTeam = row.dihadiByTeam;
+    final payByTeam = row.payByTeam;
     String sum(int column) =>
         'SUM(${cellRef(column, first)}:${cellRef(column, last)})';
     final total = sheet.addRow(
@@ -163,7 +180,7 @@ XlsxSheet workerSheet(
               formula: sum(t * _step + 4),
             ),
             XlsxCell(
-              roundMoney((byTeam[team] ?? 0) * (row.rate ?? 0)),
+              payByTeam[team] ?? 0,
               style: XlsxStyle.totalMoney,
               formula: sum(t * _step + 5),
             ),
@@ -221,9 +238,10 @@ List<XlsxCell> _dayCells(
   double dihadi,
   double? rate,
   String dihadiRef,
+  String rateRef,
 ) {
   if (!entry.status.worked) {
-    return _notWorked(entry.status.label, rate, dihadiRef);
+    return _notWorked(entry.status.label, rate, dihadiRef, rateRef);
   }
   final minutes = entry.minutes;
   return [
@@ -234,7 +252,7 @@ List<XlsxCell> _dayCells(
       XlsxStyle.textRight,
     ),
     XlsxCell(dihadi, style: XlsxStyle.decimal),
-    _amount(dihadi, rate, dihadiRef),
+    _amount(dihadi, rate, dihadiRef, rateRef),
     _cell(
       [if (entry.late) 'Late', if (minutes == null) 'Time missing'].join(', '),
     ),
@@ -242,20 +260,30 @@ List<XlsxCell> _dayCells(
 }
 
 /// In to Note for a date that earns nothing: [label] across the times.
-List<XlsxCell> _notWorked(String label, double? rate, String dihadiRef) => [
+List<XlsxCell> _notWorked(
+  String label,
+  double? rate,
+  String dihadiRef,
+  String rateRef,
+) => [
   _cell(label, XlsxStyle.textCenter),
   _blank(XlsxStyle.textCenter),
   _blank(XlsxStyle.textCenter),
   const XlsxCell(0, style: XlsxStyle.decimal),
-  _amount(0, rate, dihadiRef),
+  _amount(0, rate, dihadiRef, rateRef),
   _blank(),
 ];
 
 /// Dihadi × the rate cell; empty until there is a rate.
-XlsxCell _amount(double dihadi, double? rate, String dihadiRef) => XlsxCell(
+XlsxCell _amount(
+  double dihadi,
+  double? rate,
+  String dihadiRef,
+  String rateRef,
+) => XlsxCell(
   rate == null ? null : roundMoney(dihadi * rate),
   style: XlsxStyle.money,
-  formula: 'IF($_rateRef="","",$dihadiRef*$_rateRef)',
+  formula: 'IF($rateRef="","",$dihadiRef*$rateRef)',
 );
 
 /// Each team's [totals], the grand total, then advances and the balance.

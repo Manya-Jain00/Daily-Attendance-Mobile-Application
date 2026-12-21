@@ -31,6 +31,13 @@ rules_version = '2';
 //   companies/{companyId}/advances  advance payments to workers (Phase 12):
 //                                   who, the date given, amount, note, who
 //                                   entered it; never changed, only noted
+//   companies/{companyId}/payPeriods pay periods that were locked (Phase
+//                                   25), keyed {yyyy-MM}-1 (1st to 15th) or
+//                                   {yyyy-MM}-2 (16th to the end): locked or
+//                                   not, everyone's saved figures, and who
+//                                   locked and unlocked it
+//   companies/{companyId}/wagePayments wages paid for a pay period: who, how
+//                                   much, when; never changed, only noted
 //   companies/{companyId}/expenses  what each team buys, and rent paid
 //                                   (Phase 24); with expenseBills (photos),
 //                                   expenseCategories, rentals and
@@ -140,8 +147,8 @@ service cloud.firestore {
               'rates.edit', 'teams.see', 'teams.edit', 'teams.delete',
               'people.see', 'people.edit', 'people.deactivate',
               'people.delete', 'settings.see', 'settings.edit',
-              'reports.see', 'advances.add', 'machinery.see',
-              'machinery.add', 'expenses.see', 'expenses.add',
+              'reports.see', 'advances.add', 'wages.record',
+              'machinery.see', 'machinery.add', 'expenses.see', 'expenses.add',
               'expenses.rentals', 'expenses.money'];
     }
 
@@ -789,6 +796,153 @@ service cloud.firestore {
         allow delete: if closedBy(companyId);
       }
 
+      // ---- Pay periods (Phase 25) ----------------------------------------
+      // Workers are paid for the 1st to the 15th and the 16th to the month's
+      // end. Once a period is over, director access can lock it: from then
+      // on nobody, director access included, changes its attendance or adds
+      // or deletes its advances, whatever app version they have.
+
+      function periodPath(periodId) {
+        return /databases/$(database)/documents/companies/$(companyId)/payPeriods/$(periodId);
+      }
+
+      // Whether the period a (valid) yyyy-MM-dd date is in can still change.
+      function openOn(date) {
+        let path = periodPath(date[0:7] + (int(date[8:10]) <= 15 ? '-1' : '-2'));
+        return !exists(path) || get(path).data.get('locked', false) == false;
+      }
+
+      // Over in India: from the 16th for the 1st to the 15th, else from the
+      // 1st of the next month.
+      function periodEnded(periodId) {
+        return periodId.matches('^[0-9]{4}-(0[1-9]|1[0-2])-[12]$')
+          && firstDayAfter(int(periodId[0:4]), int(periodId[5:7]), periodId[8:9])
+             <= request.time + duration.value(330, 'm');
+      }
+
+      function firstDayAfter(year, month, half) {
+        return half == '1' ? timestamp.date(year, month, 16)
+          : month == 12 ? timestamp.date(year + 1, 1, 1)
+          : timestamp.date(year, month + 1, 1);
+      }
+
+      // Everyone in the company reads them: a locked one says what its days
+      // are paid at. Only director access writes one, in these steps:
+      // closing it (saving: true), then saving everyone's figures; and
+      // unlocking it, with a reason. Every lock and unlock stays in the
+      // history. Nobody deletes one, except with the whole company.
+      match /payPeriods/{periodId} {
+        // One new event, the others exactly as they were (like notes;
+        // lastEventId names the new one).
+        function eventAdded(before, after, kind) {
+          let added = after.history.diff(before.get('history', {}));
+          let e = after.history[after.lastEventId];
+          return after.history is map
+            && after.lastEventId is string
+            && added.addedKeys() == [after.lastEventId].toSet()
+            && added.changedKeys().size() == 0
+            && added.removedKeys().size() == 0
+            && e.keys().hasOnly(['kind', 'reason', 'byPhone', 'byName', 'at'])
+            && e.kind == kind
+            && (kind == 'unlocked' ? validNoteText(e.reason) : !('reason' in e))
+            && stampedNow(e);
+        }
+
+        function closes(before, after) {
+          return after.diff(before).affectedKeys()
+                   .hasOnly(['locked', 'saving', 'history', 'lastEventId'])
+            && before.get('locked', false) == false
+            && after.locked == true
+            && after.saving == true
+            && eventAdded(before, after, 'locked');
+        }
+
+        function savesFigures(before, after) {
+          return after.diff(before).affectedKeys().hasOnly(['workers', 'saving'])
+            && before.locked == true
+            && before.saving == true
+            && after.saving == false
+            && after.workers is map
+            && after.workers.size() <= 2000;
+        }
+
+        function unlocks(before, after) {
+          return after.diff(before).affectedKeys()
+                   .hasOnly(['locked', 'saving', 'history', 'lastEventId'])
+            && before.locked == true
+            && after.locked == false
+            && after.saving == false
+            && eventAdded(before, after, 'unlocked');
+        }
+
+        // While unlocked: one worker's rate for this period only, named by
+        // lastRateId.
+        function changesRate(before, after) {
+          let id = after.lastRateId;
+          let workers = before.get('workers', {});
+          let now = after.workers[id];
+          return after.diff(before).affectedKeys()
+                   .hasOnly(['workers', 'lastRateId'])
+            && before.locked == false
+            && after.workers.size() <= 2000
+            && after.workers.diff(workers).affectedKeys().hasOnly([id])
+            && now.diff(workers.get(id, {})).affectedKeys().hasOnly(
+                 id in workers ? ['rate'] : ['name', 'rate'])
+            && validName(now.name)
+            && now.rate is number
+            && now.rate > 0
+            && now.rate <= 100000;
+        }
+
+        allow read: if isActiveMemberOf(companyId);
+        allow create: if isDirectorOf(companyId)
+          && periodEnded(periodId)
+          && closes({}, request.resource.data);
+        allow update: if isDirectorOf(companyId)
+          && (closes(resource.data, request.resource.data)
+              || savesFigures(resource.data, request.resource.data)
+              || unlocks(resource.data, request.resource.data)
+              || changesRate(resource.data, request.resource.data));
+        allow delete: if closedBy(companyId);
+      }
+
+      // Wages paid for a period that is over (before that it's an advance).
+      // Everyone in the company reads them, like rates (the app shows a
+      // supervisor only their own teams' workers). Never changed, only
+      // noted; only director access deletes a wrong one. A lock doesn't stop
+      // them: someone can be paid after it.
+      match /wagePayments/{paymentId} {
+        // No look-up of the worker: many are paid in one write, and a write
+        // may only look up 20 documents.
+        function validPayment(data) {
+          return data.keys().hasOnly(['period', 'empId', 'empName', 'date',
+                                      'amount', 'method', 'note', 'byPhone',
+                                      'byName', 'at'])
+            && data.period is string
+            && periodEnded(data.period)
+            && data.empId is string
+            && data.empId.matches('^[A-Z0-9][A-Z0-9-]{0,19}$')
+            && validName(data.empName)
+            && validPastDate(data.date)
+            // After the period's last day.
+            && data.date > data.period[0:7]
+                 + (data.period[8:9] == '1' ? '-15' : '-31')
+            && data.amount is number
+            && data.amount > 0
+            && data.amount <= 10000000
+            && data.method in ['cash', 'upi']
+            && (!('note' in data) || validNoteText(data.note))
+            && stampedNow(data);
+        }
+
+        allow read: if isActiveMemberOf(companyId);
+        allow create: if can(companyId, 'wages.record')
+          && validPayment(request.resource.data);
+        allow update: if can(companyId, 'wages.record')
+          && noteAdded(resource.data, request.resource.data);
+        allow delete: if isDirectorOf(companyId);
+      }
+
       // Attendance: one sheet per team per day
       // (attendance/{teamId}_{yyyy-MM-dd}), with an entry per employee.
       // Every member can read all sheets: a supervisor needs the other teams'
@@ -873,7 +1027,9 @@ service cloud.firestore {
         }
 
         allow read: if isActiveMemberOf(companyId);
+        // Not in a locked pay period (Phase 25), whoever it is.
         allow create, update: if validSheet(request.resource.data)
+          && openOn(request.resource.data.date)
           && (
             (can(companyId, 'attendance.edit')
               && correctorOwnerOk(request.resource.data))
@@ -1039,7 +1195,7 @@ service cloud.firestore {
       // changed: a mistake gets a note, added and never changed (notes is a
       // map, and lastNoteId names the one note this write adds). Only
       // director access deletes one, so a wrong advance can be entered
-      // again.
+      // again. None is added or deleted in a locked pay period (Phase 25).
       match /advances/{advanceId} {
         function validAdvance(data) {
           return data.keys().hasOnly(['empId', 'empName', 'date', 'amount',
@@ -1066,10 +1222,12 @@ service cloud.firestore {
 
         allow read: if isActiveMemberOf(companyId);
         allow create: if can(companyId, 'advances.add')
-          && validAdvance(request.resource.data);
+          && validAdvance(request.resource.data)
+          && openOn(request.resource.data.date);
         allow update: if can(companyId, 'advances.add')
           && noteAdded(resource.data, request.resource.data);
-        allow delete: if isDirectorOf(companyId);
+        allow delete: if isDirectorOf(companyId)
+          && (isClosing(companyId) || openOn(resource.data.date));
       }
 
       // ---- Machinery register (Phase 13) ---------------------------------
@@ -1808,7 +1966,8 @@ service cloud.firestore {
           if !(subcollection in ['designations', 'teams', 'employees',
                                  'rates', 'rosters', 'attendance',
                                  'deletedPeople', 'aadhaar', 'notes',
-                                 'supervisorDays', 'advances', 'counters',
+                                 'supervisorDays', 'advances', 'payPeriods',
+                                 'wagePayments', 'counters',
                                  'machines', 'machineBills',
                                  'machineIssues', 'machineNames', 'chat',
                                  'chatPhotos', 'expenses', 'expenseBills',

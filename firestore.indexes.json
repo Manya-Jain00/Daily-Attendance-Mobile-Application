@@ -29,5 +29,11 @@
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "payPeriods",
+      "fieldPath": "workers",
+      "indexes": []
+    }
+  ]
 }

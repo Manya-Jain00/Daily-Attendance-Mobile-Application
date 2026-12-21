@@ -12,6 +12,7 @@ import '../auth/auth_scope.dart';
 import '../auth/auth_service.dart';
 import '../director/advances_page.dart';
 import '../director/dashboard_page.dart';
+import '../director/pay_periods_page.dart';
 import '../director/people_page.dart';
 import '../director/reports_page.dart';
 import '../director/settings_page.dart';
@@ -146,6 +147,18 @@ class _AccountantHomeScreenState extends State<AccountantHomeScreen> {
             icon: Icons.payments_outlined,
             selectedIcon: Icons.payments,
             page: AdvancesPage(
+              key: ObjectKey(attendance),
+              repository: attendance,
+              asTab: true,
+            ),
+          ),
+        // Pay periods too (Phase 25).
+        if (can(Perm.wagesRecord) && !can(Perm.reportsSee))
+          ShellTab(
+            label: 'Pay periods',
+            icon: Icons.event_available_outlined,
+            selectedIcon: Icons.event_available,
+            page: PayPeriodsPage(
               key: ObjectKey(attendance),
               repository: attendance,
               asTab: true,

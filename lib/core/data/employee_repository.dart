@@ -14,6 +14,8 @@ import '../models/employee.dart';
 import '../models/geo.dart';
 import '../models/machine.dart';
 import '../models/month.dart';
+import '../models/attendance_report.dart';
+import '../models/pay_period.dart';
 import '../models/roster.dart';
 import '../models/supervisor_day.dart';
 import '../models/worker_note.dart';
@@ -174,6 +176,56 @@ abstract class EmployeeRepository {
   /// Deletes a wrong advance, so it can be entered again. Director access
   /// only.
   Future<void> deleteAdvance(String advanceId);
+
+  // ---- Pay periods (Phase 25) --------------------------------------------
+
+  /// The pay periods from the one [from] falls in to the one [to] does that
+  /// were ever locked, by [payPeriodKey]. Everyone in the company may read
+  /// them: a locked one says what its days are paid at.
+  Stream<Map<String, PayPeriod>> watchPayPeriods(Day from, Day to);
+
+  /// The day the company was set up, or null when that isn't known.
+  Stream<Day?> watchCompanySince();
+
+  /// Locks [period], which must be over: closes it, so nothing in it can
+  /// change, then reads it again and saves everyone's figures. If only the
+  /// first half got through ([PayPeriod.saving]), calling it again finishes
+  /// the lock. Director access only.
+  Future<void> lockPayPeriod(ReportPeriod period);
+
+  /// Unlocks [period] with a [reason]. Its saved rates stay in use.
+  /// Director access only.
+  Future<void> unlockPayPeriod(ReportPeriod period, String reason);
+
+  /// Changes what [empId] is paid at in [period] only, while it is unlocked
+  /// after having been locked. Director access only.
+  Future<void> setPeriodRate(
+    ReportPeriod period, {
+    required String empId,
+    required String empName,
+    required double rate,
+  });
+
+  /// Wages paid for the pay periods from the one [from] falls in to the one
+  /// [to] does. Everyone in the company may read them, like rates.
+  Stream<List<WagePayment>> watchWagePayments(Day from, Day to);
+
+  /// Records what each of [workers] was paid for [period], which must be
+  /// over ([Perm.wagesRecord]): all of them saved together, or none. Never
+  /// changed after.
+  Future<void> addWagePayments({
+    required ReportPeriod period,
+    required List<({String empId, String empName, double amount})> workers,
+    required Day date,
+    required WageMethod method,
+    String note = '',
+  });
+
+  /// Adds a note to a wage payment ([Perm.wagesRecord]).
+  Future<void> addWagePaymentNote(String paymentId, String text);
+
+  /// Deletes a wrong wage payment. Director access only.
+  Future<void> deleteWagePayment(String paymentId);
 
   // ---- Machinery register (Phase 13) -------------------------------------
 

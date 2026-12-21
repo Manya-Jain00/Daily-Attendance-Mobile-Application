@@ -56,3 +56,27 @@ Object? _plain(Object? value) => switch (value) {
 /// A photo as stored: Firestore bytes, or a delete when there's none.
 Object photoValue(Uint8List? photo) =>
     photo == null ? FieldValue.delete() : Blob(photo);
+
+/// Runs [action] in a transaction. A [DataFailure] thrown in it comes out as
+/// it is: in the browser, Firestore wraps it in an error of its own, which
+/// nobody catches, so the person would see nothing.
+Future<T> transact<T>(
+  FirebaseFirestore db,
+  Future<T> Function(Transaction tx) action,
+) async {
+  DataFailure? failure;
+  try {
+    return await db.runTransaction((tx) async {
+      failure = null;
+      try {
+        return await action(tx);
+      } on DataFailure catch (e) {
+        failure = e;
+        rethrow;
+      }
+    });
+  } catch (_) {
+    if (failure case final f?) throw f;
+    rethrow;
+  }
+}

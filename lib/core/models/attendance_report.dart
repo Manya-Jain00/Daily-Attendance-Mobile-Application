@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'advance.dart';
 import 'attendance.dart';
 import 'day.dart';
@@ -5,6 +7,7 @@ import 'day_value.dart';
 import 'employee.dart';
 import 'month.dart';
 import 'overview.dart';
+import 'pay_period.dart';
 import 'roster.dart';
 
 /// The dates a report covers, both included.
@@ -117,13 +120,21 @@ class ReportDay {
   }
 }
 
+/// The dates from [from] on, up to the next part, on which a worker is paid
+/// at [rate] (Phase 25: a locked pay period keeps the rate it was paid at).
+typedef RatePart = ({Day from, double? rate});
+
 /// One employee over the period.
 class ReportRow {
   ReportRow({
     required this.employee,
     required this.teamIds,
     required List<EmployeeDay> days,
-    this.rate,
+    this._rate,
+    this._rateOn,
+    this.payStatus,
+    this.paidHere = 0,
+    this.payments = const [],
     List<Advance> advances = const [],
     this.listTeamIds = const {},
     this.elsewhere = const {},
@@ -136,6 +147,21 @@ class ReportRow {
          ..sort((a, b) => a.date.compareTo(b.date));
 
   final Employee employee;
+
+  /// Their rate on a day nothing says otherwise about, and on each day.
+  final double? _rate;
+  final double? Function(Day day)? _rateOn;
+
+  /// With exactly one pay period that is over: how far they've been paid for
+  /// it, for all their teams together. Null otherwise.
+  final PayStatus? payStatus;
+
+  /// The part of what they were paid that belongs to this row: all of it,
+  /// or in one team's report that team's share.
+  final double paidHere;
+
+  /// Their wage payments for the pay period, oldest first.
+  final List<WagePayment> payments;
 
   /// Teams whose list they were on, then any other team that marked them
   /// (e.g. lent for a day).
@@ -157,6 +183,27 @@ class ReportRow {
 
   /// The advances (₹) that come off in [advancesInTeam]'s report.
   final double advanceElsewhere;
+
+  ReportRow _copy({
+    required PayStatus payStatus,
+    required double paidHere,
+    required List<WagePayment> payments,
+  }) => ReportRow(
+    employee: employee,
+    teamIds: teamIds,
+    days: [for (final d in days.reversed) d.day],
+    rate: _rate,
+    rateOn: _rateOn,
+    payStatus: payStatus,
+    paidHere: paidHere,
+    payments: payments,
+    advances: advances,
+    listTeamIds: listTeamIds,
+    elsewhere: elsewhere,
+    onList: onList,
+    advancesInTeam: advancesInTeam,
+    advanceElsewhere: advanceElsewhere,
+  );
 
   /// Whether a date nobody marked shows as "Not marked".
   bool showsUnmarked(Day date) => onList && !elsewhere.contains(date);
@@ -192,11 +239,68 @@ class ReportRow {
   /// Days worked with an in or out time missing.
   int get timesMissing => days.where((d) => d.timeMissing).length;
 
-  /// What 1 Dihadi pays them (₹), or null if the director hasn't set it.
-  final double? rate;
+  /// The rates they were paid at, oldest first. One, unless they worked in
+  /// pay periods with different rates: then each part starts on the first
+  /// day of its pay period.
+  late final List<RatePart> rateParts = () {
+    final rateOn = _rateOn;
+    final parts = <RatePart>[];
+    if (rateOn != null) {
+      for (final d in days) {
+        if (d.dihadi == 0) continue;
+        final rate = rateOn(d.date);
+        if (parts.isNotEmpty && parts.last.rate == rate) continue;
+        parts.add((from: payPeriodOf(d.date).from, rate: rate));
+      }
+    }
+    return parts.isEmpty ? [(from: Day(1, 1, 1), rate: _rate)] : parts;
+  }();
 
-  /// Dihadi × rate, rounded to the paisa; null without a rate.
-  double? get pay => rate == null ? null : roundMoney(dihadi * rate!);
+  /// Which of [rateParts] [day] is in.
+  int ratePartOf(Day day) {
+    final after = rateParts.indexWhere((p) => p.from > day);
+    return after < 0
+        ? rateParts.length - 1
+        : after == 0
+        ? 0
+        : after - 1;
+  }
+
+  /// Paid at two rates or more.
+  bool get hasRates => rateParts.length > 1;
+
+  /// What 1 Dihadi pays them (₹), or null if the director hasn't set it. The
+  /// latest one when they [hasRates].
+  double? get rate => rateParts.last.rate;
+
+  /// Worked on days with no rate, so their pay is short or not known.
+  bool get missingRate => rateParts.any((p) => p.rate == null);
+
+  /// Dihadi × rate, rounded to the paisa; null without a rate. With two
+  /// rates, each part is worked out on its own.
+  double? get pay => _payOf((d) => d.dihadi);
+
+  double? _payOf(double Function(ReportDay) dihadiOf) {
+    if (rateParts.every((p) => p.rate == null)) return null;
+    var total = 0.0;
+    for (final (i, part) in rateParts.indexed) {
+      final dihadi = days
+          .where((d) => ratePartOf(d.date) == i)
+          .fold(0.0, (sum, d) => sum + dihadiOf(d));
+      total += roundMoney(dihadi * (part.rate ?? 0));
+    }
+    return roundMoney(total);
+  }
+
+  /// What they earned in each team of [dihadiByTeam]; empty without a rate.
+  Map<String, double> get payByTeam => {
+    for (final team in dihadiByTeam.keys)
+      team: ?_payOf(
+        (d) => d.day.entries
+            .where((e) => e.teamId == team)
+            .fold(0, (sum, e) => sum + ReportDay.dihadiOf(e)),
+      ),
+  };
 
   /// Advances given to them on the period's dates, oldest first.
   final List<Advance> advances;
@@ -218,6 +322,12 @@ double roundMoney(double value) => (value * 100).roundToDouble() / 100;
 /// Lists everyone a team marked in the period, and every active employee on
 /// a team's list in one of its months even if nothing was marked (so nobody
 /// is missed).
+///
+/// With [payPeriods], days in a period that was locked are paid at the rate
+/// saved with it. When the report is exactly one pay period that is over,
+/// each row also says how far they've been paid ([payments]). A report of
+/// only some teams gives [everyTeam], one of all of them: people are paid
+/// for all their teams together.
 class AttendanceReport {
   factory AttendanceReport({
     required ReportPeriod period,
@@ -227,7 +337,14 @@ class AttendanceReport {
     required Iterable<AttendanceSheet> sheets,
     Map<String, double> rates = const {},
     Iterable<Advance> advances = const [],
+    Map<String, PayPeriod> payPeriods = const {},
+    Iterable<WagePayment> payments = const [],
+    AttendanceReport? everyTeam,
   }) {
+    double? Function(Day) rateOn(String empId) =>
+        (day) => rateOnDay(payPeriods, empId, day, rates[empId]);
+    double? rateAtEnd(String empId) => rateOn(empId)(period.to);
+
     final inPeriod = [
       for (final s in sheets)
         if (period.contains(s.date)) s,
@@ -260,17 +377,53 @@ class AttendanceReport {
       if (period.contains(a.date)) (advancesOf[a.empId] ??= []).add(a);
     }
 
+    // How far each was paid, when the report is one pay period that's over.
+    final payable = isPayPeriod(period) && payPeriodEnded(period);
+    final paymentsOf = <String, List<WagePayment>>{};
+    if (payable) {
+      for (final p in payments) {
+        if (p.period == payPeriodKey(period.from)) {
+          (paymentsOf[p.empId] ??= []).add(p);
+        }
+      }
+    }
+    final everyRow = {
+      for (final r in [...?everyTeam?.rows, ...?everyTeam?.noTeamRows])
+        r.employee.empId: r,
+    };
+    ReportRow withPaid(ReportRow row) {
+      if (!payable) return row;
+      final empId = row.employee.empId;
+      final paid = (paymentsOf[empId] ?? [])..sort(WagePayment.byDate);
+      final total = WagePayment.totalOf(paid);
+      final own = PeriodWorker.ofRow(row).balance;
+      final whole = everyRow[empId] == null
+          ? own
+          : PeriodWorker.ofRow(everyRow[empId]!).balance;
+      return row._copy(
+        payStatus: PayStatus(balance: whole, paid: total),
+        // Worked elsewhere too: at most what they earned here.
+        paidHere: own == whole
+            ? total
+            : math.min(total, math.max(own ?? 0, 0.0)),
+        payments: paid,
+      );
+    }
+
     final rows = [
       for (final MapEntry(key: empId, value: teams) in teamsOf.entries)
-        ReportRow(
-          // Deleted employees keep their record, but a bad one shouldn't
-          // drop a day.
-          employee: byId[empId] ?? Employee(empId: empId, name: '(Unknown)'),
-          teamIds: teams.toList(),
-          days: historyOf(empId, inPeriod),
-          rate: rates[empId],
-          advances: advancesOf[empId] ?? const [],
-          listTeamIds: listsOf[empId] ?? const {},
+        withPaid(
+          ReportRow(
+            // Deleted employees keep their record, but a bad one shouldn't
+            // drop a day.
+            employee: byId[empId] ?? Employee(empId: empId, name: '(Unknown)'),
+            teamIds: teams.toList(),
+            days: historyOf(empId, inPeriod),
+            rate: rateAtEnd(empId),
+            rateOn: rateOn(empId),
+            advances: advancesOf[empId] ?? const [],
+            listTeamIds: listsOf[empId] ?? const {},
+          ),
         ),
     ]..sort((a, b) => Employee.compareByEmpId(a.employee, b.employee));
     final listed = {for (final r in rows) r.employee.empId};
@@ -286,20 +439,25 @@ class AttendanceReport {
           for (final e in employees)
             if (e.active) e.empId,
           ...advancesOf.keys,
+          ...paymentsOf.keys,
         })
           if (!listed.contains(empId))
-            ReportRow(
-              employee:
-                  byId[empId] ??
-                  Employee(
-                    empId: empId,
-                    name: advancesOf[empId]!.first.empName,
-                  ),
-              teamIds: const [],
-              days: const [],
-              rate: rates[empId],
-              advances: advancesOf[empId] ?? const [],
-              onList: false,
+            withPaid(
+              ReportRow(
+                employee:
+                    byId[empId] ??
+                    Employee(
+                      empId: empId,
+                      name:
+                          advancesOf[empId]?.first.empName ??
+                          paymentsOf[empId]!.first.empName,
+                    ),
+                teamIds: const [],
+                days: const [],
+                rate: rateAtEnd(empId),
+                advances: advancesOf[empId] ?? const [],
+                onList: false,
+              ),
             ),
       ]..sort((a, b) => Employee.compareByEmpId(a.employee, b.employee)),
     );
@@ -341,12 +499,22 @@ class AttendanceReport {
       }
       if (days.isEmpty && elsewhere.isNotEmpty) continue;
       final home = row.dihadiByTeam.keys.firstOrNull ?? row.teamIds.first;
+      // Each team's share of what they were paid, so the teams add up.
+      final byTeam = row.payByTeam;
+      final teams = {home, ...byTeam.keys}.toList();
+      final shares = splitPaid(row.paidHere, [
+        for (final t in teams) (byTeam[t] ?? 0) - (t == home ? row.advance : 0),
+      ]);
       teamRows.add(
         ReportRow(
           employee: row.employee,
           teamIds: [teamId],
           days: days,
-          rate: row.rate,
+          rate: row._rate,
+          rateOn: row._rateOn,
+          payStatus: row.payStatus,
+          paidHere: teams.contains(teamId) ? shares[teams.indexOf(teamId)] : 0,
+          payments: row.payments,
           advances: home == teamId ? row.advances : const [],
           listTeamIds: row.listTeamIds.intersection({teamId}),
           elsewhere: elsewhere,
@@ -400,6 +568,12 @@ class AttendanceReport {
   /// pay, so their advances still come off).
   double get balance => roundMoney(pay - advance);
 
+  /// What everyone was paid for the pay period, in this report's teams.
+  double get paid => roundMoney(rows.fold(0, (sum, r) => sum + r.paidHere));
+
+  /// Whether anyone in the report was paid for the pay period.
+  bool get hasPayments => rows.any((r) => r.payments.isNotEmpty);
+
   /// Whether anyone in the report was given an advance.
   bool get hasAdvances => rows.any((r) => r.advances.isNotEmpty);
 
@@ -410,7 +584,7 @@ class AttendanceReport {
   /// People with no daily rate set.
   List<ReportRow> get withoutRate => [
     for (final r in rows)
-      if (r.rate == null) r,
+      if (r.missingRate) r,
   ];
 
   /// `attendance-2026-11.xlsx`, or `attendance-2026-11-Team A.xlsx` for one

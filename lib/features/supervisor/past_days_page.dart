@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/employee_repository.dart';
@@ -5,6 +7,7 @@ import '../../core/models/attendance.dart';
 import '../../core/models/company.dart';
 import '../../core/models/day.dart';
 import '../../core/models/employee.dart';
+import '../../core/models/pay_period.dart';
 import '../../core/models/roster.dart';
 import '../../core/models/team_day.dart';
 import '../../core/theme/app_colors.dart';
@@ -34,10 +37,20 @@ class _PastDaysPageState extends State<PastDaysPage> {
   late Stream<List<Roster>> _rosters;
   late Stream<List<AttendanceSheet>> _sheets;
 
+  /// Locked pay periods (Phase 25); left empty if they can't be read.
+  Map<String, PayPeriod> _periods = const {};
+  StreamSubscription<Map<String, PayPeriod>>? _periodsSub;
+
   @override
   void initState() {
     super.initState();
     _watchFrom(Day.today());
+  }
+
+  @override
+  void dispose() {
+    _periodsSub?.cancel();
+    super.dispose();
   }
 
   /// Watches as far back as the edit window can ever reach, so changing it
@@ -45,6 +58,16 @@ class _PastDaysPageState extends State<PastDaysPage> {
   void _watchFrom(Day today) {
     _today = today;
     _rosters = _repo.watchRosters(today.monthOf);
+    _periodsSub?.cancel();
+    _periodsSub = _repo
+        .watchPayPeriods(
+          today.addDays(-CompanySettings.maxSupervisorEditDays),
+          today,
+        )
+        .listen(
+          (periods) => setState(() => _periods = periods),
+          onError: (Object _) {},
+        );
     _sheets = _repo.watchAttendance(
       today.addDays(-CompanySettings.maxSupervisorEditDays),
       today.previous,
@@ -151,6 +174,7 @@ class _PastDaysPageState extends State<PastDaysPage> {
               employees: employees,
             ),
             onOpen: (teamId) => _open(date, teamId),
+            lockedText: lockedPeriodOf(_periods, date)?.lockedText,
           ),
       ],
     );
@@ -163,8 +187,11 @@ class _DayCard extends StatelessWidget {
     required this.teams,
     required this.data,
     required this.onOpen,
+    this.lockedText,
   });
 
+  /// "Locked by Meena on 18 Dec", when its pay period is locked.
+  final String? lockedText;
   final Day date;
   final List<Team> teams;
   final DayData data;
@@ -182,6 +209,17 @@ class _DayCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Text(date.longLabel, style: theme.textTheme.titleMedium),
           ),
+          if (lockedText case final text?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: Row(
+                children: [
+                  const Icon(Icons.lock_outline, size: 18),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(text)),
+                ],
+              ),
+            ),
           for (final team in teams)
             _teamTile(context, team, data.progress(team.id)),
           const SizedBox(height: 4),

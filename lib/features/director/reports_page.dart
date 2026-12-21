@@ -13,6 +13,7 @@ import '../../core/models/company.dart';
 import '../../core/models/day.dart';
 import '../../core/models/employee.dart';
 import '../../core/models/month.dart';
+import '../../core/models/pay_period.dart';
 import '../../core/models/roster.dart';
 import '../../core/theme/app_colors.dart';
 import '../../shared/widgets/load_state.dart';
@@ -20,6 +21,7 @@ import '../../shared/widgets/month_selector.dart';
 import '../../shared/widgets/person_avatar.dart';
 import '../../shared/widgets/role_names_scope.dart';
 import 'advances_page.dart';
+import 'pay_periods_page.dart';
 
 /// Hands a finished file to the phone's share sheet (WhatsApp, email,
 /// Drive, …). [origin] is where the button is, for tablets.
@@ -81,7 +83,11 @@ class ReportsPage extends StatefulWidget {
     super.key,
     required this.repository,
     this.share = shareWithPhone,
+    this.initialPeriod,
   });
+
+  /// The dates shown first; last month when null.
+  final ReportPeriod? initialPeriod;
 
   /// Opened for director or Custom access (every team), or a supervisor
   /// (their own teams).
@@ -116,10 +122,16 @@ class _ReportsPageState extends State<ReportsPage> {
   bool get _ownTeamsOnly => !_repo.seesAllTeams;
 
   /// Last month: by the time salaries are done, it's over.
-  late ReportPeriod _period = ReportPeriod.month(Month.now().previous);
+  late ReportPeriod _period =
+      widget.initialPeriod ?? ReportPeriod.month(Month.now().previous);
   late Stream<List<Roster>> _rosters;
   late Stream<List<AttendanceSheet>> _sheets;
   late Stream<List<Advance>> _advances;
+
+  /// Locked pay periods keep the rates they were paid at (Phase 25), and
+  /// a whole pay period shows who was paid.
+  late Stream<Map<String, PayPeriod>> _payPeriods;
+  late Stream<List<WagePayment>> _payments;
   bool _sharing = false;
 
   /// The one team shown, or [_noTeam]; null for all of them.
@@ -137,6 +149,10 @@ class _ReportsPageState extends State<ReportsPage> {
     _rosters = _repo.watchRosters(period.to.monthOf);
     _sheets = _repo.watchAttendance(period.from, period.to);
     _advances = _repo.watchAdvances(period.from, period.to);
+    _payPeriods = _repo.watchPayPeriods(period.from, period.to);
+    _payments = isPayPeriod(period) && payPeriodEnded(period)
+        ? _repo.watchWagePayments(period.from, period.to)
+        : Stream.value(const []);
   }
 
   void _show(ReportPeriod period) => setState(() => _watch(period));
@@ -197,89 +213,125 @@ class _ReportsPageState extends State<ReportsPage> {
           stream: _rosters,
           builder: (context, rostersSnap) => StreamBuilder<Map<String, double>>(
             stream: _rates,
-            builder: (context, ratesSnap) =>
-                StreamBuilder<List<AttendanceSheet>>(
-                  stream: _sheets,
-                  builder: (context, sheetsSnap) =>
-                      StreamBuilder<List<Advance>>(
-                        stream: _advances,
-                        builder: (context, advancesSnap) {
-                          final loading = loadStateFor([
-                            teamsSnap,
-                            employeesSnap,
-                            rostersSnap,
-                            ratesSnap,
-                            sheetsSnap,
-                            advancesSnap,
-                          ]);
-                          final header = _PeriodBar(
-                            period: _period,
-                            onMonth: (m) => _show(ReportPeriod.month(m)),
-                            onPickDates: _pickDates,
-                            onPeriod: _show,
-                          );
-                          if (loading != null) {
-                            return Column(
-                              children: [
-                                const SizedBox(height: 8),
-                                header,
-                                Expanded(child: loading),
-                              ],
-                            );
-                          }
-                          final mine = _repo.myTeamIds.toSet();
-                          final teams = [
-                            for (final t in teamsSnap.data!)
-                              if (!_ownTeamsOnly || mine.contains(t.id)) t,
-                          ];
-                          final report = AttendanceReport(
-                            period: _period,
-                            employees: employeesSnap.data!,
-                            rosters: rostersSnap.data!,
-                            teamIds: teams.map((t) => t.id),
-                            sheets: [
-                              for (final s in sheetsSnap.data!)
-                                if (!_ownTeamsOnly || mine.contains(s.teamId))
-                                  s,
-                            ],
-                            rates: ratesSnap.data!,
-                            advances: advancesSnap.data!,
-                          );
-                          final teamNames = {
-                            for (final t in teams) t.id: t.name,
-                          };
-                          // A team deleted meanwhile: back to all of them.
-                          final teamId =
-                              teamNames.containsKey(_teamId) ||
-                                  (_teamId == _noTeam && !_ownTeamsOnly)
-                              ? _teamId
-                              : null;
-                          return _buildReport(
-                            Column(
-                              children: [
-                                header,
-                                if (teams.length > 1 || !_ownTeamsOnly)
-                                  _TeamPicker(
-                                    // A supervisor can't tell who is in
-                                    // no team: other teams aren't theirs.
-                                    withNoTeam: !_ownTeamsOnly,
-                                    teams: teams,
-                                    teamId: teamId,
-                                    onChanged: (id) =>
-                                        setState(() => _teamId = id),
-                                  ),
-                              ],
-                            ),
-                            teamId == null
-                                ? report
-                                : teamId == _noTeam
-                                ? report.noTeam()
-                                : report.forTeam(teamId, teamNames[teamId]!),
-                            teamNames,
-                          );
-                        },
-                      ),
-                ),
+            builder: (context, ratesSnap) => StreamBuilder<List<AttendanceSheet>>(
+              stream: _sheets,
+              builder: (context, sheetsSnap) => StreamBuilder<List<Advance>>(
+                stream: _advances,
+                builder: (context, advancesSnap) =>
+                    StreamBuilder<Map<String, PayPeriod>>(
+                      stream: _payPeriods,
+                      builder: (context, periodsSnap) =>
+                          StreamBuilder<List<WagePayment>>(
+                            stream: _payments,
+                            builder: (context, paymentsSnap) {
+                              final loading = loadStateFor([
+                                teamsSnap,
+                                employeesSnap,
+                                rostersSnap,
+                                ratesSnap,
+                                sheetsSnap,
+                                advancesSnap,
+                                periodsSnap,
+                                paymentsSnap,
+                              ]);
+                              final header = _PeriodBar(
+                                period: _period,
+                                onMonth: (m) => _show(ReportPeriod.month(m)),
+                                onPickDates: _pickDates,
+                                onPeriod: _show,
+                              );
+                              if (loading != null) {
+                                return Column(
+                                  children: [
+                                    const SizedBox(height: 8),
+                                    header,
+                                    Expanded(child: loading),
+                                  ],
+                                );
+                              }
+                              final mine = _repo.myTeamIds.toSet();
+                              final teams = [
+                                for (final t in teamsSnap.data!)
+                                  if (!_ownTeamsOnly || mine.contains(t.id)) t,
+                              ];
+                              AttendanceReport reportOf(
+                                Iterable<String> teamIds,
+                                List<AttendanceSheet> sheets, {
+                                AttendanceReport? everyTeam,
+                              }) => AttendanceReport(
+                                period: _period,
+                                employees: employeesSnap.data!,
+                                rosters: rostersSnap.data!,
+                                teamIds: teamIds,
+                                sheets: sheets,
+                                rates: ratesSnap.data!,
+                                advances: advancesSnap.data!,
+                                payPeriods: periodsSnap.data!,
+                                payments: paymentsSnap.data!,
+                                everyTeam: everyTeam,
+                              );
+                              final report = _ownTeamsOnly
+                                  ? reportOf(
+                                      teams.map((t) => t.id),
+                                      [
+                                        for (final s in sheetsSnap.data!)
+                                          if (mine.contains(s.teamId)) s,
+                                      ],
+                                      // People are paid for all their teams
+                                      // together, also those that aren't theirs.
+                                      everyTeam:
+                                          isPayPeriod(_period) &&
+                                              payPeriodEnded(_period)
+                                          ? reportOf(
+                                              teamsSnap.data!.map((t) => t.id),
+                                              sheetsSnap.data!,
+                                            )
+                                          : null,
+                                    )
+                                  : reportOf(
+                                      teams.map((t) => t.id),
+                                      sheetsSnap.data!,
+                                    );
+                              final teamNames = {
+                                for (final t in teams) t.id: t.name,
+                              };
+                              // A team deleted meanwhile: back to all of them.
+                              final teamId =
+                                  teamNames.containsKey(_teamId) ||
+                                      (_teamId == _noTeam && !_ownTeamsOnly)
+                                  ? _teamId
+                                  : null;
+                              return _buildReport(
+                                Column(
+                                  children: [
+                                    header,
+                                    if (teams.length > 1 || !_ownTeamsOnly)
+                                      _TeamPicker(
+                                        // A supervisor can't tell who is in
+                                        // no team: other teams aren't theirs.
+                                        withNoTeam: !_ownTeamsOnly,
+                                        teams: teams,
+                                        teamId: teamId,
+                                        onChanged: (id) =>
+                                            setState(() => _teamId = id),
+                                      ),
+                                  ],
+                                ),
+                                teamId == null
+                                    ? report
+                                    : teamId == _noTeam
+                                    ? report.noTeam()
+                                    : report.forTeam(
+                                        teamId,
+                                        teamNames[teamId]!,
+                                      ),
+                                teamNames,
+                              );
+                            },
+                          ),
+                    ),
+              ),
+            ),
           ),
         ),
       ),
@@ -295,17 +347,31 @@ class _ReportsPageState extends State<ReportsPage> {
     final muted = theme.colorScheme.onSurfaceVariant;
     // Director and Custom access; supervisors see their workers' advances
     // on each card below.
+    Widget pageButton(IconData icon, String label, Widget Function() page) =>
+        OutlinedButton.icon(
+          onPressed: () =>
+              Navigator.of(context)
+                  .push(MaterialPageRoute<void>(builder: (_) => page())),
+          icon: Icon(icon),
+          label: Text(label),
+        );
     final advancesButton = _ownTeamsOnly
         ? null
-        : OutlinedButton.icon(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    AdvancesPage(repository: _repo, period: report.period),
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              pageButton(
+                Icons.payments_outlined,
+                'Advance payments',
+                () => AdvancesPage(repository: _repo, period: report.period),
               ),
-            ),
-            icon: const Icon(Icons.payments_outlined),
-            label: const Text('Advance payments'),
+              const SizedBox(height: 8),
+              pageButton(
+                Icons.event_available_outlined,
+                'Pay periods',
+                () => PayPeriodsPage(repository: _repo),
+              ),
+            ],
           );
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -580,6 +646,18 @@ class _TotalsCard extends StatelessWidget {
                 ],
               ),
             ],
+            if (report.hasPayments) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  figure('Paid', moneyText(report.paid)),
+                  figure(
+                    'Left to pay',
+                    moneyText(roundMoney(report.balance - report.paid)),
+                  ),
+                ],
+              ),
+            ],
             for (final w in warnings) ...[
               const SizedBox(height: 8),
               Row(
@@ -714,15 +792,26 @@ class _EmployeeCard extends StatelessWidget {
                     [
                       '${teamNames[teamId] ?? 'A deleted team'} '
                           '${dihadiText(dihadi)}',
-                      if (row.rate case final rate?)
-                        moneyText(roundMoney(dihadi * rate)),
+                      if (row.payByTeam[teamId] case final pay?) moneyText(pay),
                     ].join(' = '),
                 ].join(' · '),
                 style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
-            if (row.rate case final rate?)
+            if (row.rate != null || row.hasRates)
               Text(
-                '${moneyText(rate)} a day',
+                // Two rates when a locked pay period kept its own.
+                [
+                  for (final (i, p) in row.rateParts.indexed)
+                    [
+                      if (p.rate case final rate?)
+                        '${moneyText(rate)} a day'
+                      else
+                        'no daily rate',
+                      if (i > 0)
+                        'from ${p.from.day} '
+                            '${p.from.monthOf.name.substring(0, 3)}',
+                    ].join(' '),
+                ].join(', '),
                 style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
             if (row.advances.isNotEmpty) ...[
@@ -749,6 +838,43 @@ class _EmployeeCard extends StatelessWidget {
                         '${a.date.monthOf.name.substring(0, 3)}'
                         '${a.note.isEmpty ? '' : ': ${a.note}'}',
                     for (final n in a.addedNotesText) '  $n',
+                  ].join('\n'),
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
+            ],
+            // A whole pay period that is over (Phase 25).
+            if (row.payStatus case final status?
+                when status.state != PayState.noRate || status.paid > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                [
+                  if (status.state == PayState.nothing)
+                    'Nothing to pay'
+                  else ...[
+                    'Paid ${moneyText(status.paid)}',
+                    if (status.extra > 0)
+                      payStatusText(status)
+                    else if (status.balance != null)
+                      'Left to pay ${moneyText(status.left)}',
+                  ],
+                ].join(' · '),
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: payStatusColor(context, status),
+                ),
+              ),
+              if (status.balance != (row.balance ?? status.balance))
+                Text(
+                  'For all their teams together',
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
+              for (final p in row.payments)
+                Text(
+                  [
+                    '${moneyText(p.amount)} paid on ${p.date.day} '
+                        '${p.date.monthOf.name.substring(0, 3)}, '
+                        '${p.method.label}'
+                        '${p.note.isEmpty ? '' : ': ${p.note}'}',
+                    for (final n in p.notes) '  ${n.shownText}',
                   ].join('\n'),
                   style: theme.textTheme.bodySmall?.copyWith(color: muted),
                 ),

@@ -9,6 +9,7 @@ import '../../core/models/company.dart';
 import '../../core/models/day.dart';
 import '../../core/models/employee.dart';
 import '../../core/models/geo.dart';
+import '../../core/models/pay_period.dart';
 import '../../core/models/roster.dart';
 import '../../core/models/supervisor_day.dart';
 import '../../core/models/team_day.dart';
@@ -84,6 +85,11 @@ class _AttendancePageState extends State<AttendancePage> {
   Set<String> _deletedPhones = const {};
   StreamSubscription<Set<String>>? _deletedSub;
 
+  /// The locked pay period [_date] is in (Phase 25): nobody can change the
+  /// sheet. Left null if it can't be read; the server refuses it anyway.
+  PayPeriod? _lockedPeriod;
+  StreamSubscription<Map<String, PayPeriod>>? _periodSub;
+
   /// Supervisors mark their own attendance (Phase 11), today only, before
   /// their team's: director and Custom access don't.
   bool get _marksSelf => !_repo.seesAllTeams;
@@ -112,6 +118,7 @@ class _AttendancePageState extends State<AttendancePage> {
   @override
   void dispose() {
     _deletedSub?.cancel();
+    _periodSub?.cancel();
     _myDaySub?.cancel();
     super.dispose();
   }
@@ -119,6 +126,16 @@ class _AttendancePageState extends State<AttendancePage> {
   void _watchDate() {
     _rosters = _repo.watchRosters(_date.monthOf);
     _sheets = _repo.watchAttendance(_date, _date);
+    _lockedPeriod = null;
+    _periodSub?.cancel();
+    final date = _date;
+    _periodSub = _repo
+        .watchPayPeriods(date, date)
+        .listen(
+          (periods) =>
+              setState(() => _lockedPeriod = lockedPeriodOf(periods, date)),
+          onError: (Object _) {},
+        );
     _myDaySub?.cancel();
     _myDaySub = null;
     _myDay = null;
@@ -834,7 +851,10 @@ class _AttendancePageState extends State<AttendancePage> {
         !_repo.changesOthersAttendance &&
         saved != null &&
         saved.lockedFor(_repo.myPhone);
-    final editable = _repo.correctsAnyDay
+    final periodLocked = _lockedPeriod;
+    final editable = periodLocked != null
+        ? false
+        : _repo.correctsAnyDay
         ? !(_date > today)
         : isAccountant
         ? false
@@ -872,6 +892,9 @@ class _AttendancePageState extends State<AttendancePage> {
           icon: Icons.lock_outline,
           text: _date > today
               ? 'This day has not come yet.'
+              : periodLocked != null
+              ? '${periodLocked.lockedText}. Attendance in a locked pay period '
+                    'can\'t be changed.'
               : isAccountant
               ? 'View only.'
               : locked

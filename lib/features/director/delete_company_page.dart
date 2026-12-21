@@ -80,6 +80,9 @@ class _DeleteCompanyPageState extends State<DeleteCompanyPage> {
     final teams = await repo.watchTeams().first;
     final rosters = await repo.watchRosters(Month.now()).first;
     final rates = await repo.watchRates().first;
+    final periods = await repo
+        .watchPayPeriods(Day(2020, 1, 1), Day.today().next)
+        .first;
     final teamIds = {
       for (final t in teams) t.id,
       for (final s in sheets) s.teamId,
@@ -98,6 +101,7 @@ class _DeleteCompanyPageState extends State<DeleteCompanyPage> {
           sheets: sheets,
           rates: rates,
           advances: advances,
+          payPeriods: periods,
         ),
     ];
   }

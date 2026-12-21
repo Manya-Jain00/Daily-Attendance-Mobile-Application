@@ -15,7 +15,9 @@ import 'package:daily_attendance/core/models/day.dart';
 import 'package:daily_attendance/core/models/employee.dart';
 import 'package:daily_attendance/core/models/geo.dart';
 import 'package:daily_attendance/core/models/machine.dart';
+import 'package:daily_attendance/core/models/attendance_report.dart';
 import 'package:daily_attendance/core/models/month.dart';
+import 'package:daily_attendance/core/models/pay_period.dart';
 import 'package:daily_attendance/core/models/roster.dart';
 import 'package:daily_attendance/core/models/supervisor_day.dart';
 import 'package:daily_attendance/core/models/worker_note.dart';
@@ -299,6 +301,7 @@ class FakeEmployeeRepository implements EmployeeRepository {
       failNextSave = null;
       throw DataFailure(message);
     }
+    _checkOpen(date);
     advances.add(
       Advance(
         id: 'a${advances.length + 1}',
@@ -345,7 +348,198 @@ class FakeEmployeeRepository implements EmployeeRepository {
 
   @override
   Future<void> deleteAdvance(String advanceId) async {
+    _checkOpen(advances.firstWhere((a) => a.id == advanceId).date);
     advances.removeWhere((a) => a.id == advanceId);
+    _changed();
+  }
+
+  // ---- Pay periods ----------------------------------------------------------
+
+  /// Those ever locked, by key.
+  final payPeriods = <String, PayPeriod>{};
+  final wagePayments = <WagePayment>[];
+
+  /// The time pay period entries are stamped with.
+  DateTime wagesAt = DateTime(2026, 12, 18, 11, 30);
+  Day? companySince;
+
+  /// Set to make the next lock stop halfway: closed, figures not saved.
+  bool stopNextLock = false;
+  int _events = 1;
+
+  void _checkOpen(Day day) {
+    if (lockedPeriodOf(payPeriods, day) != null) {
+      throw const DataFailure('That pay period is locked.');
+    }
+  }
+
+  bool _inPeriods(String key, Day from, Day to) =>
+      key.compareTo(payPeriodKey(from)) >= 0 &&
+      key.compareTo(payPeriodKey(to)) <= 0;
+
+  @override
+  Stream<Map<String, PayPeriod>> watchPayPeriods(Day from, Day to) => _watch(
+    () => {
+      for (final e in payPeriods.entries)
+        if (_inPeriods(e.key, from, to)) e.key: e.value,
+    },
+  );
+
+  @override
+  Stream<Day?> watchCompanySince() => _watch(() => companySince);
+
+  PeriodEvent _periodEvent(PeriodEventKind kind, [String reason = '']) =>
+      PeriodEvent(
+        id: 'h${_events++}',
+        kind: kind,
+        byPhone: phone,
+        byName: name,
+        at: wagesAt = wagesAt.add(const Duration(minutes: 1)),
+        reason: reason,
+      );
+
+  @override
+  Future<void> lockPayPeriod(ReportPeriod period) async {
+    _failIfAsked();
+    final key = payPeriodKey(period.from);
+    final before = payPeriods[key];
+    final history = [
+      ...?before?.history,
+      if (!(before?.locked ?? false)) _periodEvent(PeriodEventKind.locked),
+    ];
+    final closed = PayPeriod(
+      key: key,
+      locked: true,
+      saving: true,
+      workers: before?.workers ?? const {},
+      history: history,
+    );
+    if (stopNextLock) {
+      stopNextLock = false;
+      payPeriods[key] = closed;
+      _changed();
+      throw const DataFailure('No internet connection. Please try again.');
+    }
+    final report = AttendanceReport(
+      period: period,
+      employees: employees,
+      rosters: const [],
+      teamIds: const [],
+      sheets: sheets,
+      rates: rates,
+      advances: advances,
+      payPeriods: {key: closed},
+    );
+    payPeriods[key] = PayPeriod(
+      key: key,
+      locked: true,
+      workers: {
+        for (final w in PeriodSummary.workersOf(report))
+          // As it comes back from the database.
+          w.empId: PeriodWorker.fromMap(w.empId, w.toMap())!,
+      },
+      history: history,
+    );
+    _changed();
+  }
+
+  @override
+  Future<void> unlockPayPeriod(ReportPeriod period, String reason) async {
+    _failIfAsked();
+    final key = payPeriodKey(period.from);
+    final before = payPeriods[key]!;
+    payPeriods[key] = PayPeriod(
+      key: key,
+      workers: before.workers,
+      history: [
+        ...before.history,
+        _periodEvent(PeriodEventKind.unlocked, reason),
+      ],
+    );
+    _changed();
+  }
+
+  @override
+  Future<void> setPeriodRate(
+    ReportPeriod period, {
+    required String empId,
+    required String empName,
+    required double rate,
+  }) async {
+    final key = payPeriodKey(period.from);
+    final before = payPeriods[key]!;
+    payPeriods[key] = PayPeriod(
+      key: key,
+      workers: {
+        ...before.workers,
+        empId: PeriodWorker(empId: empId, name: empName, rate: rate),
+      },
+      history: before.history,
+    );
+    _changed();
+  }
+
+  @override
+  Stream<List<WagePayment>> watchWagePayments(Day from, Day to) => _watch(
+    () => [
+      for (final p in wagePayments)
+        if (_inPeriods(p.period, from, to)) p,
+    ]..sort(WagePayment.byDate),
+  );
+
+  @override
+  Future<void> addWagePayments({
+    required ReportPeriod period,
+    required List<({String empId, String empName, double amount})> workers,
+    required Day date,
+    required WageMethod method,
+    String note = '',
+  }) async {
+    _failIfAsked();
+    for (final w in workers) {
+      wagePayments.add(
+        WagePayment(
+          id: 'w${wagePayments.length + 1}',
+          period: payPeriodKey(period.from),
+          empId: w.empId,
+          empName: w.empName,
+          date: date,
+          amount: w.amount,
+          method: method,
+          note: note,
+          byPhone: phone,
+          byName: name,
+          at: wagesAt,
+        ),
+      );
+    }
+    _changed();
+  }
+
+  @override
+  Future<void> addWagePaymentNote(String paymentId, String text) async {
+    final i = wagePayments.indexWhere((p) => p.id == paymentId);
+    final p = wagePayments[i];
+    wagePayments[i] = WagePayment(
+      id: p.id,
+      period: p.period,
+      empId: p.empId,
+      empName: p.empName,
+      date: p.date,
+      amount: p.amount,
+      method: p.method,
+      note: p.note,
+      byPhone: p.byPhone,
+      byName: p.byName,
+      at: p.at,
+      notes: [...p.notes, _addedNote(p.notes.length, text)],
+    );
+    _changed();
+  }
+
+  @override
+  Future<void> deleteWagePayment(String paymentId) async {
+    wagePayments.removeWhere((p) => p.id == paymentId);
     _changed();
   }
 
@@ -643,6 +837,7 @@ class FakeEmployeeRepository implements EmployeeRepository {
       failNextSave = null;
       throw DataFailure(message);
     }
+    _checkOpen(date);
     final saved = savedSheet(teamId, date);
     if (saved != null && !changesOthersAttendance && saved.lockedFor(phone)) {
       throw DataFailure(lockedText(saved.ownerName));
