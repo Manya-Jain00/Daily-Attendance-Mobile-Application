@@ -41,6 +41,10 @@ enum XlsxStyle {
 
   /// Bold red: the name of someone deleted.
   boldRed,
+
+  /// Bold on yellow, centred, a little larger: the heading of one of several
+  /// tables side by side.
+  tableTitle,
 }
 
 /// One cell: text (a [String]) or a number. With a [formula] (e.g.
@@ -378,7 +382,7 @@ String _workbookRels(List<XlsxSheet> sheets) {
 }
 
 /// Builds one `<xf>` (cell format); fonts 0 normal, 1 bold, 2 bold 16,
-/// 3 bold red;
+/// 3 bold red, 4 bold 13;
 /// fills 2 grey, 3 yellow; border 1 thin.
 String _xf({
   int numFmt = 0,
@@ -418,6 +422,7 @@ final _cellFormats = [
   _xf(fill: 3), // totalBlank
   _xf(align: 'center'), // textCenter
   _xf(font: 3), // boldRed
+  _xf(font: 4, fill: 3, align: 'center'), // tableTitle
 ];
 
 final _styles =
@@ -426,12 +431,13 @@ final _styles =
     '<numFmt numFmtId="164" formatCode="0.00##"/>'
     '<numFmt numFmtId="165" formatCode="#,##0.00"/>'
     '</numFmts>'
-    '<fonts count="4">'
+    '<fonts count="5">'
     '<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
     '<font><b/><sz val="11"/><name val="Calibri"/><family val="2"/></font>'
     '<font><b/><sz val="16"/><name val="Calibri"/><family val="2"/></font>'
     '<font><b/><sz val="11"/><color rgb="FFC00000"/><name val="Calibri"/>'
     '<family val="2"/></font>'
+    '<font><b/><sz val="13"/><name val="Calibri"/><family val="2"/></font>'
     '</fonts>'
     '<fills count="4">'
     '<fill><patternFill patternType="none"/></fill>'

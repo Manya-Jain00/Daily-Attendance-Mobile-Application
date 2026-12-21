@@ -66,6 +66,10 @@ String hoursAndMinutes(int minutes) =>
     '${(minutes ~/ 60).toString().padLeft(2, '0')}:'
     '${(minutes % 60).toString().padLeft(2, '0')}';
 
+/// [name] without the characters a file name can't have.
+String safeFileName(String name) =>
+    name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), ' ').trim();
+
 /// One day of an employee's report.
 class ReportDay {
   ReportDay(this.day);
@@ -407,9 +411,7 @@ class AttendanceReport {
   /// `attendance-2026-11.xlsx`, or `attendance-2026-11-Team A.xlsx` for one
   /// team.
   String get fileName {
-    final team = teamName
-        ?.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), ' ')
-        .trim();
+    final team = teamName == null ? null : safeFileName(teamName!);
     return 'attendance-${period.key}'
         '${team == null || team.isEmpty ? '' : '-$team'}.xlsx';
   }

@@ -790,6 +790,17 @@ Asked for by the director 2026-12-20; built 2026-12-20. Reports always covered e
 
 **Known effect:** the teams' reports add up to the All teams report, except that attendance from a team that has since been deleted is only in All teams.
 
+### Phase 23: One worker's Excel file
+Asked for by the director and built 2026-12-21. A worker's history (Dashboard, then the worker) can be shared as an Excel file of its own, for the dates shown.
+
+- [x] **Share as Excel file** on the worker's history. It has their pay, so only those who may see Reports get it. It isn't there when they have no attendance and no advance on those dates
+- [x] **A table for each team, side by side,** with the same date on the same row: in, out, hours, Dihadi, amount and note, and a total. A date worked in another team shows dashes. "Absent" shows only in the team that marked it, and "Not marked" only in the worker's own team
+- [x] **Summary below:** Dihadi and amount for each team, the total, advances and the balance to pay. The daily rate is in one cell (B3), and every amount follows it
+- [x] The figures come from the same code as Reports. The Reports Excel file keeps its layout
+- [x] App tests: 12 new, all 299 pass. No rules change. A file made by the app opened in Excel with the right totals (2026-12-21)
+- [ ] Check on the emulator: share a worker who worked in two teams
+- [ ] Release it with Phase 22: a new APK, and republish the browser version
+
 ### Milestones
 ```
 Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
@@ -807,6 +818,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 20   ← one supervisor's day is locked to others (built)
                                         → 21   ← machinery chat (built)
                                         → 22   ← reports for one team (built)
+                                        → 23   ← one worker's Excel file (built)
 ```
 
 ---
