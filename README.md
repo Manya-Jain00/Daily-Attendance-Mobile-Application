@@ -429,8 +429,6 @@ The director set up a company with one number, then had to start again with anot
 - [ ] Check on the emulator: 9 AM – 1:30 PM shows 4 h 30 m; 1 PM – 6 PM shows 4 h
 - [x] **Two supervisors on one team** (found 2026-12-11; solved differently in Phase 20: the first to save a team's day owns it). Their **own** attendance never clashes, since each has their own entry. The **workers' sheet** does: a team has one sheet a day, and Save writes the whole sheet as it was on that phone when they started changing it. If A opens the sheet, B saves, then A saves, A's copy replaces B's for **every** worker, even ones A didn't touch, without a warning (each entry still shows who marked it). Fix: save only the workers that phone changed; if the other supervisor saved the same worker since, ask which to keep ("Ravi marked Ramesh Absent at 9:40. Keep his, or use yours?"). The rules stay as they are
 - [x] **Stuck on the splash screen** (found 2026-12-12, fixed 2026-12-13): someone logged in whose profile got no answer from the server (no connection, or a connection that hangs) waited on the splash screen for good. Now, after 20 seconds, "Can't open your account" says to check the internet connection, with **Try again** and **Back to login**; if the profile arrives later, the app opens by itself. A profile that can't be read (an error) also gets Try again. App tests: 1 new, all 276 pass
-- [x] **Reports for one team** (2026-12-20). Reports has a **Team** list: All teams, or one team. One team's report, on screen and in Excel, has only what that team marked: if a Team A worker spends 2 days in Team B, those 2 days are in Team B's report and not in Team A's. Someone on the team's list who only worked elsewhere is left out. An advance isn't given for a team, so it comes off in one team's report only (the worker's own list team, if they worked in it), and the other team's report says so on screen. The teams' reports therefore add up to the All teams report. Supervisors with two or more teams get the list too, for their own teams. No rules change. App tests: 4 new, all 281 pass
-- [ ] Check on the emulator: a worker lent to another team for 2 days, in both teams' reports and Excel files
 
 **Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
 
@@ -769,6 +767,20 @@ It can be done with what the app already has: the machine list and issuing are i
 
 **Goes with:** Phase 18 (machinery issued to a supervisor, not a team). Requests are made by a supervisor, so issuing to the supervisor fits best. If this is built before Phase 18, the request's team is used for the issue, as today.
 
+### Phase 22: Reports for one team
+Asked for by the director 2026-12-20; built 2026-12-20. Reports always covered every team together. The director can now pick one team and get **that team's attendance only**. If a Team A worker spends 2 days in Team B, those 2 days are in Team B's report and not in Team A's.
+
+- [x] **Team list on Reports,** under the dates: All teams, or one team. It stays picked when the dates change. Supervisors with two or more teams get it too, for their own teams; with one team there is nothing to pick, so it isn't shown
+- [x] **One team's report** has only what that team marked: its days, hours, Dihadi and pay. A day split between two teams (Phase 16) shows only that team's hours. Someone on the team's list who only worked in other teams on those dates is left out
+- [x] **The Excel file** follows the team picked, with the team in its title and file name (`attendance-2026-12-Site B.xlsx`). A date someone worked in another team has no row. Someone lent to the team has only the dates it marked, not a month of "Not marked"
+- [x] **Advances** (Phase 12) aren't given for a team, so they come off in one team's report only: the worker's own list team if they worked in it, otherwise the team they did work in. The other team's report says so on screen (not in its Excel file)
+- [x] App tests: 4 new, all 281 pass. No rules change
+- [x] Check on the emulator (2026-12-21, Test Firm, December): Ramesh, who split 12 Dec between two teams, showed Dihadi 1 and ₹600 in All teams, 0.625 and ₹375 in Site A, 0.375 and ₹225 in Site B. Site B's Excel file had only his 16:00–19:00 on 12 Dec
+- [ ] Check on the emulator: a worker lent to another team for 2 whole days, and one with an advance, in both teams' reports and Excel files (app tests cover both)
+- [ ] Release it: a new APK, and republish the browser version (1.2.0 doesn't have it)
+
+**Known effect:** the teams' reports add up to the All teams report, except that attendance from a team that has since been deleted is only in All teams.
+
 ### Milestones
 ```
 Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
@@ -785,6 +797,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 19   ← machinery totals across purchases (built)
                                         → 20   ← one supervisor's day is locked to others (built)
                                         → 21   ← machinery chat (built)
+                                        → 22   ← reports for one team (built)
 ```
 
 ---
