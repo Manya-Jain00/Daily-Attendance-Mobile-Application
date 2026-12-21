@@ -233,6 +233,7 @@ void main() {
       await tapText(tester, 'Save');
       await fill(tester, 'Quantity (optional)', '5');
       await fill(tester, 'Unit (optional)', 'bags');
+      await tapText(tester, 'Bank transfer');
       await tapText(tester, 'Add photo');
       await tapText(tester, 'Gallery');
       await tapText(tester, 'Save expense');
@@ -247,6 +248,7 @@ void main() {
       expect((e.teamId, e.amount, e.date), ('team-1', 3200, today));
       expect(e.paidByPhone, raviPhone);
       expect(e.quantityText, '5 bags');
+      expect(e.method, PaymentMethod.bank);
       expect(e.hasBill, isTrue);
       expect(find.text('Expense saved.'), findsOneWidget);
     });

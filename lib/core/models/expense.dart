@@ -5,7 +5,10 @@ import 'day.dart';
 /// How an expense was paid (optional).
 enum PaymentMethod {
   cash('Cash'),
-  upi('UPI');
+  upi('UPI'),
+  bank('Bank transfer'),
+  card('Card'),
+  cheque('Cheque');
 
   const PaymentMethod(this.label);
 

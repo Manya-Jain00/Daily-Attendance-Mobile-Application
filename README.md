@@ -849,7 +849,7 @@ Asked for 2026-12-21; **built 2026-12-21, not released yet**. A daily record of 
 **Adding**
 - [x] **Add expense,** one entry per bill. From a team's page the team is filled in; from the main page it must be picked (filled in for a supervisor with one team)
   - Required: team, date (today unless changed, never in the future), what was bought, category, total amount, who paid
-  - Optional: quantity and unit (e.g. 5 bags), shop or supplier, bill number, payment method (cash or UPI), bill photo, note
+  - Optional: quantity and unit (e.g. 5 bags), shop or supplier, bill number, payment method (cash, UPI, bank transfer, card or cheque), bill photo, note
 - [x] Before saving, the app shows what will be saved and that it can't be changed afterwards
 - [x] **Bill photo** from the camera or gallery, with the entry or added later, never replaced
 - [x] **No changes** once saved. A mistake is written in an add-only note, or director access deletes the expense and it is entered again

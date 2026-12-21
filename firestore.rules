@@ -1583,7 +1583,8 @@ service cloud.firestore {
             && textOrNone(data, 'unit', 20)
             && textOrNone(data, 'supplier', 100)
             && textOrNone(data, 'billNo', 50)
-            && (!('method' in data) || data.method in ['cash', 'upi'])
+            && (!('method' in data) || data.method in ['cash', 'upi', 'bank',
+                                                       'card', 'cheque'])
             && textOrNone(data, 'note', 200)
             && stampedNow(data)
             && validPayer(data)

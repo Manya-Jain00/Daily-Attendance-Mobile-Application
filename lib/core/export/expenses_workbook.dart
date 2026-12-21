@@ -121,7 +121,7 @@ const _expenseHeadings = [
   'Shop or supplier',
   'Bill number',
   'Paid by',
-  'Cash or UPI',
+  'Payment method',
   'Amount',
   'Bill photo',
   'Entered by',

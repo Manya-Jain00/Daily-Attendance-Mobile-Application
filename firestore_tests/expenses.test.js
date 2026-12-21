@@ -213,12 +213,18 @@ describe('team expenses (Phase 24)', () => {
     );
   });
 
+  test('every payment method is accepted', async () => {
+    for (const method of ['cash', 'upi', 'bank', 'card', 'cheque']) {
+      await assertSucceeds(add(P.ravi, 'expenses', expense(P.ravi, { method })));
+    }
+  });
+
   test('an expense must be valid', async () => {
     const bad = [
       { amount: 0 }, { amount: -5 }, { amount: 10000001 }, { amount: '5' },
       { date: day(3) }, { date: '2026-13-01' }, { item: '' }, { teamId: 'nope' },
       { categoryId: 'nope' }, { categoryId: 'hid' }, { categoryId: 'del' },
-      { method: 'card' }, { quantity: 0 }, { note: ' ' }, { extra: 1 },
+      { method: 'gift' }, { quantity: 0 }, { note: ' ' }, { extra: 1 },
       { byPhone: P.boss }, { at: new Date(0) }, { rentalPeriod: day() },
     ];
     for (const extra of bad) {

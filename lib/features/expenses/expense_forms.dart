@@ -148,7 +148,7 @@ class PaidByField extends StatelessWidget {
   }
 }
 
-/// Cash or UPI, or left out.
+/// Cash, UPI, bank transfer, card or cheque, or left out.
 class MethodField extends StatelessWidget {
   const MethodField({super.key, required this.method, required this.onChanged});
 
@@ -160,7 +160,7 @@ class MethodField extends StatelessWidget {
     spacing: 8,
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
-      const Text('Paid by (optional)'),
+      const Text('Payment method (optional)'),
       for (final m in PaymentMethod.values)
         ChoiceChip(
           label: Text(m.label),
