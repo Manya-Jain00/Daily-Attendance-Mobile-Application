@@ -59,7 +59,22 @@ enum Perm {
 
   /// Adds machines, issues them to supervisors, records returns, losses and
   /// breakages, and adds notes. Only director access deletes.
-  machineryAdd('machinery.add');
+  machineryAdd('machinery.add'),
+
+  /// Every team's expenses and rentals, and supervisors' money (Phase 24).
+  expensesSee('expenses.see'),
+
+  /// Adds expenses and rentals for any team, records rent payments, adds
+  /// notes and bills, and renames or hides categories. Supervisors add for
+  /// their own teams without it. Only director access deletes.
+  expensesAdd('expenses.add'),
+
+  /// Ends rentals and changes their rent.
+  expensesRentals('expenses.rentals'),
+
+  /// Records money given to supervisors, returned by them, and opening
+  /// balances.
+  expensesMoney('expenses.money');
 
   const Perm(this.key);
 
@@ -98,12 +113,13 @@ enum Perm {
   };
 
   /// Seeing everything, changing nothing.
-  static const seeOnly = {...viewOnly, machinerySee};
+  static const seeOnly = {...viewOnly, machinerySee, expensesSee};
 
   /// The director's accountant (2026-12-05): sees everything, adds and
   /// changes workers and their daily wage, deactivates and reactivates them.
   /// Doesn't mark attendance, and deletes nothing. Records advance
-  /// payments (Phase 12) and keeps the machinery register (Phase 13).
+  /// payments (Phase 12), keeps the machinery register (Phase 13) and the
+  /// team expenses, rentals and supervisors' money (Phase 24).
   static const accountant = {
     ...seeOnly,
     employeesEdit,
@@ -111,6 +127,9 @@ enum Perm {
     ratesEdit,
     advancesAdd,
     machineryAdd,
+    expensesAdd,
+    expensesRentals,
+    expensesMoney,
   };
 }
 
@@ -165,6 +184,12 @@ class PermArea {
         Perm.machineryAdd,
         'Add machines, issue them, record returns and losses, add notes',
       ),
+    ]),
+    PermArea('Team expenses', [
+      (Perm.expensesSee, 'See (rentals and supervisors\' money too)'),
+      (Perm.expensesAdd, 'Add expenses and rentals, rename or hide categories'),
+      (Perm.expensesRentals, 'Manage rentals (end one, change its rent)'),
+      (Perm.expensesMoney, 'Record supervisors\' money'),
     ]),
   ];
 

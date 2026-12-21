@@ -435,6 +435,11 @@ class FirestoreCompanyRepository implements CompanyRepository {
     'chat',
     'chatPhotos',
     'machineNames',
+    'expenses',
+    'expenseBills',
+    'expenseCategories',
+    'rentals',
+    'supervisorMoney',
   ];
 
   @override

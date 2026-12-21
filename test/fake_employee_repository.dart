@@ -20,12 +20,17 @@ import 'package:daily_attendance/core/models/roster.dart';
 import 'package:daily_attendance/core/models/supervisor_day.dart';
 import 'package:daily_attendance/core/models/worker_note.dart';
 
+import 'fake_expense_repository.dart';
+
 /// In-memory [EmployeeRepository] for tests. [teams] are the whole
 /// company's; [myTeamIds] are the supervisor's own.
 class FakeEmployeeRepository implements EmployeeRepository {
   final teams = <Team>[];
   final employees = <Employee>[];
   final rosters = <Roster>[];
+
+  @override
+  late final FakeExpenseRepository expenses = FakeExpenseRepository(this);
 
   @override
   List<String> myTeamIds = [];

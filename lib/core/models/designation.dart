@@ -61,7 +61,10 @@ class Designation {
     final perms = Perm.setFrom(raw);
     bool same(Set<Perm> other) =>
         perms.length == other.length && perms.containsAll(other);
-    return same(Perm.viewOnly) || same(Perm.seeOnly);
+    return same(Perm.viewOnly) ||
+        // See only, before and since Phase 24.
+        same(const {...Perm.viewOnly, Perm.machinerySee}) ||
+        same(Perm.seeOnly);
   }
 
   static Designation? fromMap(String id, Map<String, dynamic> data) {
@@ -132,8 +135,8 @@ String accessDescription(UserRole access) => switch (access) {
         'the company.',
   UserRole.accountant =>
     'You tick what they can do, area by area: attendance, employees, '
-        'daily rates, teams, people, settings, reports, advance payments '
-        'and the machinery register.',
+        'daily rates, teams, people, settings, reports, advance payments, '
+        'the machinery register and team expenses.',
   UserRole.supervisor =>
     'Marks attendance for the teams they are given on the People tab, and '
         "sees their teams' pay in Reports.",

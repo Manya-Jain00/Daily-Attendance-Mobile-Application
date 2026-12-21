@@ -158,6 +158,7 @@ Each day's hours earn a share of a day's pay, the **Dihadi**. Pay = total Dihadi
 | **companies/{companyId}/machineBills** | The photo of a machine's bill, keyed by machine ID (about 1,200 px, at most 800 KB). Kept apart so the register loads quickly. Added with the machine or later, never replaced |
 | **companies/{companyId}/machineIssues** | Machines lent to a supervisor: machine ID and name, quantity, date issued, the supervisor (number and name), the team or site noted (ID and name, optional), who entered it and when. Returns, losses and breakages are added to `events` (a map; `lastEventId` names the newest: kind, quantity, date, optional note, who and when), and notes to `notes`; nothing else changes. A supervisor reads only entries naming them (or, for the 1.1.0 app, one of their teams) |
 | **companies/{companyId}/chat** | The machinery chat (Phase 21): messages, requests for machines and Issued lines, with who sent them (number, name, designation) and the server time. A request also has its machine, quantity, team, note, `open` and how many are `issued`. Everyone active in the company reads and writes; nothing is changed or deleted except a request's progress (issued from the register, or cancelled) |
+| **companies/{companyId}/expenses** | Team expenses (Phase 24), rent payments too, with `expenseBills` (photos), `expenseCategories`, `rentals` and `supervisorMoney`. Needs the indexes in `firestore.indexes.json`. See Phase 24, Data and security rules |
 | **companies/{companyId}/chatPhotos** | A chat message's photo, under the message's ID (about 1,200 px, at most 800 KB). Sent with the message, never changed |
 | **companies/{companyId}/machineNames** | One document, `all`: each kind of machine's ID and name, without prices, for supervisors to ask from. Kept up to date by director access and the Accountant set when they open the register |
 | **companies/{companyId}/attendance** | One sheet per team per day, keyed `{teamId}_{yyyy-MM-dd}`: team, date, an entry per employee (status, in/out time, minutes worked, late flag; `guest` for someone lent from another team for the day; `workingIn` for someone absent because they worked in another team), who saved it last and when. One document per sheet, so a team's day is saved in one go. Every member can read all sheets (to see who was lent where); supervisors save their own teams' sheets within the edit window. The monthly report adds an employee's teams together |
@@ -174,7 +175,7 @@ cd firestore_tests
 npm install        # first time only
 npm test           # runs the rules tests on a local emulator
 cd ..
-firebase deploy --only firestore:rules --project daily-attendance-b1b1e
+firebase deploy --only firestore --project daily-attendance-b1b1e
 ```
 
 ### Built for many firms
@@ -377,7 +378,7 @@ The app worked out Dihadi, but the director typed each daily rate in the Excel f
 - [x] Excel: the Summary tab's rate cells come filled in, with the pay already worked out. A rate can still be changed there for a one-off; anyone without one is left empty to type. 123 app tests pass
 - [x] Publish the updated security rules (rates), 2026-11-30
 - [ ] Check on the phone: set a rate on an employee, see their pay in Reports as the director and as an accountant, share the Excel file; log in as a supervisor and check the rate is nowhere
-- Kept simple: one **current rate** per worker, so changing a rate changes past reports too. If rates change mid-month often, later keep dated rates ("₹550 from 15 Nov") so each day is paid at the rate it had
+- Kept simple: one **current rate** per worker, so changing a rate changes past reports too. If rates change mid-month often, later keep dated rates ("₹550 from 15 Nov") so each day is paid at the rate it had. Phase 25 (planned) keeps the rates of locked pay periods
 - Not included: deductions, bonuses (advances are taken off from Phase 12)
 
 #### Personnel and designations (2026-11-30, director's request)
@@ -810,7 +811,7 @@ Asked for by the director and built 2026-12-21. A worker's history (Dashboard, t
 - [ ] Release it on Android with Phase 22: a new APK
 
 ### Phase 24: Team expenses and rentals
-Asked for 2026-12-21; **planned, not built**. A daily record of what each team buys, with the bill, kept in a section of its own like the machinery register (Phase 13). It is separate from advances (Phase 12) and never changes Dihadi, pay or Balance to pay. Rentals (things hired for a team and paid for by the day, week or month) were asked for the same day and are part of it.
+Asked for 2026-12-21; **built 2026-12-21, not released yet**. A daily record of what each team buys, with the bill, kept in a section of its own like the machinery register (Phase 13). It is separate from advances (Phase 12) and never changes Dihadi, pay or Balance to pay. Rentals (things hired for a team and paid for by the day, week or month) were asked for the same day and are part of it.
 
 **Decided 2026-12-21** (no questions left open):
 - Supervisors add expenses for their own teams; the Accountant set and director access for any team
@@ -821,30 +822,38 @@ Asked for 2026-12-21; **planned, not built**. A daily record of what each team b
 - A deposit is only noted on the rental, not counted as an expense
 - No alert for unpaid rent; it shows in the app
 
+**Settled while building** (not in the plan; tell the developer if one should be different):
+- Rent for a month or week counts as unpaid from its **first day**. The next one can be paid early
+- Part rents are rounded to the whole rupee
+- The day a rental goes back is counted as a day of rent
+- Renaming and hiding categories comes with the right **Add** (Custom access); supervisors can't
+- A rental's payments keep its category even if it is hidden or deleted later
+- **See only** now includes seeing team expenses, for designations given it from now on
+
 **Before starting to use it:**
 - [ ] Ask whether any supervisor already holds the firm's money or is owed some, and enter it as their opening balance (below)
 
 **Categories** (decided 2026-12-21: none come with the app; the firm makes its own)
-- [ ] The list starts empty. The director, supervisors and the accountant can each create categories, with **New category** in the Add expense form, so the first expense needs one created first
-- [ ] One list for the whole firm: a category made by one person can be picked by everyone, for any team, so totals can be compared between teams
-- [ ] A name already on the list isn't added again, whatever its capitals or spaces ("food" and "Food"); the one already there is picked instead
-- [ ] Supervisors can create categories, but only the Accountant set and director access can rename one (past expenses follow) or hide one no longer needed. A hidden one can't be picked for new expenses but stays on past ones, and can be brought back
-- [ ] Only director access can **delete** a category, after a confirmation that says how many expenses use it. It goes from the list for good, but past expenses and their totals keep its name. The same name can be created again later, as a new category
+- [x] The list starts empty. The director, supervisors and the accountant can each create categories, with **New category** in the Add expense form, so the first expense needs one created first
+- [x] One list for the whole firm: a category made by one person can be picked by everyone, for any team, so totals can be compared between teams
+- [x] A name already on the list isn't added again, whatever its capitals or spaces ("food" and "Food"); the one already there is picked instead
+- [x] Supervisors can create categories, but only the Accountant set and director access can rename one (past expenses follow) or hide one no longer needed. A hidden one can't be picked for new expenses but stays on past ones, and can be brought back
+- [x] Only director access can **delete** a category, after a confirmation that says how many expenses use it. It goes from the list for good, but past expenses and their totals keep its name. The same name can be created again later, as a new category
 
 **Viewing**
-- [ ] **Expenses button** in the top bar, with Machinery and Chat, for everyone who can see expenses
-- [ ] **A card for each team** with its total and number of bills today and its total this month, and an **All teams** card. A supervisor sees only their own teams; with one team, they go straight to its page
-- [ ] **A team's page:** its expenses day by day with a total for each day, for a day, a month or any dates, and a filter by category. All teams shows everything together, with the team's name on each expense
-- [ ] **An expense's page:** all its details, the bill (tap to zoom), who entered it and when, and its notes
+- [x] **Expenses button** in the top bar, with Machinery and Chat, for everyone who can see expenses
+- [x] **A card for each team** with its total and number of bills today and its total this month, and an **All teams** card. A supervisor sees only their own teams; with one team, they go straight to its page
+- [x] **A team's page:** its expenses day by day with a total for each day, for a day, a month or any dates, and a filter by category. All teams shows everything together, with the team's name on each expense
+- [x] **An expense's page:** all its details, the bill (tap to zoom), who entered it and when, and its notes
 
 **Adding**
-- [ ] **Add expense,** one entry per bill. From a team's page the team is filled in; from the main page it must be picked (filled in for a supervisor with one team)
+- [x] **Add expense,** one entry per bill. From a team's page the team is filled in; from the main page it must be picked (filled in for a supervisor with one team)
   - Required: team, date (today unless changed, never in the future), what was bought, category, total amount, who paid
   - Optional: quantity and unit (e.g. 5 bags), shop or supplier, bill number, payment method (cash or UPI), bill photo, note
-- [ ] Before saving, the app shows what will be saved and that it can't be changed afterwards
-- [ ] **Bill photo** from the camera or gallery, with the entry or added later, never replaced
-- [ ] **No changes** once saved. A mistake is written in an add-only note, or director access deletes the expense and it is entered again
-- [ ] A bill shared by two teams is entered once for each team, with that team's share and a note saying so
+- [x] Before saving, the app shows what will be saved and that it can't be changed afterwards
+- [x] **Bill photo** from the camera or gallery, with the entry or added later, never replaced
+- [x] **No changes** once saved. A mistake is written in an add-only note, or director access deletes the expense and it is entered again
+- [x] A bill shared by two teams is entered once for each team, with that team's share and a note saying so
 
 **Rentals**
 
@@ -852,23 +861,23 @@ Something hired for a team, such as a mixer or scaffolding, instead of bought. I
 
 Decided 2026-12-21: how rent is charged, when it is due and how a part month is charged differ from rental to rental, so whoever adds the rental is asked. A rental doesn't change team in the middle of a month. There can be any number of rentals, as with machines.
 
-- [ ] **Rentals** on a team's page, and for all teams under All teams: those running now first, then the ended ones, each with its rent and what is unpaid
-- [ ] **Add rental** (supervisors for their own teams; the Accountant set and director access for any team): required: team, what is rented, quantity, rent (for all of them together), the terms below, start date, category (used for its payments). Optional: who it's rented from, their phone number, deposit, note
-- [ ] **The terms,** asked for each rental, with nothing picked beforehand:
+- [x] **Rentals** on a team's page, and for all teams under All teams: those running now first, then the ended ones, each with its rent and what is unpaid
+- [x] **Add rental** (supervisors for their own teams; the Accountant set and director access for any team): required: team, what is rented, quantity, rent (for all of them together), the terms below, start date, category (used for its payments). Optional: who it's rented from, their phone number, deposit, note
+- [x] **The terms,** asked for each rental, with nothing picked beforehand:
   - **Rent is charged:** by the day, week or month
   - **When is it due?** (week or month) On a fixed day (e.g. the 1st, or every Monday), or counted from the start date (rented on the 10th: 10th to 9th, due on the 10th). In a month without that date, the last day of the month
   - **Part month or week:** full rent, or only the days used (monthly rent ÷ days in that month × days used)
-- [ ] **Before saving,** the app shows the terms and the first rent worked out, e.g. "10–31 December, 22 days: ₹5,677 of ₹8,000"
-- [ ] **Rent by the day** adds up from the start date until the rental ends, less what was paid, and can be paid at any time
-- [ ] **Record payment:** the month or week it is for (not asked for rent by the day), date paid, amount (filled in with what is left to pay), who paid, payment method, bill photo, note. Each payment is saved as an **ordinary expense** of that team, marked with the rental and the month or week, so it counts once in the team's totals, categories and Excel, and in the supervisor's balance if a supervisor paid
-- [ ] **Payments are never added by themselves:** the app can't know the rent was really paid. Each month or week shows **Paid**, **Part paid** (₹2,000 of ₹5,000) or **Unpaid**. Paying more than is due asks first, so rent isn't paid twice by mistake
-- [ ] An expense counts on the **date it was paid**; the month or week the rent is for is shown next to it
-- [ ] **Part months and weeks** (the first or last one) are worked out from the terms, and the last one again when the rental ends
-- [ ] **Change the rent** from a month, week or day onwards: added to the rental with its date; rent before that date stays as it was
-- [ ] **End rental:** the date it went back. No rent is charged after it, except the rest of a month or week when the terms say full rent; unpaid rent before it still shows
-- [ ] **No moving to another team mid-month.** From the start of a new month, end it and add it again for the new team, so each team's cost stays right
-- [ ] **No changes** once saved, as for expenses: add-only notes, and only director access deletes a wrong one. A rental with payments can't be deleted until its payments are, so no expense is left without its rental
-- [ ] Excel: a **Rentals** sheet with each rental, its team, rent and terms, dates, paid and unpaid
+- [x] **Before saving,** the app shows the terms and the first rent worked out, e.g. "10–31 December, 22 days: ₹5,677 of ₹8,000"
+- [x] **Rent by the day** adds up from the start date until the rental ends, less what was paid, and can be paid at any time
+- [x] **Record payment:** the month or week it is for (not asked for rent by the day), date paid, amount (filled in with what is left to pay), who paid, payment method, bill photo, note. Each payment is saved as an **ordinary expense** of that team, marked with the rental and the month or week, so it counts once in the team's totals, categories and Excel, and in the supervisor's balance if a supervisor paid
+- [x] **Payments are never added by themselves:** the app can't know the rent was really paid. Each month or week shows **Paid**, **Part paid** (₹2,000 of ₹5,000) or **Unpaid**. Paying more than is due asks first, so rent isn't paid twice by mistake
+- [x] An expense counts on the **date it was paid**; the month or week the rent is for is shown next to it
+- [x] **Part months and weeks** (the first or last one) are worked out from the terms, and the last one again when the rental ends
+- [x] **Change the rent** from a month, week or day onwards: added to the rental with its date; rent before that date stays as it was
+- [x] **End rental:** the date it went back. No rent is charged after it, except the rest of a month or week when the terms say full rent; unpaid rent before it still shows
+- [x] **No moving to another team mid-month.** From the start of a new month, end it and add it again for the new team, so each team's cost stays right
+- [x] **No changes** once saved, as for expenses: add-only notes, and only director access deletes a wrong one. A rental with payments can't be deleted until its payments are, so no expense is left without its rental
+- [x] Excel: a **Rentals** sheet with each rental, its team, rent and terms, dates, paid and unpaid
 
 **Supervisors' money (running balance)**
 
@@ -882,14 +891,14 @@ Supervisors get money from the director to spend. Sometimes they pay from their 
 | Pays for a repair | −₹2,000 | ₹800 to pay the supervisor |
 | Director pays them back | +₹800 | ₹0, settled |
 
-- [ ] **Who paid?** on each expense: a supervisor (themselves, when a supervisor enters it) or the firm directly. Only a supervisor's payments change their balance. Nobody has to say whether it was the firm's money or their own: the balance works it out
-- [ ] **Give money:** supervisor, date, amount and a note. Paying a supervisor back is the same entry
-- [ ] **Money returned:** unused money a supervisor hands back, which comes off their balance
-- [ ] **Opening balance:** once for each supervisor who needs it, either money with them or money to be paid to them
-- [ ] A supervisor sees only their own balance ("₹1,200 with you" or "₹800 to be paid to you") and the entries behind it. The Accountant set and director access see every supervisor's
-- [ ] These entries follow the same rules as expenses: shown before saving, never changed, notes can be added, and only director access deletes a wrong one. Deleting an entry or an expense corrects the balance
-- [ ] Money given isn't a team expense, so it is never in a team's totals. It is also separate from wages and advances
-- [ ] Excel: a sheet for each supervisor with every entry and the balance after it (a supervisor's own file has only theirs)
+- [x] **Who paid?** on each expense: a supervisor (themselves, when a supervisor enters it) or the firm directly. Only a supervisor's payments change their balance. Nobody has to say whether it was the firm's money or their own: the balance works it out
+- [x] **Give money:** supervisor, date, amount and a note. Paying a supervisor back is the same entry
+- [x] **Money returned:** unused money a supervisor hands back, which comes off their balance
+- [x] **Opening balance:** once for each supervisor who needs it, either money with them or money to be paid to them
+- [x] A supervisor sees only their own balance ("₹1,200 with you" or "₹800 to be paid to you") and the entries behind it. The Accountant set and director access see every supervisor's
+- [x] These entries follow the same rules as expenses: shown before saving, never changed, notes can be added, and only director access deletes a wrong one. Deleting an entry or an expense corrects the balance
+- [x] Money given isn't a team expense, so it is never in a team's totals. It is also separate from wages and advances
+- [x] Excel: a sheet for each supervisor with every entry and the balance after it (a supervisor's own file has only theirs)
 
 **Who can do what**
 
@@ -904,27 +913,103 @@ Supervisors see and add rentals for their own teams and record payments for them
 Custom access gets four new rights, for all teams and supervisors: **Team expenses: See** (rentals too), **Add** (rentals too), **Manage rentals** (end one, change its rent), and **Record supervisors' money**. A designation already saved with the Accountant set doesn't get them by itself: the director ticks them in Settings → Personnel.
 
 **Excel**
-- [ ] One team or all teams, for the dates shown: a row for each expense, with totals by category. All teams has a summary comparing the teams, then a sheet for each team
+- [x] One team or all teams, for the dates shown: a row for each expense, with totals by category. All teams has a summary comparing the teams, then a sheet for each team
 
 **Data and security rules**
-- [ ] `companies/{id}/expenses`: team ID and name, the details above, who entered it, the server time and add-only `notes`. The team's current name is shown; the saved name is used once the team is deleted, and its expenses stay in All teams
-- [ ] `companies/{id}/expenseBills`: the photo, under the expense's ID (about 1,200 px, at most 800 KB), kept apart so lists load quickly
-- [ ] `companies/{id}/expenseCategories`: name, hidden or not, `deleted` (the record is kept so past expenses still show the name), who created it and when. Each expense keeps the category's ID and its name at the time. Everyone who can add expenses can create one; the rules allow only the Accountant set and director access to rename or hide, and only director access to delete
-- [ ] `companies/{id}/supervisorMoney`: the supervisor (number and name), kind (given, returned or opening), date, amount, note, who entered it, the server time and add-only `notes`. The balance is worked out from these and the expenses the supervisor paid, never typed or stored
-- [ ] `companies/{id}/rentals`: team ID and name, what is rented, quantity, start and end dates, the rent and its later changes with their dates, the terms (by the day, week or month; the due day; full rent or days used), category, supplier, deposit, who entered it, the server time and add-only `notes`. A payment is an entry in `expenses` with `rentalId` and `rentalPeriod` (the first day of the month or week it is for; none for rent by the day); what is paid and unpaid is worked out from these, never stored
-- [ ] Rules for rentals: supervisors read and add only their own teams', and can't end one or change its rent. A payment must name a real rental of the same team
-- [ ] Rules for supervisors' money: a supervisor reads only their own entries, and also every expense they paid, even for a team they no longer have, or their balance would be wrong. They can't record money given to themselves, or put an expense on another supervisor's balance
-- [ ] Rules: supervisors read and add only for their own teams, bills included, so the app must ask for expenses by team (this may need a Firestore index). Each entry is stamped with who and the server time, only one note is added at a time, and only director access deletes
-- [ ] Add the new rights to `knownPerms()`, all five collections to the exceptions in the last rule of `firestore.rules` (or the director skips the checks), and all five to the list deleted with the company
+- [x] `companies/{id}/expenses`: team ID and name, the details above, who entered it, the server time and add-only `notes`. The team's current name is shown; the saved name is used once the team is deleted, and its expenses stay in All teams
+- [x] `companies/{id}/expenseBills`: the photo, under the expense's ID (about 1,200 px, at most 800 KB), kept apart so lists load quickly
+- [x] `companies/{id}/expenseCategories`: name, hidden or not, `deleted` (the record is kept so past expenses still show the name), who created it and when. Each expense keeps the category's ID and its name at the time. Everyone who can add expenses can create one; the rules allow only the Accountant set and director access to rename or hide, and only director access to delete
+- [x] `companies/{id}/supervisorMoney`: the supervisor (number and name), kind (given, returned or opening), date, amount, note, who entered it, the server time and add-only `notes`. The balance is worked out from these and the expenses the supervisor paid, never typed or stored
+- [x] `companies/{id}/rentals`: team ID and name, what is rented, quantity, start and end dates, the rent and its later changes with their dates, the terms (by the day, week or month; the due day; full rent or days used), category, supplier, deposit, who entered it, the server time and add-only `notes`. A payment is an entry in `expenses` with `rentalId` and `rentalPeriod` (the first day of the month or week it is for; none for rent by the day); what is paid and unpaid is worked out from these, never stored
+- [x] Rules for rentals: supervisors read and add only their own teams', and can't end one or change its rent. A payment must name a real rental of the same team
+- [x] Rules for supervisors' money: a supervisor reads only their own entries, and also every expense they paid, even for a team they no longer have, or their balance would be wrong. They can't record money given to themselves, or put an expense on another supervisor's balance
+- [x] Rules: supervisors read and add only for their own teams, bills included, so the app must ask for expenses by team (this may need a Firestore index). Each entry is stamped with who and the server time, only one note is added at a time, and only director access deletes
+- [x] Add the new rights to `knownPerms()`, all five collections to the exceptions in the last rule of `firestore.rules` (or the director skips the checks), and all five to the list deleted with the company
 
 **Testing and release**
-- [ ] Rules tests and app tests, with the rent worked out: by the day, week and month, both ways of being due, part months, months of 28 to 31 days, part payments, a changed rent and ended rentals
+- [x] Tested 2026-12-21: rules tests all pass (new file `firestore_tests/expenses.test.js`), app tests all pass (`test/expense_models_test.dart`, `test/expenses_test.dart`), and the app's own database code was run against the real rules on the Firebase emulators as a supervisor, the accountant and the director (indexes aren't checked there)
+- [x] Rules tests and app tests, with the rent worked out: by the day, week and month, both ways of being due, part months, months of 28 to 31 days, part payments, a changed rent and ended rentals
 - [ ] Check on the emulator and in the browser version as a supervisor with one team, a supervisor with several, the accountant and the director
 - [ ] Publish the rules (and any index) first, then a new APK and the browser version
 
 **Storage:** at 150–300 KB a bill, 15 bills a day come to 1 GB in about 8–15 months. The free 1 GB is shared with all other data; past it, about ₹15 a GB a month.
 
 **Later, if wanted:** approval by the director, splitting one bill between teams, and wages and expenses together as a team's total cost.
+
+### Phase 25: Lock a pay period and mark workers paid
+Asked for 2026-12-21; **planned, not built**. To be built after Phase 24 is released. Two things for each pay period (the 1st–15th, and the 16th–end of the month):
+- **Mark as paid:** the app works out Balance to pay, but doesn't record that it was paid. It will keep the amount, date and method for each worker
+- **Lock the period:** once it is paid, its attendance, rates and advances can't change
+
+**Why the lock matters:** the app keeps one current rate per worker, so raising someone from ₹550 to ₹600 today also changes their past reports, which then no longer match what they were paid. Locking keeps the rate that was used.
+
+**How a pay period goes:** the period ends → attendance is checked and corrected → workers are paid and marked paid → the director locks it.
+
+**Questions for the director** (the plan below uses the suggested answers):
+
+| Question | Suggested |
+|---|---|
+| Who can mark workers paid? | Director access and the Accountant set |
+| Can "Same as director" access lock and unlock too, or only the director who set up the company? | Both, as for the other director-only actions |
+| Can a period be locked while someone is still unpaid? | Yes, after a warning with their names. They can still be paid and marked paid afterwards |
+| Do supervisors see who has been paid? | Yes, for their own teams' workers, read only, like advances |
+| Should the Excel file show what was paid? | Yes, two more columns in the team summary: Paid and Left to pay |
+| Should periods from before this phase be locked? | Only those whose rates are still the ones paid. Locking saves today's rates, so it can't bring back an older one |
+
+**Pay periods page** (Reports → Pay periods)
+- [ ] A list of periods, newest first, each with its total to pay, paid, left to pay, how many workers are unpaid, and **Open** or **Locked**
+- [ ] **A period's page:** each worker with earned, advance, balance to pay, paid and left to pay, and a filter for unpaid workers. One line per worker for all their teams together, so nobody is paid twice
+
+**Mark as paid**
+- [ ] **Record payment** for a worker: amount (filled in with what is left to pay), date paid (today unless changed, never in the future), **cash or UPI**, and an optional note (e.g. the UPI reference)
+- [ ] **Several workers at once:** tick them, or everyone unpaid, and pick one date and method. Each gets what is left to pay to them, saved as a separate payment. Someone with no daily rate or nothing left to pay can't be ticked
+- [ ] Only after the period has ended. Money given before that is an advance (Phase 12)
+- [ ] Each worker shows **Paid**, **Part paid** (₹2,000 of ₹5,000) or **Unpaid**, worked out from their payments. Someone with nothing to pay shows "Nothing to pay"
+- [ ] Paying more than is left asks first, so nobody is paid twice by mistake
+- [ ] If attendance, the rate or an advance changes after a payment and before the lock, the difference shows: "₹300 left to pay" or "₹300 paid extra"
+- [ ] **No changes** once saved, as for advances: shown before saving, add-only notes, and only director access deletes a wrong one
+- [ ] Reports: with a whole pay period picked, each worker's card also shows Paid and Left to pay. **Balance to pay** still means earned less advances
+- [ ] The app only records payments; it doesn't send money
+
+**Lock**
+- [ ] **Lock period,** for director access, once the period has ended. First it shows the totals and what needs attention: workers unpaid, part paid or paid extra, with no daily rate, or with a time missing
+- [ ] **What a lock stops,** for everyone including the director: marking or correcting workers' attendance on those days, and adding or deleting an advance dated in them. The screens show "Locked by Meena on 18 Dec" in place of the buttons
+- [ ] **What it keeps:** each worker's rate, Dihadi, earned, advance and balance at that moment. Reports, history and Excel use the saved rate for those days, whatever the rate is now
+- [ ] **What stays possible:** recording a payment to someone still unpaid, adding notes, and changing a daily rate, which then counts only for periods that aren't locked
+- [ ] A supervisor's own attendance (Phase 11) isn't locked, as it has no pay
+- [ ] **Unlock,** for director access, with a reason. The saved rates **stay in use** while it is unlocked, so correcting one day doesn't bring in today's rate for the whole period. A rate for that period can be changed on its page. Locking again saves the new figures
+- [ ] **History** on the period's page: every lock and unlock, with who, when and the reason. Never changed or deleted
+- [ ] **Changing a daily rate** while a period that has ended isn't locked warns first: "1–15 December isn't locked. Its pay will change too." A raise from the 16th is entered after 1–15 is locked
+
+**Not dated rates:** a raise in the middle of a pay period counts for the whole of it. If the firm needs raises from any date ("₹600 from 10 Dec"), dated rates can be added later; locked periods wouldn't change.
+
+**Reports across several periods**
+- [ ] For a month or any dates, each day is paid at its own period's rate: saved for a locked period, current for an open one. So a worker can have two rates in one report
+- [ ] Excel: a worker with two rates gets each day's amount at the right one, and the rate cell still works for changing it. Someone with one rate gets the same block as now
+
+**Who can do what**
+
+| | See | Record payments, add notes | Delete a payment | Lock and unlock |
+|---|---|---|---|---|
+| Supervisor | Own teams' workers | No | No | No |
+| Accountant set | All | Yes | No | No |
+| Director access | All | Yes | Yes | Yes |
+
+Custom access gets one new right, **Wage payments: Record, and add notes to them**. A designation already saved with the Accountant set doesn't get it by itself: the director ticks it in Settings → Personnel.
+
+**Data and security rules**
+- [ ] `companies/{id}/payPeriods`, keyed `{yyyy-MM}-1` (1st–15th) or `{yyyy-MM}-2` (16th–end): locked or not, each worker's saved figures, and the add-only history of locks and unlocks. A period that was never locked has no record
+- [ ] `companies/{id}/wagePayments`: period, Emp ID and name, amount, date paid, method, note, who entered it, the server time and add-only `notes`. Paid and left to pay are worked out from these, never stored
+- [ ] Rules: the period is worked out from the entry's date, and a write to `attendance`, or adding or deleting in `advances`, is refused while that period is locked. Checked on the server, so an older app can't get past it
+- [ ] Rules: only director access locks and unlocks, only after the period has ended, stamped with who and the server time. Nobody can delete a period's record
+- [ ] Locking first closes the period, then reads the attendance again and saves the figures, so a sheet saved at the same moment isn't missed. If the phone loses its connection in between, the page asks to finish the lock
+- [ ] Add the new right to `knownPerms()`, both collections to the exceptions in the last rule of `firestore.rules` (or the director skips the checks), and both to the list deleted with the company
+
+**Testing and release**
+- [ ] App tests: a rate raised after a lock leaves that period's reports and Excel unchanged; unlock, correct a day, lock again; part, extra and several payments at once; a report across a locked and an open period; February and months of 30 and 31 days
+- [ ] Rules tests: nobody, the director included, changes attendance or advances in a locked period; only director access locks, unlocks or deletes a payment; the right is needed to record one
+- [ ] Check on the emulator and in the browser version as a supervisor, the accountant and the director
+- [ ] Publish the rules first, then a new APK and the browser version. Install it on **every phone** before the first lock: 1.2.0 can't save to a locked period, but it doesn't explain why and still shows pay at today's rate
 
 ### Milestones
 ```
@@ -945,6 +1030,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 22   ← reports for one team (built)
                                         → 23   ← one worker's Excel file (built)
                                         → 24   ← team expenses and rentals (planned)
+                                        → 25   ← lock a pay period and mark workers paid (planned)
 ```
 
 ---

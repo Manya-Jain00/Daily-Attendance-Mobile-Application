@@ -22,7 +22,7 @@ void main() {
   Future<void> openTab(WidgetTester tester, String tab) async {
     // Phone width, and tall enough that the longest form fits on screen.
     tester.view
-      ..physicalSize = const Size(400, 2800)
+      ..physicalSize = const Size(400, 3200)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final app = FakeAuthService(initial: const SignedIn(directorUser));
@@ -764,11 +764,15 @@ void main() {
       expect(
         permsDescription(Perm.accountant),
         'Sees attendance, employees, teams, people who log in, settings, '
-        'reports and Excel, and machinery register. Can also change: '
+        'reports and Excel, machinery register, and team expenses. '
+        'Can also change: '
         'Employees: add and change, and their team lists; deactivate and '
         'turn back on. Daily rates and pay: set and change daily rates. '
         'Advance payments: add, and add notes to them. Machinery register: '
-        'add machines, issue them, record returns and losses, add notes.',
+        'add machines, issue them, record returns and losses, add notes. '
+        'Team expenses: add expenses and rentals, rename or hide categories; '
+        'manage rentals (end one, change its rent); record supervisors\' '
+        'money.',
       );
     });
 

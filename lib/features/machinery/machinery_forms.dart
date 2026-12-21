@@ -64,8 +64,9 @@ Future<Uint8List?> pickBillPhoto(BuildContext context) async {
 }
 
 /// A date row that opens a date picker.
-class _DateTile extends StatelessWidget {
-  const _DateTile({
+class DateTile extends StatelessWidget {
+  const DateTile({
+    super.key,
     required this.label,
     required this.day,
     required this.first,
@@ -101,7 +102,7 @@ class _DateTile extends StatelessWidget {
   );
 }
 
-Widget _busyIcon(bool busy, IconData icon) => busy
+Widget busyIcon(bool busy, IconData icon) => busy
     ? const SizedBox.square(
         dimension: 18,
         child: CircularProgressIndicator(strokeWidth: 2),
@@ -109,7 +110,7 @@ Widget _busyIcon(bool busy, IconData icon) => busy
     : Icon(icon);
 
 /// Before saving: what will be saved, and that it can't be changed.
-Future<bool> _confirmSave(
+Future<bool> confirmSave(
   BuildContext context, {
   required String title,
   required List<String> lines,
@@ -250,7 +251,7 @@ class _AddMachinePageState extends State<AddMachinePage> {
     final supplier = _supplier.text.trim();
     if (kind == null && !await _checkNotThere(name)) return;
     if (!mounted) return;
-    final sure = await _confirmSave(
+    final sure = await confirmSave(
       context,
       title: kind == null
           ? 'Save $quantity × $name?'
@@ -379,7 +380,7 @@ class _AddMachinePageState extends State<AddMachinePage> {
               },
             ),
             const SizedBox(height: 8),
-            _DateTile(
+            DateTile(
               label: 'Purchase date',
               day: _date,
               first: Day(2000, 1, 1),
@@ -444,7 +445,7 @@ class _AddMachinePageState extends State<AddMachinePage> {
             const SizedBox(height: 16),
             FilledButton.icon(
               onPressed: _busy ? null : _save,
-              icon: _busyIcon(_busy, Icons.check),
+              icon: busyIcon(_busy, Icons.check),
               label: Text(kind == null ? 'Save machine' : 'Save purchase'),
             ),
           ],
@@ -640,7 +641,7 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
       final request = _picked?.byPhone == supervisor.phone
           ? _picked
           : ChatMessage.answeredBy(_open, supervisor.phone, m.ids);
-      final sure = await _confirmSave(
+      final sure = await confirmSave(
         context,
         title: 'Issue $quantity × ${m.name}?',
         lines: [
@@ -773,7 +774,7 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
                       },
                     ),
                     const SizedBox(height: 8),
-                    _DateTile(
+                    DateTile(
                       label: 'Date issued',
                       day: _date,
                       first: m.firstIssueDate,
@@ -854,7 +855,7 @@ class _IssueMachinePageState extends State<IssueMachinePage> {
                     const SizedBox(height: 24),
                     FilledButton.icon(
                       onPressed: _busy ? null : _save,
-                      icon: _busyIcon(_busy, Icons.check),
+                      icon: busyIcon(_busy, Icons.check),
                       label: const Text('Issue'),
                     ),
                   ],
@@ -959,7 +960,7 @@ class _IssueEventDialogState extends State<IssueEventDialog> {
                   return null;
                 },
               ),
-              _DateTile(
+              DateTile(
                 label: 'Date',
                 day: _date,
                 first: i.date,

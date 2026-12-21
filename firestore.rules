@@ -31,6 +31,11 @@ rules_version = '2';
 //   companies/{companyId}/advances  advance payments to workers (Phase 12):
 //                                   who, the date given, amount, note, who
 //                                   entered it; never changed, only noted
+//   companies/{companyId}/expenses  what each team buys, and rent paid
+//                                   (Phase 24); with expenseBills (photos),
+//                                   expenseCategories, rentals and
+//                                   supervisorMoney (money given to
+//                                   supervisors and returned)
 //   companies/{companyId}/deletedPeople people who logged in and were
 //                                   deleted, keyed by their number, so their
 //                                   past entries still show who they were
@@ -136,7 +141,8 @@ service cloud.firestore {
               'people.see', 'people.edit', 'people.deactivate',
               'people.delete', 'settings.see', 'settings.edit',
               'reports.see', 'advances.add', 'machinery.see',
-              'machinery.add'];
+              'machinery.add', 'expenses.see', 'expenses.add',
+              'expenses.rentals', 'expenses.money'];
     }
 
     // Custom access has rights listed; Supervisor access can only have
@@ -1464,6 +1470,333 @@ service cloud.firestore {
         allow delete: if closedBy(companyId);
       }
 
+      // ---- Team expenses and rentals (Phase 24) ---------------------------
+      // What each team buys, with the bill's photo; things rented for a
+      // team; and the money supervisors hold. A supervisor reads and adds
+      // only for their own teams, so the app must ask by team, and also
+      // reads every expense they paid (their balance needs it). Custom
+      // access needs the expenses rights. Nothing is ever changed: notes are
+      // added, and only director access deletes a wrong entry.
+
+      function seesExpenses() {
+        return rightsIn(companyId).hasAny(['expenses.see', 'expenses.add',
+                                           'expenses.rentals',
+                                           'expenses.money']);
+      }
+
+      function supervises(teamId) {
+        return isActiveMemberOf(companyId)
+          && isSupervisor()
+          && teamId in me().teamIds;
+      }
+
+      function addsExpensesFor(teamId) {
+        return can(companyId, 'expenses.add') || supervises(teamId);
+      }
+
+      function expensePath(expenseId) {
+        return /databases/$(database)/documents/companies/$(companyId)/expenses/$(expenseId);
+      }
+
+      function categoryPath(categoryId) {
+        return /databases/$(database)/documents/companies/$(companyId)/expenseCategories/$(categoryId);
+      }
+
+      function rentalPath(rentalId) {
+        return /databases/$(database)/documents/companies/$(companyId)/rentals/$(rentalId);
+      }
+
+      function teamExists(teamId) {
+        return exists(/databases/$(database)/documents/companies/$(companyId)/teams/$(teamId));
+      }
+
+      function validAmount(amount) {
+        return amount is number && amount > 0 && amount <= 10000000;
+      }
+
+      // An optional text of at most size characters.
+      function textOrNone(data, key, size) {
+        return !(key in data)
+          || (data[key] is string && data[key].trim().size() > 0
+              && data[key].size() <= size);
+      }
+
+      // Someone in this firm, or deleted from it (whose balance may still
+      // have to be settled).
+      function isOrWasOurs(phone) {
+        return validPhone(phone)
+          && (exists(/databases/$(database)/documents/companies/$(companyId)/deletedPeople/$(phone))
+              || get(userPath(phone)).data.companyId == companyId);
+      }
+
+      // A category that can be picked for something new.
+      function pickable(categoryId) {
+        let c = get(categoryPath(categoryId)).data;
+        return c.get('hidden', false) == false
+          && c.get('deleted', false) == false;
+      }
+
+      match /expenses/{expenseId} {
+        // Paid by the firm (no paidByPhone) or by a supervisor, whose
+        // balance it changes. A supervisor can't put it on someone else's.
+        function validPayer(data) {
+          return !('paidByPhone' in data)
+            ? !('paidByName' in data)
+            : validName(data.paidByName)
+              && (isSupervisor()
+                    ? data.paidByPhone == myPhone()
+                    : isOrWasOurs(data.paidByPhone));
+        }
+
+        // A rental's payment: for a real rental of the same team, under its
+        // category (even one hidden or deleted since), naming the month or
+        // week it is for unless the rent is by the day.
+        function validPayment(data) {
+          let r = get(rentalPath(data.rentalId)).data;
+          return r.teamId == data.teamId
+            && r.categoryId == data.categoryId
+            && (r.per == 'day'
+                  ? !('rentalPeriod' in data)
+                  : data.rentalPeriod is string
+                    && data.rentalPeriod.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+                    && data.rentalPeriod >= r.start);
+        }
+
+        function validExpense(data) {
+          return data.keys().hasOnly(['teamId', 'teamName', 'date', 'item',
+                                      'categoryId', 'categoryName', 'amount',
+                                      'paidByPhone', 'paidByName', 'quantity',
+                                      'unit', 'supplier', 'billNo', 'method',
+                                      'note', 'bill', 'rentalId',
+                                      'rentalPeriod', 'byPhone', 'byName',
+                                      'at'])
+            && data.teamId is string
+            && validName(data.teamName)
+            && validPastDate(data.date)
+            && validName(data.item)
+            && data.categoryId is string
+            && validName(data.categoryName)
+            && validAmount(data.amount)
+            && (!('quantity' in data)
+                || (data.quantity is number && data.quantity > 0
+                    && data.quantity <= 1000000))
+            && textOrNone(data, 'unit', 20)
+            && textOrNone(data, 'supplier', 100)
+            && textOrNone(data, 'billNo', 50)
+            && (!('method' in data) || data.method in ['cash', 'upi'])
+            && textOrNone(data, 'note', 200)
+            && stampedNow(data)
+            && validPayer(data)
+            && ('rentalId' in data
+                  ? validPayment(data)
+                  : !('rentalPeriod' in data)
+                    && teamExists(data.teamId)
+                    && pickable(data.categoryId));
+        }
+
+        // bill: true exactly when the photo is saved in the same write.
+        function billMatches(data) {
+          return ('bill' in data)
+            ? data.bill == true && existsAfter(billPath())
+            : !existsAfter(billPath());
+        }
+
+        function billPath() {
+          return /databases/$(database)/documents/companies/$(companyId)/expenseBills/$(expenseId);
+        }
+
+        function billAdded(before, after) {
+          return after.diff(before).affectedKeys().hasOnly(['bill'])
+            && !('bill' in before)
+            && after.bill == true
+            && existsAfter(billPath());
+        }
+
+        // resource is null for one just deleted, which its page still
+        // watches.
+        allow read: if resource == null
+          ? isActiveMemberOf(companyId)
+          : (seesExpenses()
+             || supervises(resource.data.teamId)
+             || (isActiveMemberOf(companyId)
+                 && resource.data.paidByPhone == myPhone()));
+        allow create: if addsExpensesFor(request.resource.data.teamId)
+          && validExpense(request.resource.data)
+          && billMatches(request.resource.data);
+        allow update: if addsExpensesFor(resource.data.teamId)
+          && (noteAdded(resource.data, request.resource.data)
+              || billAdded(resource.data, request.resource.data));
+        allow delete: if isDirectorOf(companyId);
+      }
+
+      // The bill's photo, kept apart so lists stay light. With the expense or
+      // added later, never replaced.
+      match /expenseBills/{expenseId} {
+        function expense() {
+          return get(expensePath(expenseId)).data;
+        }
+
+        allow read: if seesExpenses()
+          || supervises(expense().teamId)
+          || (isActiveMemberOf(companyId)
+              && expense().get('paidByPhone', '') == myPhone());
+        allow create: if existsAfter(expensePath(expenseId))
+          && addsExpensesFor(getAfter(expensePath(expenseId)).data.teamId)
+          && getAfter(expensePath(expenseId)).data.get('bill', false) == true
+          && request.resource.data.keys().hasOnly(['photo', 'byPhone', 'at'])
+          && request.resource.data.photo is bytes
+          && request.resource.data.photo.size() <= 800 * 1024
+          && request.resource.data.byPhone == myPhone()
+          && request.resource.data.at == request.time;
+        allow delete: if isDirectorOf(companyId);
+      }
+
+      // One list for the whole firm. Everyone who can add expenses creates
+      // them; expenses.add (which supervisors never have) renames and hides
+      // them; director access deletes them, which only marks them, so past
+      // expenses keep the name.
+      match /expenseCategories/{categoryId} {
+        function validCategoryName(name) {
+          return name is string && name.trim().size() > 0 && name.size() <= 40;
+        }
+
+        allow read: if isActiveMemberOf(companyId);
+        allow create: if (can(companyId, 'expenses.add')
+                          || (isActiveMemberOf(companyId) && isSupervisor()))
+          && request.resource.data.keys().hasOnly(['name', 'byPhone',
+                                                   'byName', 'at'])
+          && validCategoryName(request.resource.data.name)
+          && stampedNow(request.resource.data);
+        allow update: if resource.data.get('deleted', false) == false
+          && ((can(companyId, 'expenses.add')
+               && request.resource.data.diff(resource.data).affectedKeys()
+                    .hasOnly(['name', 'hidden'])
+               && validCategoryName(request.resource.data.name)
+               && request.resource.data.get('hidden', false) is bool)
+              || (isDirectorOf(companyId)
+                  && request.resource.data.diff(resource.data).affectedKeys()
+                       .hasOnly(['deleted'])
+                  && request.resource.data.deleted == true));
+        allow delete: if closedBy(companyId);
+      }
+
+      match /rentals/{rentalId} {
+        // By the day; or by the week or month, due on a fixed day (or
+        // counted from the start), a part one full or by the days used.
+        function validTerms(data) {
+          return data.per == 'day'
+            ? !('dueDay' in data) && !('part' in data)
+            : data.per in ['week', 'month']
+              && data.part in ['full', 'days']
+              && (!('dueDay' in data)
+                  || (data.dueDay is int && data.dueDay >= 1
+                      && data.dueDay <= (data.per == 'week' ? 7 : 31)));
+        }
+
+        function validRental(data) {
+          return data.keys().hasOnly(['teamId', 'teamName', 'item', 'quantity',
+                                      'rent', 'per', 'dueDay', 'part',
+                                      'start', 'categoryId', 'categoryName',
+                                      'supplier', 'supplierPhone', 'deposit',
+                                      'note', 'byPhone', 'byName', 'at'])
+            && teamExists(data.teamId)
+            && validName(data.teamName)
+            && validName(data.item)
+            && data.quantity is int
+            && data.quantity >= 1
+            && data.quantity <= 10000
+            && validAmount(data.rent)
+            && validTerms(data)
+            && validPastDate(data.start)
+            && pickable(data.categoryId)
+            && validName(data.categoryName)
+            && textOrNone(data, 'supplier', 100)
+            && textOrNone(data, 'supplierPhone', 20)
+            && (!('deposit' in data) || validAmount(data.deposit))
+            && textOrNone(data, 'note', 200)
+            && stampedNow(data);
+        }
+
+        // One new rent from a date on, the others exactly as they were
+        // (like notes; lastChangeId names the new one).
+        function rentChanged(before, after) {
+          let added = after.changes.diff(before.get('changes', {}));
+          let c = after.changes[after.lastChangeId];
+          return after.diff(before).affectedKeys()
+                   .hasOnly(['changes', 'lastChangeId'])
+            && !('end' in before)
+            && after.changes is map
+            && after.changes.size() <= 100
+            && after.lastChangeId is string
+            && added.addedKeys() == [after.lastChangeId].toSet()
+            && added.changedKeys().size() == 0
+            && added.removedKeys().size() == 0
+            && c.keys().hasOnly(['from', 'rent', 'byPhone', 'byName', 'at'])
+            && c.from is string
+            && c.from.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+            && c.from >= before.start
+            && validAmount(c.rent)
+            && stampedNow(c);
+        }
+
+        function ended(before, after) {
+          return after.diff(before).affectedKeys()
+                   .hasOnly(['end', 'endedByPhone', 'endedByName', 'endedAt'])
+            && !('end' in before)
+            && validPastDate(after.end)
+            && after.end >= before.start
+            && after.endedByPhone == myPhone()
+            && after.endedByName is string
+            && after.endedByName.size() <= 100
+            && after.endedAt == request.time;
+        }
+
+        allow read: if seesExpenses() || supervises(resource.data.teamId);
+        allow create: if addsExpensesFor(request.resource.data.teamId)
+          && validRental(request.resource.data);
+        allow update: if (addsExpensesFor(resource.data.teamId)
+                          && noteAdded(resource.data, request.resource.data))
+          || (can(companyId, 'expenses.rentals')
+              && (rentChanged(resource.data, request.resource.data)
+                  || ended(resource.data, request.resource.data)));
+        // The app refuses while it has payments (rules can't look for them).
+        allow delete: if isDirectorOf(companyId);
+      }
+
+      // Money given to a supervisor, returned by them, or their opening
+      // balance (one each, under an ID made from their number; negative when
+      // it is to be paid to them). The balance is worked out from these and
+      // the expenses they paid, never stored.
+      match /supervisorMoney/{entryId} {
+        function validMoney(data) {
+          return data.keys().hasOnly(['supervisorPhone', 'supervisorName',
+                                      'kind', 'date', 'amount', 'note',
+                                      'byPhone', 'byName', 'at'])
+            && isOrWasOurs(data.supervisorPhone)
+            && data.supervisorPhone != myPhone()
+            && validName(data.supervisorName)
+            && data.kind in ['given', 'returned', 'opening']
+            && (data.kind == 'opening')
+                 == (entryId == 'opening_' + data.supervisorPhone)
+            && data.amount is number
+            && (validAmount(data.amount)
+                || (data.kind == 'opening' && validAmount(-data.amount)))
+            && validPastDate(data.date)
+            && textOrNone(data, 'note', 200)
+            && stampedNow(data);
+        }
+
+        // resource is null when looking whether an opening balance is there.
+        allow read: if seesExpenses()
+          || (isActiveMemberOf(companyId)
+              && resource.data.supervisorPhone == myPhone());
+        allow create: if can(companyId, 'expenses.money')
+          && validMoney(request.resource.data);
+        allow update: if can(companyId, 'expenses.money')
+          && noteAdded(resource.data, request.resource.data);
+        allow delete: if isDirectorOf(companyId);
+      }
+
       // Anything else under a company: only the director. The collections above
       // are left out here, or this would bypass their checks (rules that
       // match the same document are combined with OR). {subcollection}
@@ -1477,7 +1810,9 @@ service cloud.firestore {
                                  'supervisorDays', 'advances', 'counters',
                                  'machines', 'machineBills',
                                  'machineIssues', 'machineNames', 'chat',
-                                 'chatPhotos'])
+                                 'chatPhotos', 'expenses', 'expenseBills',
+                                 'expenseCategories', 'rentals',
+                                 'supervisorMoney'])
           && isDirectorOf(companyId);
       }
     }

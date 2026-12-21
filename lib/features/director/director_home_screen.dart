@@ -13,6 +13,7 @@ import 'settings_page.dart';
 import 'teams_page.dart';
 import '../../shared/widgets/role_names_scope.dart';
 import '../chat/chat_page.dart';
+import '../expenses/expenses_page.dart';
 import '../machinery/machinery_page.dart';
 
 class DirectorHomeScreen extends StatefulWidget {
@@ -56,6 +57,7 @@ class _DirectorHomeScreenState extends State<DirectorHomeScreen> {
       actions: [
         ChatButton(repository: attendance),
         MachineryButton(repository: attendance),
+        ExpensesButton(repository: attendance.expenses),
       ],
       tabs: [
         ShellTab(

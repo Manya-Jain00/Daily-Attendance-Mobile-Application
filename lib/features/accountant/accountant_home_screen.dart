@@ -18,6 +18,7 @@ import '../director/settings_page.dart';
 import '../director/teams_page.dart';
 import '../supervisor/employees_page.dart';
 import '../chat/chat_page.dart';
+import '../expenses/expenses_page.dart';
 import '../machinery/machinery_page.dart';
 
 /// Custom access (stored as the accountant role): the director's tabs, but
@@ -70,6 +71,8 @@ class _AccountantHomeScreenState extends State<AccountantHomeScreen> {
         ChatButton(repository: attendance),
         if (MachineryPage.opensFor(attendance))
           MachineryButton(repository: attendance),
+        if (ExpensesPage.opensFor(attendance.expenses))
+          ExpensesButton(repository: attendance.expenses),
       ],
       empty: EmptyState(
         icon: Icons.lock_outline,

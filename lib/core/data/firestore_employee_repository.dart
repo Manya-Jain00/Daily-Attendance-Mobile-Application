@@ -21,6 +21,8 @@ import '../models/worker_ids.dart';
 import '../models/worker_note.dart';
 import 'company_repository.dart';
 import 'employee_repository.dart';
+import 'expense_repository.dart';
+import 'firestore_expense_repository.dart';
 import 'firestore_helpers.dart';
 
 /// [EmployeeRepository] backed by Firestore, for [supervisor]'s company
@@ -52,6 +54,14 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
 
   CollectionReference<Map<String, dynamic>> get _attendance =>
       _company.collection('attendance');
+
+  @override
+  late final ExpenseRepository expenses = FirestoreExpenseRepository(
+    supervisor,
+    db: _db,
+    teams: watchTeams,
+    supervisors: watchSupervisors,
+  );
 
   @override
   List<String> get myTeamIds => supervisor.teamIds;

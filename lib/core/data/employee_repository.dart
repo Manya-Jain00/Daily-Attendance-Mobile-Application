@@ -17,6 +17,7 @@ import '../models/month.dart';
 import '../models/roster.dart';
 import '../models/supervisor_day.dart';
 import '../models/worker_note.dart';
+import 'expense_repository.dart';
 
 /// What a supervisor reads and changes: the company's teams, its employees,
 /// each team's monthly list of people and the daily attendance. The director's
@@ -58,6 +59,10 @@ abstract class EmployeeRepository {
   /// [correctsAnyDay], and supervisors whose designation has
   /// [Perm.attendanceOthers]. Others only look at it.
   bool get changesOthersAttendance;
+
+  /// Team expenses, rentals and supervisors' money (Phase 24), for the same
+  /// person.
+  ExpenseRepository get expenses;
 
   /// Every team in the company, sorted by name.
   Stream<List<Team>> watchTeams();

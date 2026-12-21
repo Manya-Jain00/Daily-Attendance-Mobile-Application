@@ -743,7 +743,7 @@ class _PurchaseCardState extends State<_PurchaseCard> {
               enteredText(p.byPhone, p.byName, p.at, _repo.myPhone),
               style: theme.textTheme.bodySmall?.copyWith(color: muted),
             ),
-            _BillRow(
+            BillRow(
               bill: _bill,
               onAdd: _repo.can(Perm.machineryAdd) ? _addBill : null,
             ),
@@ -783,8 +783,8 @@ class _Count extends StatelessWidget {
 
 /// "See the bill" (full screen), or "Add the bill's photo" when none was
 /// added and [onAdd] is given.
-class _BillRow extends StatelessWidget {
-  const _BillRow({required this.bill, required this.onAdd});
+class BillRow extends StatelessWidget {
+  const BillRow({super.key, required this.bill, required this.onAdd});
 
   final Future<Uint8List?> bill;
   final VoidCallback? onAdd;
