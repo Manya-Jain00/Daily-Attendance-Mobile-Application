@@ -803,6 +803,58 @@ Asked for by the director and built 2026-12-21. A worker's history (Dashboard, t
 - [x] In the browser version since 2026-12-21
 - [ ] Release it on Android with Phase 22: a new APK
 
+### Phase 24: Team expenses
+Asked for 2026-12-21; **planned, not built**. A daily record of what each team buys, with the bill, kept in a section of its own like the machinery register (Phase 13). It is separate from advances (Phase 12) and never changes Dihadi, pay or Balance to pay.
+
+**To confirm with the director before building** (the plan below uses the suggested answers):
+- [ ] Who adds expenses? *Suggested: supervisors for their own teams; the Accountant set and director access for any team*
+- [ ] Is a bill photo compulsory? *Suggested: no, since small shops often give no bill. Expenses without one show "No bill"*
+- [ ] Are these the right categories? *Suggested: Material, Food, Travel, Fuel, Repairs, Other*
+- [ ] Do supervisors spend their own money and need paying back? *Suggested: not tracked in the first version. If yes, each expense also needs a "Paid back" mark*
+
+**Viewing**
+- [ ] **Expenses button** in the top bar, with Machinery and Chat, for everyone who can see expenses
+- [ ] **A card for each team** with its total and number of bills today and its total this month, and an **All teams** card. A supervisor sees only their own teams; with one team, they go straight to its page
+- [ ] **A team's page:** its expenses day by day with a total for each day, for a day, a month or any dates, and a filter by category. All teams shows everything together, with the team's name on each expense
+- [ ] **An expense's page:** all its details, the bill (tap to zoom), who entered it and when, and its notes
+
+**Adding**
+- [ ] **Add expense,** one entry per bill. From a team's page the team is filled in; from the main page it must be picked (filled in for a supervisor with one team)
+  - Required: team, date (today unless changed, never in the future), what was bought, category, total amount
+  - Optional: quantity and unit (e.g. 5 bags), shop or supplier, bill number, paid by (cash, UPI or credit), bill photo, note
+- [ ] Before saving, the app shows what will be saved and that it can't be changed afterwards
+- [ ] **Bill photo** from the camera or gallery, with the entry or added later, never replaced
+- [ ] **No changes** once saved. A mistake is written in an add-only note, or director access deletes the expense and it is entered again
+- [ ] A bill shared by two teams is entered once for each team, with that team's share and a note saying so
+
+**Who can do what**
+
+| | See | Add, and add notes and bills | Delete |
+|---|---|---|---|
+| Supervisor | Own teams | Own teams | No |
+| Accountant set | All teams | All teams | No |
+| Director access | All teams | All teams | Yes |
+
+Custom access gets two new rights, **Team expenses: See** and **Add**, for all teams. A designation already saved with the Accountant set doesn't get them by itself: the director ticks them in Settings → Personnel.
+
+**Excel**
+- [ ] One team or all teams, for the dates shown: a row for each expense, with totals by category. All teams has a summary comparing the teams, then a sheet for each team
+
+**Data and security rules**
+- [ ] `companies/{id}/expenses`: team ID and name, the details above, who entered it, the server time and add-only `notes`. The team's current name is shown; the saved name is used once the team is deleted, and its expenses stay in All teams
+- [ ] `companies/{id}/expenseBills`: the photo, under the expense's ID (about 1,200 px, at most 800 KB), kept apart so lists load quickly
+- [ ] Rules: supervisors read and add only for their own teams, bills included, so the app must ask for expenses by team (this may need a Firestore index). Each entry is stamped with who and the server time, only one note is added at a time, and only director access deletes
+- [ ] Add the new rights to `knownPerms()`, both collections to the exceptions in the last rule of `firestore.rules` (or the director skips the checks), and both to the list deleted with the company
+
+**Testing and release**
+- [ ] Rules tests and app tests
+- [ ] Check on the emulator and in the browser version as a supervisor with one team, a supervisor with several, the accountant and the director
+- [ ] Publish the rules (and any index) first, then a new APK and the browser version
+
+**Storage:** at 150–300 KB a bill, 15 bills a day come to 1 GB in about 8–15 months. The free 1 GB is shared with all other data; past it, about ₹15 a GB a month.
+
+**Later, if wanted:** approval by the director, paying supervisors back, splitting one bill between teams, and wages and expenses together as a team's total cost.
+
 ### Milestones
 ```
 Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
@@ -821,6 +873,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 21   ← machinery chat (built)
                                         → 22   ← reports for one team (built)
                                         → 23   ← one worker's Excel file (built)
+                                        → 24   ← team expenses (planned)
 ```
 
 ---
