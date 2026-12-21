@@ -62,11 +62,17 @@ class AmountField extends StatelessWidget {
   );
 }
 
-/// What was picked in [PaidByField].
+/// Who an expense counts as paid by. It is never asked: see [Payer.of].
 class Payer {
   const Payer(this.phone, this.name);
 
   static const firm = Payer('', '');
+
+  /// Whoever enters it: a supervisor's entry comes off their balance, and
+  /// one by the accountant or the director is paid by the firm.
+  factory Payer.of(ExpenseRepository repository) => repository.seesAllTeams
+      ? firm
+      : Payer(repository.myPhone, repository.myName);
 
   /// Empty for the firm.
   final String phone;
@@ -78,74 +84,6 @@ class Payer {
       : phone == myPhone
       ? 'you'
       : name;
-}
-
-/// Who paid: the firm directly, or a supervisor (whose balance it changes).
-/// A supervisor picks only themselves or the firm.
-class PaidByField extends StatelessWidget {
-  const PaidByField({
-    super.key,
-    required this.repository,
-    required this.supervisors,
-    required this.payer,
-    required this.onChanged,
-  });
-
-  final ExpenseRepository repository;
-  final List<AppUser> supervisors;
-  final Payer? payer;
-  final ValueChanged<Payer>? onChanged;
-
-  /// What is picked beforehand: a supervisor themselves, nothing otherwise.
-  static Payer? initialFor(ExpenseRepository repository) =>
-      repository.seesAllTeams
-      ? null
-      : Payer(repository.myPhone, repository.myName);
-
-  @override
-  Widget build(BuildContext context) {
-    final choices = [
-      if (!repository.seesAllTeams)
-        Payer(repository.myPhone, repository.myName),
-      Payer.firm,
-      if (repository.seesAllTeams)
-        for (final s in supervisors)
-          if (s.active)
-            Payer(
-              s.phone,
-              s.name.isEmpty ? PhoneNumber.format(s.phone) : s.name,
-            ),
-    ];
-    return DropdownButtonFormField<String>(
-      initialValue: payer?.phone,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText: 'Who paid?',
-        helperText: repository.seesAllTeams
-            ? 'What ${namesOf(context).supervisor.aWord} paid comes off '
-                  'the money with them.'
-            : 'What you paid comes off the money with you.',
-        helperMaxLines: 2,
-      ),
-      items: [
-        for (final p in choices)
-          DropdownMenuItem(
-            value: p.phone,
-            child: Text(
-              p.phone.isEmpty
-                  ? 'The firm, directly'
-                  : p.phone == repository.myPhone
-                  ? 'Me'
-                  : p.name,
-            ),
-          ),
-      ],
-      validator: (v) => v == null ? 'Pick who paid' : null,
-      onChanged: onChanged == null
-          ? null
-          : (phone) => onChanged!(choices.firstWhere((p) => p.phone == phone)),
-    );
-  }
 }
 
 /// Cash, UPI, bank transfer, card or cheque, or left out.
@@ -413,9 +351,6 @@ class _AddExpensePageState extends State<AddExpensePage> {
   late final _streams = <Stream<Object?>>[
     _repo.watchTeams(),
     _repo.watchCategories(),
-    _repo.seesAllTeams
-        ? _repo.watchSupervisors()
-        : Stream.value(const <AppUser>[]),
   ];
   final _form = GlobalKey<FormState>();
   final _item = TextEditingController();
@@ -426,7 +361,6 @@ class _AddExpensePageState extends State<AddExpensePage> {
   final _billNo = TextEditingController();
   final _note = TextEditingController();
   late String? _teamId = widget.teamId;
-  late Payer? _payer = PaidByField.initialFor(_repo);
   Day _date = Day.today();
   ExpenseCategory? _category;
   PaymentMethod? _method;
@@ -453,7 +387,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
     if (!_form.currentState!.validate()) return;
     final team = teams.where((t) => t.id == _teamId).firstOrNull;
     if (team == null) return;
-    final payer = _payer!;
+    final payer = Payer.of(_repo);
     final category = _category!;
     final quantity = double.tryParse(_quantity.text.trim());
     final draft = ExpenseDraft(
@@ -510,7 +444,6 @@ class _AddExpensePageState extends State<AddExpensePage> {
       builder: (context, values) {
         final teams = teamsFor(_repo, values[0]! as List<Team>);
         final categories = values[1]! as List<ExpenseCategory>;
-        final supervisors = values[2]! as List<AppUser>;
         return Form(
           key: _form,
           child: ListView(
@@ -555,13 +488,6 @@ class _AddExpensePageState extends State<AddExpensePage> {
               ),
               const SizedBox(height: 8),
               AmountField(controller: _amount, label: 'Total amount'),
-              const SizedBox(height: 16),
-              PaidByField(
-                repository: _repo,
-                supervisors: supervisors,
-                payer: _payer,
-                onChanged: (p) => setState(() => _payer = p),
-              ),
               const Divider(height: 40),
               MethodField(
                 method: _method,

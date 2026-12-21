@@ -195,10 +195,10 @@ class PermArea {
       ),
     ]),
     PermArea('Team expenses', [
-      (Perm.expensesSee, 'See (rentals and supervisors\' money too)'),
+      (Perm.expensesSee, 'See (rentals and supervisor balance too)'),
       (Perm.expensesAdd, 'Add expenses and rentals, rename or hide categories'),
       (Perm.expensesRentals, 'Manage rentals (end one, change its rent)'),
-      (Perm.expensesMoney, 'Record supervisors\' money'),
+      (Perm.expensesMoney, 'Record supervisor balance'),
     ]),
   ];
 

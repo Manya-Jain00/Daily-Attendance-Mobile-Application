@@ -253,25 +253,23 @@ void main() {
       expect(find.text('Expense saved.'), findsOneWidget);
     });
 
-    testWidgets('the accountant picks the team and who paid', (tester) async {
+    testWidgets('the accountant picks the team, and the firm paid', (
+      tester,
+    ) async {
       await open(tester);
       await tapText(tester, 'Add expense');
       await fill(tester, 'What was bought', 'Paint');
       await fill(tester, 'Total amount', '50.5');
       await tapText(tester, 'Save expense');
       expect(find.text('Pick the team'), findsOneWidget);
-      expect(find.text('Pick who paid'), findsOneWidget);
+      expect(find.text('Who paid?'), findsNothing);
       await choose(tester, 'Team', 'Noida site');
       await choose(tester, 'Category', 'Material');
-      await choose(tester, 'Who paid?', 'Kiran');
       await tapText(tester, 'Save expense');
       expect(find.textContaining('No bill photo'), findsOneWidget);
       await tapText(tester, 'Save');
       final e = repo.expenses.single;
-      expect(
-        (e.teamId, e.paidByPhone, e.hasBill),
-        ('team-2', kiranPhone, false),
-      );
+      expect((e.teamId, e.paidByPhone, e.hasBill), ('team-2', '', false));
     });
 
     testWidgets('a category already there is picked, not added again', (
@@ -443,6 +441,7 @@ void main() {
       await tapText(tester, 'Save');
       final e = repo.expenses.single;
       expect(e.rentalId, 'r1');
+      expect(e.paidByPhone, raviPhone); // whoever entered it
       expect(e.rentalPeriod, today.addDays(-8));
       expect((e.amount, e.categoryId, e.item), (500, 'mat', 'Rent: Mixer'));
       expect(find.text('Part paid (₹500 of ₹700)'), findsOneWidget);
@@ -511,7 +510,7 @@ void main() {
     ) async {
       repo.expenses.add(expense('Cement', 3200, paidBy: raviPhone));
       await open(tester);
-      await tapText(tester, "Supervisors' money");
+      await tapText(tester, 'Supervisor balance');
       expect(find.text('₹3,200 to be paid to them'), findsOneWidget);
       expect(find.text('₹0, settled'), findsOneWidget); // Kiran
       await tapText(tester, 'Ravi');
@@ -587,7 +586,7 @@ void main() {
       ['Sector 122', 'Rentals', 'Mixer', 'Change rent'],
       ['Sector 122', 'Rentals', 'Mixer', 'End rental'],
       ['Sector 122', 'Rentals', 'Add rental'],
-      ["Supervisors' money", 'Ravi', 'Give money'],
+      ['Supervisor balance', 'Ravi', 'Give money'],
     ]) {
       await tester.pumpWidget(const SizedBox());
       await open(tester, size: phone);

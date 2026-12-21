@@ -125,7 +125,7 @@ class _MoneyCardState extends State<MoneyCard> {
         child: ListTile(
           leading: const Icon(Icons.account_balance_wallet_outlined),
           title: Text(
-            mine ? 'My money' : "${namesOf(context).supervisor.titles}' money",
+            mine ? 'My money' : '${namesOf(context).supervisor.title} balance',
           ),
           subtitle: Text(
             loading != null
@@ -181,7 +181,7 @@ class _SupervisorsMoneyPageState extends State<SupervisorsMoneyPage> {
   Widget build(BuildContext context) => StreamsBuilder2(
     streams: _streams,
     builder: (context, loading, values) {
-      final title = "${namesOf(context).supervisor.titles}' money";
+      final title = '${namesOf(context).supervisor.title} balance';
       final balances = loading == null
           ? _balances(_repo, values)
           : const <SupervisorBalance>[];

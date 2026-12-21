@@ -849,7 +849,7 @@ Asked for 2026-12-21; **built 2026-12-21 and live in the browser version the sam
 
 **Adding**
 - [x] **Add expense,** one entry per bill. From a team's page the team is filled in; from the main page it must be picked (filled in for a supervisor with one team)
-  - Required: team, date (today unless changed, never in the future), what was bought, category, total amount, who paid
+  - Required: team, date (today unless changed, never in the future), what was bought, category, total amount
   - Optional: quantity and unit (e.g. 5 bags), shop or supplier, bill number, payment method (cash, UPI, bank transfer, card or cheque), bill photo, note
 - [x] Before saving, the app shows what will be saved and that it can't be changed afterwards
 - [x] **Bill photo** from the camera or gallery, with the entry or added later, never replaced
@@ -870,7 +870,7 @@ Decided 2026-12-21: how rent is charged, when it is due and how a part month is 
   - **Part month or week:** full rent, or only the days used (monthly rent ÷ days in that month × days used)
 - [x] **Before saving,** the app shows the terms and the first rent worked out, e.g. "10–31 December, 22 days: ₹5,677 of ₹8,000"
 - [x] **Rent by the day** adds up from the start date until the rental ends, less what was paid, and can be paid at any time
-- [x] **Record payment:** the month or week it is for (not asked for rent by the day), date paid, amount (filled in with what is left to pay), who paid, payment method, bill photo, note. Each payment is saved as an **ordinary expense** of that team, marked with the rental and the month or week, so it counts once in the team's totals, categories and Excel, and in the supervisor's balance if a supervisor paid
+- [x] **Record payment:** the month or week it is for (not asked for rent by the day), date paid, amount (filled in with what is left to pay), payment method, bill photo, note. Each payment is saved as an **ordinary expense** of that team, marked with the rental and the month or week, so it counts once in the team's totals, categories and Excel, and in the supervisor's balance if a supervisor entered it
 - [x] **Payments are never added by themselves:** the app can't know the rent was really paid. Each month or week shows **Paid**, **Part paid** (₹2,000 of ₹5,000) or **Unpaid**. Paying more than is due asks first, so rent isn't paid twice by mistake
 - [x] An expense counts on the **date it was paid**; the month or week the rent is for is shown next to it
 - [x] **Part months and weeks** (the first or last one) are worked out from the terms, and the last one again when the rental ends
@@ -880,7 +880,7 @@ Decided 2026-12-21: how rent is charged, when it is due and how a part month is 
 - [x] **No changes** once saved, as for expenses: add-only notes, and only director access deletes a wrong one. A rental with payments can't be deleted until its payments are, so no expense is left without its rental
 - [x] Excel: a **Rentals** sheet with each rental, its team, rent and terms, dates, paid and unpaid
 
-**Supervisors' money (running balance)**
+**Supervisor balance** (called Supervisors' money until 2026-12-21)
 
 Supervisors get money from the director to spend. Sometimes they pay from their own pocket and are paid back later. Each supervisor has one balance, like a cash book (khata), across all their teams: money given, less what they spent and what they returned.
 
@@ -892,7 +892,7 @@ Supervisors get money from the director to spend. Sometimes they pay from their 
 | Pays for a repair | −₹2,000 | ₹800 to pay the supervisor |
 | Director pays them back | +₹800 | ₹0, settled |
 
-- [x] **Who paid?** on each expense: a supervisor (themselves, when a supervisor enters it) or the firm directly. Only a supervisor's payments change their balance. Nobody has to say whether it was the firm's money or their own: the balance works it out
+- [x] **Who paid is not asked** (changed 2026-12-21; it was a Who paid? box on Add expense and on a rental's Record payment): an expense counts as paid by whoever enters it. A supervisor's entry comes off their balance; one by the Accountant set or director access is paid by the firm and changes no balance. So supervisors enter what they spent themselves. Entries saved before this keep who paid. In the code only: the browser version and Android don't have it yet. Nobody has to say whether it was the firm's money or their own: the balance works it out
 - [x] **Give money:** supervisor, date, amount and a note. Paying a supervisor back is the same entry
 - [x] **Money returned:** unused money a supervisor hands back, which comes off their balance
 - [x] **Opening balance:** once for each supervisor who needs it, either money with them or money to be paid to them
@@ -911,7 +911,7 @@ Supervisors get money from the director to spend. Sometimes they pay from their 
 
 Supervisors see and add rentals for their own teams and record payments for them, but ending one or changing its rent is for the Accountant set and director access.
 
-Custom access gets four new rights, for all teams and supervisors: **Team expenses: See** (rentals too), **Add** (rentals too), **Manage rentals** (end one, change its rent), and **Record supervisors' money**. A designation already saved with the Accountant set doesn't get them by itself: the director ticks them in Settings → Personnel.
+Custom access gets four new rights, for all teams and supervisors: **Team expenses: See** (rentals too), **Add** (rentals too), **Manage rentals** (end one, change its rent), and **Record supervisor balance**. A designation already saved with the Accountant set doesn't get them by itself: the director ticks them in Settings → Personnel.
 
 **Excel**
 - [x] One team or all teams, for the dates shown: a row for each expense, with totals by category. All teams has a summary comparing the teams, then a sheet for each team
@@ -941,7 +941,7 @@ Custom access gets four new rights, for all teams and supervisors: **Team expens
 **Later, if wanted:** approval by the director, splitting one bill between teams, and wages and expenses together as a team's total cost.
 
 ### Phase 25: Lock a pay period and mark workers paid
-Asked for 2026-12-21; **built 2026-12-21, not published yet**. Two things for each pay period (the 1st–15th, and the 16th–end of the month):
+Asked for 2026-12-21; **built 2026-12-21; the rules and the reminder are live, the app isn't released yet**. Two things for each pay period (the 1st–15th, and the 16th–end of the month):
 - **Mark as paid:** the app works out Balance to pay, but doesn't record that it was paid. It will keep the amount, date and method for each worker
 - **Lock the period:** once it is paid, its attendance, rates and advances can't change
 
@@ -1026,7 +1026,8 @@ Custom access gets one new right, **Wage payments: Record, and add notes to them
 - [x] The app's own database code was run in Chrome against the real rules on the Firebase emulators, 2026-12-21, as the director, the accountant and a supervisor: lock, refused changes, 120 payments at once, unlock, a corrected rate, lock again, delete the company. The new pages were looked at in Chrome at phone width
 - [x] Found on the way and fixed: in the browser version, messages such as "Emp ID 14 is already used" or that another supervisor saved the day first never showed, as Firestore wraps them there (`transact` in `firestore_helpers.dart`)
 - [ ] Check on the emulator and in the browser version as a supervisor, the accountant, someone with "Same as director" access and the director
-- [ ] Publish the rules and index settings (`--only firestore`) and the Cloud Function first, then a new APK and the browser version. Install it on **every phone** before the first lock: 1.2.0 can't save to a locked period, but it doesn't explain why and still shows pay at today's rate
+- [x] Published 2026-12-21, from commit `0ddbd47`: the rules and index settings (`--only firestore`), then the Cloud Function (`--only functions:remindToLock`)
+- [ ] Then a new APK and the browser version, **before 1 January 2027, 10 AM**: the first reminder goes out then, also to phones still on 1.2.0, which have no Pay periods page. Install it on **every phone** before the first lock: 1.2.0 can't save to a locked period, but it doesn't explain why and still shows pay at today's rate
 
 ### Milestones
 ```
@@ -1047,7 +1048,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 22   ← reports for one team (built)
                                         → 23   ← one worker's Excel file (built)
                                         → 24   ← team expenses and rentals (in the browser version; needs a new APK)
-                                        → 25   ← lock a pay period and mark workers paid (built, not published)
+                                        → 25   ← lock a pay period and mark workers paid (built; needs a new APK and the browser version)
 ```
 
 ---

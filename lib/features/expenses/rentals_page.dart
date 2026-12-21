@@ -729,11 +729,6 @@ class _RecordPaymentPageState extends State<RecordPaymentPage> {
   ExpenseRepository get _repo => widget.repository;
   RentalAccount get _account => widget.account;
   Rental get _rental => _account.rental;
-  late final _supervisors = <Stream<Object?>>[
-    _repo.seesAllTeams
-        ? _repo.watchSupervisors()
-        : Stream.value(const <AppUser>[]),
-  ];
   final _form = GlobalKey<FormState>();
   final _amount = TextEditingController();
   final _note = TextEditingController();
@@ -744,7 +739,6 @@ class _RecordPaymentPageState extends State<RecordPaymentPage> {
       widget.initial ??
       _account.periods.where((d) => d.left > 0).firstOrNull ??
       _choices.firstOrNull;
-  late Payer? _payer = PaidByField.initialFor(_repo);
   Day _date = Day.today();
   PaymentMethod? _method;
   Uint8List? _bill;
@@ -770,7 +764,7 @@ class _RecordPaymentPageState extends State<RecordPaymentPage> {
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final amount = double.parse(_amount.text.trim());
-    final payer = _payer!;
+    final payer = Payer.of(_repo);
     if (amount > _left) {
       final sure = await showDialog<bool>(
         context: context,
@@ -837,83 +831,74 @@ class _RecordPaymentPageState extends State<RecordPaymentPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: const BrandAppBar(title: 'Record payment'),
-    body: StreamsBuilder(
-      streams: _supervisors,
-      builder: (context, values) => Form(
-        key: _form,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(_rental.item, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
-            if (_account.isDaily)
-              Text(
-                'Rent so far ${moneyText(_account.due)}, paid '
-                '${moneyText(_account.paid)}, ${_unpaidText(_account)}.',
-              )
-            else
-              DropdownButtonFormField<String>(
-                initialValue: _due?.period.from.key,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: 'Which ${_rental.terms.per.name} is it for?',
-                ),
-                items: [
-                  for (final d in _choices)
-                    DropdownMenuItem(
-                      value: d.period.from.key,
-                      child: Text(
-                        '${d.period.label} · ${paidText(d)}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: (key) => setState(() {
-                  _due = _choices.firstWhere((d) => d.period.from.key == key);
-                  _fillAmount();
-                }),
+    body: Form(
+      key: _form,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(_rental.item, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 12),
+          if (_account.isDaily)
+            Text(
+              'Rent so far ${moneyText(_account.due)}, paid '
+              '${moneyText(_account.paid)}, ${_unpaidText(_account)}.',
+            )
+          else
+            DropdownButtonFormField<String>(
+              initialValue: _due?.period.from.key,
+              isExpanded: true,
+              decoration: InputDecoration(
+                labelText: 'Which ${_rental.terms.per.name} is it for?',
               ),
-            const SizedBox(height: 16),
-            AmountField(controller: _amount, label: 'Amount'),
-            const SizedBox(height: 8),
-            DateTile(
-              label: 'Date paid',
-              day: _date,
-              first: Day(2000, 1, 1),
-              enabled: !_busy,
-              onChanged: (d) => setState(() => _date = d),
+              items: [
+                for (final d in _choices)
+                  DropdownMenuItem(
+                    value: d.period.from.key,
+                    child: Text(
+                      '${d.period.label} · ${paidText(d)}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: (key) => setState(() {
+                _due = _choices.firstWhere((d) => d.period.from.key == key);
+                _fillAmount();
+              }),
             ),
-            PaidByField(
-              repository: _repo,
-              supervisors: values[0]! as List<AppUser>,
-              payer: _payer,
-              onChanged: (p) => setState(() => _payer = p),
-            ),
-            const SizedBox(height: 16),
-            MethodField(
-              method: _method,
-              onChanged: (m) => setState(() => _method = m),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              controller: _note,
-              maxLength: AddedNote.maxLength,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(labelText: 'Note (optional)'),
-            ),
-            BillPhotoField(
-              bill: _bill,
-              enabled: !_busy,
-              onChanged: (b) => setState(() => _bill = b),
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _busy ? null : _save,
-              icon: busyIcon(_busy, Icons.check),
-              label: const Text('Save payment'),
-            ),
-          ],
-        ),
+          const SizedBox(height: 16),
+          AmountField(controller: _amount, label: 'Amount'),
+          const SizedBox(height: 8),
+          DateTile(
+            label: 'Date paid',
+            day: _date,
+            first: Day(2000, 1, 1),
+            enabled: !_busy,
+            onChanged: (d) => setState(() => _date = d),
+          ),
+          const SizedBox(height: 16),
+          MethodField(
+            method: _method,
+            onChanged: (m) => setState(() => _method = m),
+          ),
+          const SizedBox(height: 16),
+          TextFormField(
+            controller: _note,
+            maxLength: AddedNote.maxLength,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Note (optional)'),
+          ),
+          BillPhotoField(
+            bill: _bill,
+            enabled: !_busy,
+            onChanged: (b) => setState(() => _bill = b),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: _busy ? null : _save,
+            icon: busyIcon(_busy, Icons.check),
+            label: const Text('Save payment'),
+          ),
+        ],
       ),
     ),
   );
