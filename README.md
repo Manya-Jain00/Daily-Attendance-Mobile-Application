@@ -781,6 +781,8 @@ Asked for by the director 2026-12-20; built 2026-12-20. Reports always covered e
 - [x] **Advances in the full attendance copy** (2026-12-21): the Excel file downloaded before deleting the company left out all advances without saying so. Each month's sheet now has them, with Balance to pay, as in the normal report. Advances to people in no team that month are on a sheet of their own ("November 2026 No team"), and a month with advances but no attendance is kept too
 - [x] App tests for No team and the full copy: 6 new, all 287 pass
 - [x] Check in the browser version (2026-12-21, test build with local Firebase emulators): a worker lent for 2 whole days, with an advance, in both teams' reports and Excel files (before No team was added)
+- [x] **Screen readers** (2026-12-21): the Team list was read as one button together with the month and date buttons above it. It's now a button of its own
+- [x] Check No team in the browser version (2026-12-21, test build with local Firebase emulators): No team showed only Esha (on no list) and Farid (no longer active, ₹700 advance); its Excel file had a "Not in any team" row for each, then Farid's advance and a balance of -₹700; All teams left both out and its warning named Farid's ₹700. The release build opens to the login page; it isn't published yet. The full attendance copy wasn't tried in the browser (app tests cover it)
 - [ ] Check on the emulator: No team in Reports, and its Excel file
 - [ ] Check on the emulator: a worker lent to another team for 2 whole days, and one with an advance, in both teams' reports and Excel files (app tests cover both)
 - [ ] Release it: a new APK, and republish the browser version (1.2.0 doesn't have it)
