@@ -289,8 +289,8 @@ The director saves the supervisor's profile under their mobile number (`users/{p
 - [x] Finalise and test the security rules with sample data (re-tested and re-published for phone login in Phase 9)
 - [x] Create the app signing key and **back it up safely** (it can't be recovered, and without it you can't release updates). Created 2026-11-15, backed up 2026-11-29
 - [x] Build the release APK (1.0.1 on 2026-11-28, now 1.0.3)
-- [ ] Share the APK through one trusted channel (e.g. a Google Drive link)
-- [ ] Help supervisors install it
+- [x] Share the APK through one trusted channel (e.g. a Google Drive link)
+- [x] Help supervisors install it
 
 **Done when:** supervisors are using the app and the paper register is no longer needed.
 
@@ -407,7 +407,7 @@ The director set up a company with one number, then had to start again with anot
 - [x] **Delete the company** (Settings → bottom → Delete company): first **Download Excel** (one file, a sheet for every month with attendance), then type the company name to confirm. Everything is deleted: people (all their numbers are free, the director's too), employees, teams, designations, rates, lists and attendance. The director then lands on company set-up. If it stops half way (e.g. no internet), running it again carries on
 - [x] Security rules: a profile can be deleted only with a `deletedPeople` record in the same batch; `deleted` on employees (must be inactive too); attendance, lists and employees can be deleted only after the company is marked `closing`, and the company only then; your own profile once your company is gone. 7 new rules tests (82 pass, including a 200-record batch), 8 new app tests (142 pass)
 - [ ] Check on the phone: delete a supervisor and add their number to another company; delete and restore an employee and look at their red name in Reports and the Excel file; delete a test company after downloading its Excel
-- [ ] To fix the case above: log in with the **old** director number and delete "Manish Jain And Associates" (or just its supervisors), then add the supervisors to "Manish Jain & Associates"
+- [x] Done (checked in the live data 2026-12-21: the old company is gone): to fix the case above, log in with the **old** director number and delete "Manish Jain And Associates" (or just its supervisors), then add the supervisors to "Manish Jain & Associates"
 - [x] Security rules published (deleting people, employees and the company), 2026-12-02
 - [x] Version **1.0.4** (build 5), 2026-12-02: release APK with Delete for people, employees and the company, signed with the app's key (installs over 1.0.3)
 - [x] Version **1.1.0** (build 6), 2026-12-06: release APK with Phases 10–13 (access and designations, Alerts and phone notifications, supervisors' own attendance, advance payments, machinery register), signed with the app's key (installs over 1.0.4); rules and the `sendAlert` function deployed the same day
@@ -416,7 +416,7 @@ The director set up a company with one number, then had to start again with anot
 - [x] Version **1.2.0** (build 7), 2026-12-13: release APK with Phases 15–21 (visits to several teams, borrowing for some hours, workers with no team and search, machinery issued to a supervisor, machinery totals across purchases, the attendance lock, the machinery chat), the Dihadi changes of 2026-12-10, the splash screen fix, chat alerts for everyone and the Accountant set switch. Signed with the app's key (installs over 1.1.0). All rules and both Cloud Functions were already deployed
 - [x] Browser version republished as 1.2.0, 2026-12-13 (`flutter build web --release`, `firebase deploy --only hosting`): iPhone users have everything in 1.2.0 except phone alerts
 - [x] Release APK 1.2.0 checked on the emulator against the live project, 2026-12-13: logged in as a supervisor with a test number, the app asked to allow notifications, and Today, the machinery chat and Reports opened
-- [ ] Share 1.2.0 and install it on every phone at the firm, supervisors first: until a supervisor updates, the attendance lock doesn't fully hold for them, and a worker borrowed for some hours shows as borrowed all day on their phone. The director opens the new app once, which gives the Accountant designation the Accountant set; then the director or the accountant opens the machinery register once, so supervisors can Ask in the chat
+- [x] Done (confirmed 2026-12-21): share 1.2.0 and install it on every phone at the firm, supervisors first: until a supervisor updates, the attendance lock doesn't fully hold for them, and a worker borrowed for some hours shows as borrowed all day on their phone. The director opens the new app once, which gives the Accountant designation the Accountant set; then the director or the accountant opens the machinery register once, so supervisors can Ask in the chat
 
 - [x] **Fix: My profile showed the access, not the designation** (2026-12-05). Someone with the designation "IT" and Same as director access saw "Role: Director". The row is now "Designation" and shows their own ("IT"). The director who set up the company has none and still shows Director. No rules change (everyone in the company can already read designations). 3 new app tests (145 pass)
 - [ ] Check on the phone: open My profile as the "IT" person; it should say IT
