@@ -892,7 +892,7 @@ Supervisors get money from the director to spend. Sometimes they pay from their 
 | Pays for a repair | −₹2,000 | ₹800 to pay the supervisor |
 | Director pays them back | +₹800 | ₹0, settled |
 
-- [x] **Who paid is not asked** (changed 2026-12-21; it was a Who paid? box on Add expense and on a rental's Record payment): an expense counts as paid by whoever enters it. A supervisor's entry comes off their balance; one by the Accountant set or director access is paid by the firm and changes no balance. So supervisors enter what they spent themselves. Entries saved before this keep who paid. In the code only: the browser version and Android don't have it yet. Nobody has to say whether it was the firm's money or their own: the balance works it out
+- [x] **Who paid is not asked** (changed 2026-12-21; it was a Who paid? box on Add expense and on a rental's Record payment): an expense counts as paid by whoever enters it. A supervisor's entry comes off their balance; one by the Accountant set or director access is paid by the firm and changes no balance. So supervisors enter what they spent themselves. Entries saved before this keep who paid. In the browser version since 2026-12-21; Android still needs a new APK. Nobody has to say whether it was the firm's money or their own: the balance works it out
 - [x] **Give money:** supervisor, date, amount and a note. Paying a supervisor back is the same entry
 - [x] **Money returned:** unused money a supervisor hands back, which comes off their balance
 - [x] **Opening balance:** once for each supervisor who needs it, either money with them or money to be paid to them
