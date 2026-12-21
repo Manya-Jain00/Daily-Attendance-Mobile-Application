@@ -809,8 +809,16 @@ Asked for 2026-12-21; **planned, not built**. A daily record of what each team b
 **To confirm with the director before building** (the plan below uses the suggested answers):
 - [ ] Who adds expenses? *Suggested: supervisors for their own teams; the Accountant set and director access for any team*
 - [ ] Is a bill photo compulsory? *Suggested: no, since small shops often give no bill. Expenses without one show "No bill"*
-- [ ] Are these the right categories? *Suggested: Material, Food, Travel, Fuel, Repairs, Other*
-- [ ] Do supervisors spend their own money and need paying back? *Suggested: not tracked in the first version. If yes, each expense also needs a "Paid back" mark*
+- [ ] Who records money given to supervisors? *Suggested: the Accountant set and director access*
+- [ ] Do shops give goods on credit, to be paid later? *Not in the plan: if yes, what is owed to shops must be tracked too*
+- [ ] Will any supervisor already hold the firm's money, or be owed some, on the day this starts? *If yes, they need an opening balance (below)*
+
+**Categories** (decided 2026-12-21: none come with the app; the firm makes its own)
+- [ ] The list starts empty. The director, supervisors and the accountant can each create categories, with **New category** in the Add expense form, so the first expense needs one created first
+- [ ] One list for the whole firm: a category made by one person can be picked by everyone, for any team, so totals can be compared between teams
+- [ ] A name already on the list isn't added again, whatever its capitals or spaces ("food" and "Food"); the one already there is picked instead
+- [ ] Supervisors can create categories, but only the Accountant set and director access can rename one (past expenses follow) or hide one no longer needed. A hidden one can't be picked for new expenses but stays on past ones, and can be brought back
+- [ ] Only director access can **delete** a category, after a confirmation that says how many expenses use it. It goes from the list for good, but past expenses and their totals keep its name. The same name can be created again later, as a new category
 
 **Viewing**
 - [ ] **Expenses button** in the top bar, with Machinery and Chat, for everyone who can see expenses
@@ -820,12 +828,33 @@ Asked for 2026-12-21; **planned, not built**. A daily record of what each team b
 
 **Adding**
 - [ ] **Add expense,** one entry per bill. From a team's page the team is filled in; from the main page it must be picked (filled in for a supervisor with one team)
-  - Required: team, date (today unless changed, never in the future), what was bought, category, total amount
-  - Optional: quantity and unit (e.g. 5 bags), shop or supplier, bill number, paid by (cash, UPI or credit), bill photo, note
+  - Required: team, date (today unless changed, never in the future), what was bought, category, total amount, who paid
+  - Optional: quantity and unit (e.g. 5 bags), shop or supplier, bill number, payment method (cash or UPI), bill photo, note
 - [ ] Before saving, the app shows what will be saved and that it can't be changed afterwards
 - [ ] **Bill photo** from the camera or gallery, with the entry or added later, never replaced
 - [ ] **No changes** once saved. A mistake is written in an add-only note, or director access deletes the expense and it is entered again
 - [ ] A bill shared by two teams is entered once for each team, with that team's share and a note saying so
+
+**Supervisors' money (running balance)**
+
+Supervisors get money from the director to spend. Sometimes they pay from their own pocket and are paid back later. Each supervisor has one balance, like a cash book (khata), across all their teams: money given, less what they spent and what they returned.
+
+| What happened | Amount | Balance |
+|---|---|---|
+| Director gives money | +₹5,000 | ₹5,000 with the supervisor |
+| Buys cement | −₹3,200 | ₹1,800 with the supervisor |
+| Buys lunch | −₹600 | ₹1,200 with the supervisor |
+| Pays for a repair | −₹2,000 | ₹800 to pay the supervisor |
+| Director pays them back | +₹800 | ₹0, settled |
+
+- [ ] **Who paid?** on each expense: a supervisor (themselves, when a supervisor enters it) or the firm directly. Only a supervisor's payments change their balance. Nobody has to say whether it was the firm's money or their own: the balance works it out
+- [ ] **Give money:** supervisor, date, amount and a note. Paying a supervisor back is the same entry
+- [ ] **Money returned:** unused money a supervisor hands back, which comes off their balance
+- [ ] **Opening balance:** once for each supervisor who needs it, either money with them or money to be paid to them
+- [ ] A supervisor sees only their own balance ("₹1,200 with you" or "₹800 to be paid to you") and the entries behind it. The Accountant set and director access see every supervisor's
+- [ ] These entries follow the same rules as expenses: shown before saving, never changed, notes can be added, and only director access deletes a wrong one. Deleting an entry or an expense corrects the balance
+- [ ] Money given isn't a team expense, so it is never in a team's totals. It is also separate from wages and advances
+- [ ] Excel: a sheet for each supervisor with every entry and the balance after it (a supervisor's own file has only theirs)
 
 **Who can do what**
 
@@ -835,7 +864,7 @@ Asked for 2026-12-21; **planned, not built**. A daily record of what each team b
 | Accountant set | All teams | All teams | No |
 | Director access | All teams | All teams | Yes |
 
-Custom access gets two new rights, **Team expenses: See** and **Add**, for all teams. A designation already saved with the Accountant set doesn't get them by itself: the director ticks them in Settings → Personnel.
+Custom access gets three new rights, for all teams and supervisors: **Team expenses: See**, **Add**, and **Record supervisors' money**. A designation already saved with the Accountant set doesn't get them by itself: the director ticks them in Settings → Personnel.
 
 **Excel**
 - [ ] One team or all teams, for the dates shown: a row for each expense, with totals by category. All teams has a summary comparing the teams, then a sheet for each team
@@ -843,8 +872,11 @@ Custom access gets two new rights, **Team expenses: See** and **Add**, for all t
 **Data and security rules**
 - [ ] `companies/{id}/expenses`: team ID and name, the details above, who entered it, the server time and add-only `notes`. The team's current name is shown; the saved name is used once the team is deleted, and its expenses stay in All teams
 - [ ] `companies/{id}/expenseBills`: the photo, under the expense's ID (about 1,200 px, at most 800 KB), kept apart so lists load quickly
+- [ ] `companies/{id}/expenseCategories`: name, hidden or not, `deleted` (the record is kept so past expenses still show the name), who created it and when. Each expense keeps the category's ID and its name at the time. Everyone who can add expenses can create one; the rules allow only the Accountant set and director access to rename or hide, and only director access to delete
+- [ ] `companies/{id}/supervisorMoney`: the supervisor (number and name), kind (given, returned or opening), date, amount, note, who entered it, the server time and add-only `notes`. The balance is worked out from these and the expenses the supervisor paid, never typed or stored
+- [ ] Rules for supervisors' money: a supervisor reads only their own entries, and also every expense they paid, even for a team they no longer have, or their balance would be wrong. They can't record money given to themselves, or put an expense on another supervisor's balance
 - [ ] Rules: supervisors read and add only for their own teams, bills included, so the app must ask for expenses by team (this may need a Firestore index). Each entry is stamped with who and the server time, only one note is added at a time, and only director access deletes
-- [ ] Add the new rights to `knownPerms()`, both collections to the exceptions in the last rule of `firestore.rules` (or the director skips the checks), and both to the list deleted with the company
+- [ ] Add the new rights to `knownPerms()`, all four collections to the exceptions in the last rule of `firestore.rules` (or the director skips the checks), and all four to the list deleted with the company
 
 **Testing and release**
 - [ ] Rules tests and app tests
@@ -853,7 +885,7 @@ Custom access gets two new rights, **Team expenses: See** and **Add**, for all t
 
 **Storage:** at 150–300 KB a bill, 15 bills a day come to 1 GB in about 8–15 months. The free 1 GB is shared with all other data; past it, about ₹15 a GB a month.
 
-**Later, if wanted:** approval by the director, paying supervisors back, splitting one bill between teams, and wages and expenses together as a team's total cost.
+**Later, if wanted:** approval by the director, splitting one bill between teams, and wages and expenses together as a team's total cost.
 
 ### Milestones
 ```
