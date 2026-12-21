@@ -496,7 +496,7 @@ Before Phase 10 a designation's access was Same as director, View only or Superv
   - Rules tests: saving, taking over and removing a phone (3 new; all 101 pass). Function tests: the wording and who gets it (4, `cd functions; npm test`). App tests all 155 pass
 - [x] **Deployed** 2026-12-06: `firebase deploy --only firestore:rules,functions --project daily-attendance-b1b1e`, with APK 1.1.0. The first deploy turned on Cloud Functions, Cloud Build, Artifact Registry, Eventarc and Cloud Run; it needed `FUNCTIONS_DISCOVERY_TIMEOUT=60` and a retry a few minutes later (Eventarc permissions take time the first time). Old function builds are deleted after 1 day (`firebase functions:artifacts:setpolicy`)
 - [ ] Check on a real phone: deactivate a worker as someone else; the director's phone gets the alert
-- [ ] Check the **budget alert** (set 2026-11-29) is ₹200 a month in Google Cloud Console → Billing → Budgets & alerts (emails at 50%, 90%, 100%; it warns, it doesn't stop anything)
+- [x] Checked 2026-12-21: the **budget alert** (set 2026-11-29) is ₹200 a month in Google Cloud Console → Billing → Budgets & alerts (emails at 50%, 90%, 100%; it warns, it doesn't stop anything)
 - [x] Emulator, 2026-12-05: the app asks for notifications right after the director logs in (not for a supervisor); logging out removes the phone; with the app closed, an alert arrived as "Deleted · Sunita (E16) deleted by Meena" (sent through real Firebase Cloud Messaging from the local function). Still worth one look on a real phone after the release, for battery-saving phones
 
 ### Phase 11: Supervisor's own attendance
