@@ -675,6 +675,45 @@ void main() {
       expect(find.text('Nothing issued yet'), findsOneWidget);
     });
 
+    testWidgets('In store shows only machines not issued to anyone', (
+      tester,
+    ) async {
+      repo.machines.addAll([
+        machine('M-0001', quantity: 5),
+        machine('M-0002', name: 'Mixer', quantity: 3),
+        machine('M-0003', name: 'Ladder', quantity: 4),
+      ]);
+      repo.machineIssues.addAll([
+        issue('i1', quantity: 3),
+        issue('i2', machineId: 'M-0002', quantity: 3),
+      ]);
+      await openPage(tester);
+      expect(find.text('Mixer · M-0002'), findsOneWidget);
+
+      final button = find.widgetWithText(FilterChip, 'In store');
+      await tap(tester, button);
+      expect(find.text('6 machines in the store'), findsOneWidget);
+      expect(find.text('2 in store'), findsOneWidget);
+      expect(find.text('4 in store'), findsOneWidget);
+      expect(find.text('Mixer · M-0002'), findsNothing);
+
+      // Still on after a look at the other tab.
+      await tap(tester, find.text('Issued'));
+      await tap(tester, find.text('Machines'));
+      expect(find.text('Mixer · M-0002'), findsNothing);
+
+      await tap(tester, button);
+      expect(find.text('Mixer · M-0002'), findsOneWidget);
+    });
+
+    testWidgets('In store says so when everything is issued', (tester) async {
+      repo.machines.add(machine('M-0001', quantity: 3));
+      repo.machineIssues.add(issue('i1', quantity: 3));
+      await openPage(tester);
+      await tap(tester, find.widgetWithText(FilterChip, 'In store'));
+      expect(find.text('Nothing in the store now.'), findsOneWidget);
+    });
+
     testWidgets('shares the register as an Excel file', (tester) async {
       repo.machines.add(machine('M-0001'));
       String? name;

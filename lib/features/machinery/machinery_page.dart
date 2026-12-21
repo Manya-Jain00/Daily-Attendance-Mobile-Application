@@ -204,7 +204,9 @@ class _RegisterPageState extends State<_RegisterPage> {
   }
 }
 
-class _MachineList extends StatelessWidget {
+/// Every kind of machine; the In store button keeps only those with some in
+/// the store, not issued to anyone.
+class _MachineList extends StatefulWidget {
   const _MachineList({
     required this.repository,
     required this.machines,
@@ -216,8 +218,23 @@ class _MachineList extends StatelessWidget {
   final List<MachineIssue> issues;
 
   @override
+  State<_MachineList> createState() => _MachineListState();
+}
+
+class _MachineListState extends State<_MachineList>
+    with AutomaticKeepAliveClientMixin {
+  bool _inStoreOnly = false;
+
+  /// Keeps the button as it was when going to the Issued tab and back.
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = Theme.of(context);
+    final repository = widget.repository;
+    final machines = widget.machines;
     if (machines.isEmpty) {
       return EmptyState(
         icon: Icons.construction_outlined,
@@ -229,10 +246,43 @@ class _MachineList extends StatelessWidget {
             : 'Machines the firm buys show here, with where they are.',
       );
     }
+    final all = [
+      for (final k in MachineKind.group(machines))
+        (kind: k, stock: MachineStock.of(k, widget.issues)),
+    ];
+    final shown = [
+      for (final e in all)
+        if (!_inStoreOnly || e.stock.inStore > 0) e,
+    ];
+    final inStore = shown.fold(0, (sum, e) => sum + e.stock.inStore);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
       children: [
-        for (final k in MachineKind.group(machines))
+        Wrap(
+          spacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilterChip(
+              label: const Text('In store'),
+              tooltip: 'Only machines in the store, not issued to anyone',
+              selected: _inStoreOnly,
+              onSelected: (on) => setState(() => _inStoreOnly = on),
+            ),
+            if (_inStoreOnly && shown.isNotEmpty)
+              Text(
+                '$inStore ${inStore == 1 ? 'machine' : 'machines'} in the store',
+              ),
+          ],
+        ),
+        if (shown.isEmpty)
+          const Padding(
+            padding: EdgeInsets.only(top: 24),
+            child: Text(
+              'Nothing in the store now.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        for (final (kind: k, :stock) in shown)
           Card(
             margin: const EdgeInsets.only(top: 8),
             child: ListTile(
@@ -240,7 +290,7 @@ class _MachineList extends StatelessWidget {
                 [k.name, k.id, if (k.wasText.isNotEmpty) k.wasText].join(' · '),
               ),
               subtitle: Text(
-                MachineStock.of(k, issues).summary,
+                _inStoreOnly ? '${stock.inStore} in store' : stock.summary,
                 style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
               ),
               trailing: const Icon(Icons.chevron_right),
