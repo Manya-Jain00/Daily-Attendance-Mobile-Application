@@ -782,11 +782,12 @@ Asked for by the director 2026-12-20; built 2026-12-20. Reports always covered e
 - [x] App tests for No team and the full copy: 6 new, all 287 pass
 - [x] Check in the browser version (2026-12-21, test build with local Firebase emulators): a worker lent for 2 whole days, with an advance, in both teams' reports and Excel files (before No team was added)
 - [x] **Screen readers** (2026-12-21): the Team list was read as one button together with the month and date buttons above it. It's now a button of its own
-- [x] Check No team in the browser version (2026-12-21, test build with local Firebase emulators): No team showed only Esha (on no list) and Farid (no longer active, ₹700 advance); its Excel file had a "Not in any team" row for each, then Farid's advance and a balance of -₹700; All teams left both out and its warning named Farid's ₹700. The release build opens to the login page; it isn't published yet. The full attendance copy wasn't tried in the browser (app tests cover it)
+- [x] Check No team in the browser version (2026-12-21, test build with local Firebase emulators): No team showed only Esha (on no list) and Farid (no longer active, ₹700 advance); its Excel file had a "Not in any team" row for each, then Farid's advance and a balance of -₹700; All teams left both out and its warning named Farid's ₹700. The full attendance copy wasn't tried in the browser (app tests cover it)
 - [x] Check on the emulator (2026-12-21, Test Firm, commit `c6b7129`): No team for November showed Ramesh, with one "Not in any team" row in its Excel file; for December it was empty. An advance to someone in no team wasn't tried on the emulator (checked in the browser)
 - [x] Check on the emulator (2026-12-21, Test Firm): Ramesh, from Site A, marked in Site B for the whole of 14 and 15 Dec, with a ₹500 advance on 21 Dec. Site B: Dihadi 2.375, ₹1,425, and a note that the advance comes off in Site A. Site A: 0.625, ₹375, less ₹500 = -₹125, with no rows for 14 and 15 Dec in its Excel file. All teams and the full attendance copy: ₹1,800 less ₹500 = ₹1,300
-- [x] Browser version republished 2026-12-21, from commit `c2c58fb` (still numbered 1.2.0): one team's report, and Log out in My profile (Phase 9). All 281 app tests pass on that commit, and the live site opens to the login screen. The No team option came after it
-- [ ] Release the rest: a new APK, and republish the browser version for the No team option
+- [x] App test for the advance note in the other team's Excel file: 1 new, all 300 pass (2026-12-21, after Phase 23's tests)
+- [x] Browser version republished twice on 2026-12-21 (still numbered 1.2.0). First: one team's report, No team, advances in the full attendance copy, and Log out in My profile (Phase 9). Then, from commit `94e66db`: the advance note in the other team's Excel file, and one worker's Excel file (Phase 23). All 300 app tests pass on that commit
+- [ ] Release it on Android: a new APK
 
 **Known effect:** the teams' reports add up to the All teams report, except that attendance from a team that has since been deleted is only in All teams.
 
@@ -799,7 +800,8 @@ Asked for by the director and built 2026-12-21. A worker's history (Dashboard, t
 - [x] The figures come from the same code as Reports. The Reports Excel file keeps its layout
 - [x] App tests: 12 new, all 299 pass. No rules change. A file made by the app opened in Excel with the right totals (2026-12-21)
 - [x] Check on the emulator (2026-12-21, Test Firm, 1 to 21 December): Ramesh, with days in Site A and Site B, one of them split, and an advance. His file had both tables side by side, and its totals matched Reports: Dihadi 3, ₹1,800, advance ₹500, balance ₹1,300
-- [ ] Release it with Phase 22: a new APK, and republish the browser version
+- [x] In the browser version since 2026-12-21
+- [ ] Release it on Android with Phase 22: a new APK
 
 ### Milestones
 ```
