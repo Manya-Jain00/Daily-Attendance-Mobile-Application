@@ -1035,7 +1035,7 @@ Custom access gets one new right, **Wage payments: Record, and add notes to them
 - [ ] Share 1.3.0 and install it, **before 1 January 2027, 10 AM**: the first reminder goes out then, also to phones still on 1.2.0, which have no Pay periods page. Install it on **every phone** before the first lock: 1.2.0 can't save to a locked period, but it doesn't explain why and still shows pay at today's rate
 - [ ] After the release: the director ticks **Wage payments** for the firm's Accountant in Settings → Personnel (it isn't added by itself)
 - [ ] On 1 January 2027, 10 AM: check on a real phone with director access that the reminder to lock 16–31 December arrives, and that tapping it opens that period
-- [ ] Publish the browser version again, for the description of Custom access fixed 2026-12-22
+- [x] Browser version published again as 1.3.0, 2026-12-22, from commit `b950b34`, with the description of Custom access fixed that day
 
 ### Milestones
 ```
@@ -1055,8 +1055,8 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 21   ← machinery chat (built)
                                         → 22   ← reports for one team (built)
                                         → 23   ← one worker's Excel file (built)
-                                        → 24   ← team expenses and rentals (in the browser version; needs a new APK)
-                                        → 25   ← lock a pay period and mark workers paid (in the browser version; needs a new APK)
+                                        → 24   ← team expenses and rentals (live in the browser version; APK 1.3.0 built)
+                                        → 25   ← lock a pay period and mark workers paid (live in the browser version; APK 1.3.0 built)
 ```
 
 ---
