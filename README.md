@@ -1037,6 +1037,19 @@ Custom access gets one new right, **Wage payments: Record, and add notes to them
 - [ ] On 1 January 2027, 10 AM: check on a real phone with director access that the reminder to lock 16–31 December arrives, and that tapping it opens that period
 - [x] Browser version published again as 1.3.0, 2026-12-22, from commit `b950b34`, with the description of Custom access fixed that day
 
+### Phase 26: Machinery issued, team-wise
+Asked for 2026-12-22; built 2026-12-22. Machines are issued to a supervisor (Phase 18), and the team or site is noted only for information, so until now the Issued tab was one list of every entry, with no way to see what is at each site.
+
+- [x] **Team chips on the Issued tab:** All · each team or site noted on an entry (A to Z, by its name on its latest entry) · **No team** (entries issued with no team noted). A chip keeps only that team's entries, still "Out with supervisors" first, with "3 machines out" above them. The chip stays picked when going to the Machines tab and back
+- [x] **By team** (a switch at the top of the Issued tab, next to **Entries**): one card for each team with machines still out, most first, No team last. Each card shows how many of each machine are out ("3 × Drill machine · M-0001"), the supervisors who have them, and the total ("5 out"). Tapping a card opens that team's entries. Teams with nothing out aren't listed; with nothing out anywhere it says "Nothing out with any team now"
+- [x] A machine joined into another (Phase 19) is counted under the one it was joined into
+- [x] Nothing new is saved and the security rules don't change: it only arranges the entries already there. The supervisor's own page is unchanged
+- [x] App tests (2 new, all 380 pass, 2026-12-22)
+- [x] Check on the emulator (2026-12-22, current code, local Firebase emulators with a made-up company, as the director): 3 machines, 2 supervisors, 3 teams and an entry with no team. The chips (All · Noida site · Office · Sector 122 · No team) each kept only their entries, with "5 machines out" or "Nothing out here now" (Office, all returned). By team showed Sector 122 (3 drills and 2 mixers, with Ravi, 5 out), Noida site (3 out) and No team (1 out), and tapping Noida site opened its entries. Then issued 2 mixers to Suresh for Office in the app: Office appeared in By team with 2 out, and the chip picked stayed when going to the Machines tab and back
+- [x] Check in the browser version (2026-12-22, current code in Chrome at phone width, local Firebase emulators, the same made-up company, as the director): the same chips and By team cards as on the emulator. Then recorded Noida site's last 3 drills as returned: its chip said "Nothing out here now" and it left By team, leaving Sector 122 (5 out) and No team (1 out). Not checked: Safari on an iPhone
+- [x] Found on the way and fixed (2026-12-22): in the **Returned to store / Lost / Broken** dialog, the "How many" box's label ran into the last line of the text above it (most visible in the browser version). A small gap now separates them, as in the Add a note dialog. Checked on the emulator (a return saved as before) and in the browser version (Returned and Broken)
+- [ ] Release: in the next APK and browser version
+
 ### Milestones
 ```
 Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
@@ -1057,6 +1070,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 23   ← one worker's Excel file (built)
                                         → 24   ← team expenses and rentals (live in the browser version; APK 1.3.0 built)
                                         → 25   ← lock a pay period and mark workers paid (live in the browser version; APK 1.3.0 built)
+                                        → 26   ← machinery issued, team-wise (built)
 ```
 
 ---

@@ -706,6 +706,90 @@ void main() {
       expect(find.text('Mixer · M-0002'), findsOneWidget);
     });
 
+    testWidgets('Issued: team chips keep one team; By team adds up what is '
+        'out', (tester) async {
+      repo.machines.addAll([
+        machine('M-0001', quantity: 10),
+        machine('M-0002', name: 'Mixer', quantity: 5),
+      ]);
+      repo.machineIssues.addAll([
+        issue('i1', quantity: 3),
+        issue(
+          'i2',
+          machineId: 'M-0002',
+          quantity: 2,
+          supervisorPhone: '+919000000012',
+          supervisorName: 'Kiran',
+        ),
+        issue(
+          'i3',
+          quantity: 4,
+          teamId: 'team-2',
+          teamName: 'Noida site',
+          supervisorPhone: '+919000000012',
+          supervisorName: 'Kiran',
+          events: [event(IssueEventKind.returned, 1)],
+        ),
+        issue('i4', quantity: 1, teamId: '', teamName: ''),
+      ]);
+      await openPage(tester);
+      await tap(tester, find.text('Issued'));
+      expect(find.byType(IssueCard), findsNWidgets(4));
+
+      await tap(tester, find.widgetWithText(ChoiceChip, 'Noida site'));
+      expect(find.byType(IssueCard), findsOneWidget);
+      expect(find.text('3 machines out'), findsOneWidget);
+      await tap(tester, find.widgetWithText(ChoiceChip, 'No team'));
+      expect(find.byType(IssueCard), findsOneWidget);
+      expect(find.text('1 machine out'), findsOneWidget);
+      await tap(tester, find.widgetWithText(ChoiceChip, 'All'));
+      expect(find.byType(IssueCard), findsNWidgets(4));
+
+      await tap(tester, find.text('By team'));
+      expect(find.text('Sector 122'), findsOneWidget);
+      expect(find.text('5 out'), findsOneWidget);
+      expect(find.text('3 × Drill machine · M-0001'), findsNWidgets(2));
+      expect(find.text('2 × Mixer · M-0002'), findsOneWidget);
+      expect(find.text('With Ravi, Kiran'), findsOneWidget);
+      expect(find.text('3 out'), findsOneWidget);
+      expect(find.text('No team'), findsOneWidget);
+
+      // A team opens its entries.
+      await tap(tester, find.text('Noida site'));
+      expect(find.byType(IssueCard), findsOneWidget);
+      expect(find.text('3 machines out'), findsOneWidget);
+    });
+
+    testWidgets('By team: a joined machine counts under its kind; nothing '
+        'out says so', (tester) async {
+      repo.machines.addAll([
+        machine('M-0001'),
+        machine('M-0002').copyWith(joinedInto: 'M-0001'),
+      ]);
+      repo.machines[0] = repo.machines[0].copyWith(
+        joinedIds: ['M-0002'],
+        bought: 10,
+      );
+      repo.machineIssues.addAll([
+        issue('i1', quantity: 2),
+        issue('i2', machineId: 'M-0002', quantity: 3),
+      ]);
+      expect(
+        MachineIssue.outByTeam(
+          repo.machineIssues,
+          repo.machines,
+        ).single.machines,
+        [(id: 'M-0001', name: 'Drill machine', out: 5)],
+      );
+      repo.machineIssues
+        ..clear()
+        ..add(issue('i1', events: [event(IssueEventKind.returned, 3)]));
+      await openPage(tester);
+      await tap(tester, find.text('Issued'));
+      await tap(tester, find.text('By team'));
+      expect(find.text('Nothing out with any team now.'), findsOneWidget);
+    });
+
     testWidgets('In store says so when everything is issued', (tester) async {
       repo.machines.add(machine('M-0001', quantity: 3));
       repo.machineIssues.add(issue('i1', quantity: 3));

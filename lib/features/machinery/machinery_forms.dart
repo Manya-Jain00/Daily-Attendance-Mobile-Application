@@ -949,6 +949,8 @@ class _IssueEventDialogState extends State<IssueEventDialog> {
                 '${i.hasTeam ? ' (${i.teamName})' : ''}: '
                 '${i.out} still out. This can\'t be changed afterwards.',
               ),
+              // Room for the box's label, which sits on its top border.
+              const SizedBox(height: 12),
               TextFormField(
                 controller: _quantity,
                 keyboardType: TextInputType.number,

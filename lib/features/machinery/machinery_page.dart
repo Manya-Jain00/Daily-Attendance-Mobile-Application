@@ -190,7 +190,11 @@ class _RegisterPageState extends State<_RegisterPage> {
                               machines: machines,
                               issues: issues,
                             ),
-                            _IssueList(repository: _repo, issues: issues),
+                            _IssueList(
+                              repository: _repo,
+                              machines: machines,
+                              issues: issues,
+                            ),
                           ],
                         ),
                       ),
@@ -310,15 +314,42 @@ class _MachineListState extends State<_MachineList>
 }
 
 /// Every issue entry, newest first; those with machines still out on top.
-class _IssueList extends StatelessWidget {
-  const _IssueList({required this.repository, required this.issues});
+/// Team chips keep only one team's or site's entries; **By team** shows
+/// what is still out with each team (Phase 26).
+class _IssueList extends StatefulWidget {
+  const _IssueList({
+    required this.repository,
+    required this.machines,
+    required this.issues,
+  });
 
   final EmployeeRepository repository;
+  final List<Machine> machines;
   final List<MachineIssue> issues;
 
   @override
+  State<_IssueList> createState() => _IssueListState();
+}
+
+class _IssueListState extends State<_IssueList>
+    with AutomaticKeepAliveClientMixin {
+  bool _byTeam = false;
+
+  /// The team picked; '' for entries with no team noted; null for all.
+  String? _team;
+
+  /// Keeps the view and the team picked when going to the Machines tab and
+  /// back.
+  @override
+  bool get wantKeepAlive => true;
+
+  static const _noTeam = 'No team';
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
     final names = namesOf(context);
+    final issues = widget.issues;
     if (issues.isEmpty) {
       return EmptyState(
         icon: Icons.local_shipping_outlined,
@@ -328,30 +359,153 @@ class _IssueList extends StatelessWidget {
             'first.',
       );
     }
+    final teams = MachineIssue.teamsOf(issues);
+    // A team whose entries were all deleted: back to all.
+    final team = teams.any((t) => t.id == _team) ? _team : null;
+    final view = SegmentedButton<bool>(
+      segments: const [
+        ButtonSegment(
+          value: false,
+          label: Text('Entries'),
+          icon: Icon(Icons.list),
+        ),
+        ButtonSegment(
+          value: true,
+          label: Text('By team'),
+          icon: Icon(Icons.groups_outlined),
+        ),
+      ],
+      selected: {_byTeam},
+      onSelectionChanged: (v) => setState(() => _byTeam = v.first),
+    );
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+      children: [
+        Center(child: view),
+        if (_byTeam)
+          ..._summary(context)
+        else
+          ..._entries(context, teams, team),
+      ],
+    );
+  }
+
+  List<Widget> _entries(
+    BuildContext context,
+    List<({String id, String name})> teams,
+    String? team,
+  ) {
+    final names = namesOf(context);
+    final theme = Theme.of(context);
+    final shown = [
+      for (final i in widget.issues)
+        if (team == null || i.teamId == team) i,
+    ];
     final out = [
-      for (final i in issues)
+      for (final i in shown)
         if (i.out > 0) i,
     ];
     final done = [
-      for (final i in issues)
+      for (final i in shown)
         if (i.out <= 0) i,
     ];
-    final theme = Theme.of(context);
+    final outCount = out.fold(0, (sum, i) => sum + i.out);
     Widget heading(String text) => Padding(
       padding: const EdgeInsets.only(top: 16, bottom: 4),
       child: Text(text, style: theme.textTheme.titleSmall),
     );
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
-      children: [
-        if (out.isNotEmpty) heading('Out with ${names.supervisor.words}'),
-        for (final i in out)
-          IssueCard(issue: i, repository: repository, showMachine: true),
-        if (done.isNotEmpty) heading('All back, lost or broken'),
-        for (final i in done)
-          IssueCard(issue: i, repository: repository, showMachine: true),
-      ],
+    Widget chip(String label, String? id) => ChoiceChip(
+      label: Text(label),
+      selected: team == id,
+      onSelected: (_) => setState(() => _team = id),
     );
+    return [
+      if (teams.length > 1 || teams.any((t) => t.id.isNotEmpty))
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              chip('All', null),
+              for (final t in teams)
+                chip(t.id.isEmpty ? _noTeam : t.name, t.id),
+            ],
+          ),
+        ),
+      if (team != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            outCount == 0
+                ? 'Nothing out here now.'
+                : '$outCount ${outCount == 1 ? 'machine' : 'machines'} out',
+            style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ),
+      if (out.isNotEmpty) heading('Out with ${names.supervisor.words}'),
+      for (final i in out)
+        IssueCard(issue: i, repository: widget.repository, showMachine: true),
+      if (done.isNotEmpty) heading('All back, lost or broken'),
+      for (final i in done)
+        IssueCard(issue: i, repository: widget.repository, showMachine: true),
+    ];
+  }
+
+  List<Widget> _summary(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final teams = MachineIssue.outByTeam(widget.issues, widget.machines);
+    if (teams.isEmpty) {
+      return const [
+        Padding(
+          padding: EdgeInsets.only(top: 24),
+          child: Text(
+            'Nothing out with any team now.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ];
+    }
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Text(
+          'What is still out, by the team or site noted when it was '
+          'issued. Tap a team for its entries.',
+          style: TextStyle(color: muted),
+        ),
+      ),
+      for (final t in teams)
+        Card(
+          margin: const EdgeInsets.only(top: 8),
+          child: ListTile(
+            title: Text(t.hasTeam ? t.teamName : _noTeam),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final m in t.machines)
+                  Text('${m.out} × ${m.name} · ${m.id}'),
+                Text(
+                  'With ${t.supervisors.join(', ')}',
+                  style: TextStyle(color: muted),
+                ),
+              ],
+            ),
+            trailing: Text(
+              '${t.out} out',
+              style: const TextStyle(
+                color: AppColors.blue,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            onTap: () => setState(() {
+              _byTeam = false;
+              _team = t.teamId;
+            }),
+          ),
+        ),
+    ];
   }
 }
 

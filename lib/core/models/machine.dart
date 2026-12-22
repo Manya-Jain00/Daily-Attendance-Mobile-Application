@@ -1,5 +1,6 @@
 import 'added_note.dart';
 import 'attendance_report.dart' show roundMoney;
+import '../phone_number.dart';
 import 'day.dart';
 
 /// One purchase of a kind of machine (Phase 19): the first one, saved with
@@ -576,12 +577,102 @@ class MachineIssue {
     });
   }
 
+  /// The teams or sites noted on [issues], each once: its ID and its name
+  /// on its latest entry. A to Z; an empty ID (none noted) last, if any.
+  static List<({String id, String name})> teamsOf(
+    Iterable<MachineIssue> issues,
+  ) {
+    final names = <String, String>{};
+    for (final i in [...issues]..sort(newestFirst)) {
+      names.putIfAbsent(i.teamId, () => i.teamName);
+    }
+    final named = [
+      for (final MapEntry(:key, :value) in names.entries)
+        if (key.isNotEmpty) (id: key, name: value),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return [...named, if (names.containsKey('')) (id: '', name: '')];
+  }
+
+  /// What [issues] still have out, for each team or site noted (Phase 26):
+  /// how many of each kind of machine and with which supervisors. A machine
+  /// joined into another is counted under it ([machines]). Most out first;
+  /// entries with no team noted last. Teams with nothing out are left out.
+  static List<TeamMachines> outByTeam(
+    Iterable<MachineIssue> issues,
+    Iterable<Machine> machines,
+  ) {
+    final kinds = MachineKind.group(machines);
+    final kindOf = {
+      for (final k in kinds)
+        for (final id in k.ids) id: k,
+    };
+    final teams = <String, TeamMachines>{};
+    for (final i in [...issues]..sort(newestFirst)) {
+      if (i.out <= 0) continue;
+      final team = teams.putIfAbsent(
+        i.teamId,
+        () => TeamMachines(teamId: i.teamId, teamName: i.teamName),
+      );
+      final kind = kindOf[i.machineId];
+      final id = kind?.id ?? i.machineId;
+      final name = kind?.name ?? i.machineName;
+      team._machines[id] = (
+        id: id,
+        name: name,
+        out: (team._machines[id]?.out ?? 0) + i.out,
+      );
+      team._supervisors.putIfAbsent(
+        i.supervisorPhone,
+        () => i.supervisorName.isEmpty
+            ? PhoneNumber.format(i.supervisorPhone)
+            : i.supervisorName,
+      );
+    }
+    return teams.values.toList()..sort((a, b) {
+      if (a.hasTeam != b.hasTeam) return a.hasTeam ? -1 : 1;
+      final most = b.out.compareTo(a.out);
+      return most != 0
+          ? most
+          : a.teamName.toLowerCase().compareTo(b.teamName.toLowerCase());
+    });
+  }
+
   /// Newest date first, then the latest entered first.
   static int newestFirst(MachineIssue a, MachineIssue b) {
     final byDate = b.date.compareTo(a.date);
     if (byDate != 0) return byDate;
     return oldestFirst(b.at, a.at);
   }
+}
+
+/// What is still out for one team or site noted on issue entries (Phase
+/// 26), from [MachineIssue.outByTeam].
+class TeamMachines {
+  TeamMachines({required this.teamId, required this.teamName});
+
+  /// Empty for the entries with no team noted.
+  final String teamId;
+
+  /// Its name on its latest entry with something out.
+  final String teamName;
+
+  final _machines = <String, ({String id, String name, int out})>{};
+  final _supervisors = <String, String>{};
+
+  bool get hasTeam => teamId.isNotEmpty;
+
+  /// Each kind of machine out: most first, then by name.
+  List<({String id, String name, int out})> get machines =>
+      _machines.values.toList()..sort((a, b) {
+        final most = b.out.compareTo(a.out);
+        return most != 0 ? most : a.name.compareTo(b.name);
+      });
+
+  /// The names of the supervisors who have them, latest entry first.
+  List<String> get supervisors => _supervisors.values.toList();
+
+  /// How many machines are out, of every kind.
+  int get out => _machines.values.fold(0, (s, m) => s + m.out);
 }
 
 /// Where a kind of machine is: bought = in store + out with supervisors +
