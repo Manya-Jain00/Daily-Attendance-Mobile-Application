@@ -1075,6 +1075,7 @@ Asked for 2026-12-23; built 2026-12-23. The Machines tab listed every kind of ma
 - [x] Nothing new is saved and the security rules don't change
 - [x] App tests (2 new, all 385 pass, 2026-12-23)
 - [x] Check on the emulator and in the browser version (2026-12-23, local Firebase emulators, a made-up company with Drill machine M-0001 (M-0005 joined into it), Mixer M-0002, Ladder M-0003, Jack M-0004 and "Mixer 12 inch" M-0012): "12" and "m-12" found only M-0012; "M-0005" found M-0001; "m4" found the jacks; "7" and "saw" said nothing matches; "mixer" with In store showed both mixers and "5 machines in the store"; the search stayed after opening a machine and after switching tabs; the X showed all five again
+- [x] **Browser version published** 2026-12-23 (`flutter build web --release`, `firebase deploy --only hosting`), from commit `e1dac73`, still numbered 1.3.0. The live site was checked to have the search
 - [ ] Release: in the next APK
 
 ### Milestones
@@ -1099,7 +1100,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 25   ← lock a pay period and mark workers paid (live in the browser version; APK 1.3.0 built)
                                         → 26   ← machinery issued, team-wise (live in the browser version)
                                         → 27   ← delete a purchase added by mistake (live in the browser version)
-                                        → 28   ← search the Machines tab (built)
+                                        → 28   ← search the Machines tab (live in the browser version)
 ```
 
 ---
