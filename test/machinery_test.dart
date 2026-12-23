@@ -216,6 +216,36 @@ void main() {
       expect(stock.inStore, 3);
     });
 
+    test('search: part of the name, the ID or just its number', () {
+      final drill = MachineKind(machine('M-0012', name: 'Drill machine'), [
+        machine('M-0007', name: 'Drills'),
+      ]);
+      final mixer = MachineKind(machine('M-0112', name: 'Mixer 12 inch'));
+      for (final q in [
+        '',
+        'drill',
+        'DRILL ',
+        'machine',
+        'M-0012',
+        'm-12',
+        'm12',
+        'M 12',
+        '12',
+        '0012',
+        'M-0007',
+        '7',
+      ]) {
+        expect(drill.matches(q), isTrue, reason: q);
+      }
+      for (final q in ['mixer', 'M-0013', '1', '112', 'M-00', 'saw']) {
+        expect(drill.matches(q), isFalse, reason: q);
+      }
+      // "12" is in its name; its number is 112, not 12.
+      expect(mixer.matches('12'), isTrue);
+      expect(mixer.matches('M-0012'), isFalse);
+      expect(mixer.matches('112'), isTrue);
+    });
+
     test('names spelled a little differently are spotted', () {
       expect(MachineKind.nameKey(' Sticks '), 'stick');
       expect(MachineKind.nameKey('Drill machines'), 'drillmachine');
@@ -788,6 +818,49 @@ void main() {
       await tap(tester, find.text('Issued'));
       await tap(tester, find.text('By team'));
       expect(find.text('Nothing out with any team now.'), findsOneWidget);
+    });
+
+    testWidgets('the search box finds a machine by name or ID', (tester) async {
+      repo.machines.addAll([
+        machine('M-0001', quantity: 5),
+        machine('M-0002', name: 'Mixer', quantity: 3),
+        machine('M-0012', name: 'Ladder', quantity: 4),
+      ]);
+      repo.machineIssues.add(issue('i1', machineId: 'M-0002', quantity: 3));
+      await openPage(tester);
+      final box = find.widgetWithText(TextField, 'Search by name or ID');
+      await tester.enterText(box, 'mix');
+      await tester.pump();
+      expect(find.text('Mixer · M-0002'), findsOneWidget);
+      expect(find.text('Drill machine · M-0001'), findsNothing);
+      expect(find.text('Ladder · M-0012'), findsNothing);
+
+      await tester.enterText(box, '12');
+      await tester.pump();
+      expect(find.text('Ladder · M-0012'), findsOneWidget);
+      expect(find.text('Mixer · M-0002'), findsNothing);
+
+      // With In store: the Mixer matches, but none of them is in the store.
+      await tester.enterText(box, 'Mixer');
+      await tap(tester, find.widgetWithText(FilterChip, 'In store'));
+      expect(
+        find.text('No machine in the store matches "Mixer".'),
+        findsOneWidget,
+      );
+      await tap(tester, find.widgetWithText(FilterChip, 'In store'));
+
+      await tester.enterText(box, 'saw');
+      await tester.pump();
+      expect(find.text('No machine matches "saw".'), findsOneWidget);
+
+      // Kept when going to the Issued tab and back; cleared with the X.
+      await tap(tester, find.text('Issued'));
+      await tap(tester, find.text('Machines'));
+      expect(find.text('No machine matches "saw".'), findsOneWidget);
+      await tap(tester, find.byTooltip('Clear the search'));
+      expect(find.text('Drill machine · M-0001'), findsOneWidget);
+      expect(find.text('Mixer · M-0002'), findsOneWidget);
+      expect(find.text('Ladder · M-0012'), findsOneWidget);
     });
 
     testWidgets('In store says so when everything is issued', (tester) async {

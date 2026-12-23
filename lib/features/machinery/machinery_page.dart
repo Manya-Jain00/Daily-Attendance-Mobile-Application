@@ -208,8 +208,9 @@ class _RegisterPageState extends State<_RegisterPage> {
   }
 }
 
-/// Every kind of machine; the In store button keeps only those with some in
-/// the store, not issued to anyone.
+/// Every kind of machine; the search box (Phase 28) finds one by name or
+/// ID, and the In store button keeps only those with some in the store,
+/// not issued to anyone. Both can be used together.
 class _MachineList extends StatefulWidget {
   const _MachineList({
     required this.repository,
@@ -228,10 +229,18 @@ class _MachineList extends StatefulWidget {
 class _MachineListState extends State<_MachineList>
     with AutomaticKeepAliveClientMixin {
   bool _inStoreOnly = false;
+  final _search = TextEditingController();
 
-  /// Keeps the button as it was when going to the Issued tab and back.
+  /// Keeps the button and the search as they were when going to the Issued
+  /// tab and back.
   @override
   bool get wantKeepAlive => true;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -254,14 +263,35 @@ class _MachineListState extends State<_MachineList>
       for (final k in MachineKind.group(machines))
         (kind: k, stock: MachineStock.of(k, widget.issues)),
     ];
+    final query = _search.text.trim();
     final shown = [
       for (final e in all)
-        if (!_inStoreOnly || e.stock.inStore > 0) e,
+        if ((!_inStoreOnly || e.stock.inStore > 0) && e.kind.matches(query)) e,
     ];
     final inStore = shown.fold(0, (sum, e) => sum + e.stock.inStore);
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
       children: [
+        TextField(
+          controller: _search,
+          textInputAction: TextInputAction.search,
+          decoration: InputDecoration(
+            hintText: 'Search by name or ID',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: query.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear the search',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => setState(_search.clear),
+                  ),
+          ),
+          onChanged: (_) => setState(() {}),
+          // Tapping a machine or a tab closes the keyboard, so it doesn't
+          // come back over the list on the way back.
+          onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+        ),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 12,
           crossAxisAlignment: WrapCrossAlignment.center,
@@ -279,10 +309,13 @@ class _MachineListState extends State<_MachineList>
           ],
         ),
         if (shown.isEmpty)
-          const Padding(
-            padding: EdgeInsets.only(top: 24),
+          Padding(
+            padding: const EdgeInsets.only(top: 24),
             child: Text(
-              'Nothing in the store now.',
+              query.isNotEmpty
+                  ? 'No machine${_inStoreOnly ? ' in the store' : ''} '
+                        'matches "$query".'
+                  : 'Nothing in the store now.',
               textAlign: TextAlign.center,
             ),
           ),

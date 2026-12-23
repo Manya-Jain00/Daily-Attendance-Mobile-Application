@@ -337,6 +337,21 @@ class MachineKind {
     return null;
   }
 
+  /// Whether the Machines tab's search (Phase 28) finds this kind for
+  /// [query]: part of its name ("drill"), its ID ("M-0012", "m-12",
+  /// "m12") or just its number ("12" or "0012" for M-0012, not M-0112).
+  /// The IDs of entries joined into it count too: "M-0007" finds M-0003
+  /// once M-0007 was joined into it. An empty query finds all.
+  bool matches(String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    if (name.toLowerCase().contains(q)) return true;
+    final asId = RegExp(r'^(?:m\s*-?\s*)?(\d+)$').firstMatch(q);
+    if (asId == null) return false;
+    final number = int.parse(asId.group(1)!);
+    return ids.any((id) => int.tryParse(id.substring(2)) == number);
+  }
+
   /// "stick" for "Sticks" or " STICK ": to spot a name already in the
   /// register, spelled a little differently.
   static String nameKey(String name) {

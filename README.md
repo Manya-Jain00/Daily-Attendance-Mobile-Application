@@ -1064,6 +1064,19 @@ Asked for 2026-12-22; built 2026-12-22. At the firm, 50 jacks bought on 1 Octobe
 - [ ] Release: in the next APK
 - [ ] At the firm: the Director deletes the 22 Dec purchase of M-0008 (Balaji Scaffolding, ₹85,550). It needs at least 50 jacks in the store at that moment
 
+### Phase 28: Search the Machines tab
+Asked for 2026-12-23; built 2026-12-23. The Machines tab listed every kind of machine with only the In store button to narrow it, which gets slow once the register has dozens.
+
+- [x] **A search box** at the top of the Machines tab ("Search by name or ID"): the list narrows as you type. It finds part of a name ("drill" finds "Drill machine"), an ID ("M-0012", "m-12", "m12") or just the number ("12" or "0012" finds M-0012, not M-0112)
+- [x] A machine joined into another is found by its old ID too: "M-0007" finds M-0003 once M-0007 was joined into it
+- [x] **Works with In store:** both together keep machines that match and have some in the store. With nothing found it says so: 'No machine matches "saw".' (or "No machine in the store matches …")
+- [x] The search stays when going to the Issued tab and back; the X clears it
+- [x] Tapping a machine, a tab or the In store button closes the keyboard, so it doesn't come back over the list on the way back from a machine (found on the emulator)
+- [x] Nothing new is saved and the security rules don't change
+- [x] App tests (2 new, all 385 pass, 2026-12-23)
+- [x] Check on the emulator and in the browser version (2026-12-23, local Firebase emulators, a made-up company with Drill machine M-0001 (M-0005 joined into it), Mixer M-0002, Ladder M-0003, Jack M-0004 and "Mixer 12 inch" M-0012): "12" and "m-12" found only M-0012; "M-0005" found M-0001; "m4" found the jacks; "7" and "saw" said nothing matches; "mixer" with In store showed both mixers and "5 machines in the store"; the search stayed after opening a machine and after switching tabs; the X showed all five again
+- [ ] Release: in the next APK
+
 ### Milestones
 ```
 Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
@@ -1086,6 +1099,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 25   ← lock a pay period and mark workers paid (live in the browser version; APK 1.3.0 built)
                                         → 26   ← machinery issued, team-wise (live in the browser version)
                                         → 27   ← delete a purchase added by mistake (live in the browser version)
+                                        → 28   ← search the Machines tab (built)
 ```
 
 ---
