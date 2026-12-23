@@ -22,6 +22,7 @@ class FakeExpenseRepository implements ExpenseRepository {
   final categories = <ExpenseCategory>[];
   final rentals = <Rental>[];
   final money = <MoneyEntry>[];
+  final pending = <PendingExpense>[];
   final bills = <String, Uint8List>{};
 
   final _changes = StreamController<void>.broadcast();
@@ -117,6 +118,9 @@ class FakeExpenseRepository implements ExpenseRepository {
       hasBill: hasBill ?? e.hasBill,
       rentalId: e.rentalId,
       rentalPeriod: e.rentalPeriod,
+      received: e.received,
+      receivedByPhone: e.receivedByPhone,
+      receivedByName: e.receivedByName,
       byPhone: e.byPhone,
       byName: e.byName,
       at: e.at,
@@ -145,6 +149,116 @@ class FakeExpenseRepository implements ExpenseRepository {
   Future<void> deleteExpense(Expense expense) async {
     expenses.removeWhere((e) => e.id == expense.id);
     bills.remove(expense.id);
+    _changed();
+  }
+
+  @override
+  Stream<List<PendingExpense>> watchPending({String? teamId}) => _watch(
+    () => [
+      for (final p in pending)
+        if (_sees(p.teamId, teamId)) p,
+    ]..sort(PendingExpense.oldestFirst),
+  );
+
+  @override
+  Stream<PendingExpense?> watchPendingOne(String id) =>
+      _watch(() => pending.where((p) => p.id == id).firstOrNull);
+
+  @override
+  Future<void> addPending(ExpenseDraft draft) async {
+    pending.add(
+      PendingExpense.fromMap(_id('p'), {
+        ...draft.toMap(),
+        'byPhone': myPhone,
+        'byName': myName,
+        'at': _now(),
+      })!,
+    );
+    _changed();
+  }
+
+  @override
+  Future<void> payPending(
+    PendingExpense p,
+    ExpenseDraft paid, {
+    Uint8List? bill,
+  }) async {
+    if (!pending.any((x) => x.id == p.id)) {
+      throw const DataFailure('This was already marked as paid, or deleted.');
+    }
+    final now = pending.firstWhere((x) => x.id == p.id);
+    final saved = Expense.fromMap(p.id, {
+      ...paid.toMap(),
+      'received': now.date.key,
+      'receivedByPhone': now.byPhone,
+      'receivedByName': now.byName,
+      if (bill != null) 'bill': true,
+      'byPhone': myPhone,
+      'byName': myName,
+      'at': _now(),
+    })!;
+    expenses.add(
+      Expense(
+        id: saved.id,
+        teamId: saved.teamId,
+        teamName: saved.teamName,
+        date: saved.date,
+        item: saved.item,
+        categoryId: saved.categoryId,
+        categoryName: saved.categoryName,
+        amount: saved.amount,
+        paidByPhone: saved.paidByPhone,
+        paidByName: saved.paidByName,
+        quantity: saved.quantity,
+        unit: saved.unit,
+        supplier: saved.supplier,
+        billNo: saved.billNo,
+        method: saved.method,
+        note: saved.note,
+        hasBill: saved.hasBill,
+        received: saved.received,
+        receivedByPhone: saved.receivedByPhone,
+        receivedByName: saved.receivedByName,
+        byPhone: saved.byPhone,
+        byName: saved.byName,
+        at: saved.at,
+        notes: now.notes,
+      ),
+    );
+    if (bill != null) bills[p.id] = bill;
+    pending.removeWhere((x) => x.id == p.id);
+    _changed();
+  }
+
+  @override
+  Future<void> addPendingNote(String id, String text) async {
+    final i = pending.indexWhere((p) => p.id == id);
+    final p = pending[i];
+    pending[i] = PendingExpense(
+      id: p.id,
+      teamId: p.teamId,
+      teamName: p.teamName,
+      date: p.date,
+      item: p.item,
+      categoryId: p.categoryId,
+      categoryName: p.categoryName,
+      amount: p.amount,
+      quantity: p.quantity,
+      unit: p.unit,
+      supplier: p.supplier,
+      billNo: p.billNo,
+      note: p.note,
+      byPhone: p.byPhone,
+      byName: p.byName,
+      at: p.at,
+      notes: [...p.notes, _note(text)],
+    );
+    _changed();
+  }
+
+  @override
+  Future<void> deletePending(String id) async {
+    pending.removeWhere((p) => p.id == id);
     _changed();
   }
 

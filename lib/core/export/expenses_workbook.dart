@@ -26,7 +26,8 @@ String _notes(String typed, List<AddedNote> added) => [
 
 /// Team expenses (Phase 24) of [period] as an Excel workbook. With [team]
 /// (one team's name): its expenses and its rentals. Without: a summary
-/// comparing the teams, a sheet for each team, and every rental.
+/// comparing the teams, a sheet for each team, and every rental. Then what
+/// is [pending] now, if anything is (it isn't in the expenses).
 Uint8List expensesWorkbook({
   required ReportPeriod period,
   required List<Expense> expenses,
@@ -35,11 +36,13 @@ Uint8List expensesWorkbook({
   required ExpenseNames names,
   required Day today,
   String? team,
+  List<PendingExpense> pending = const [],
 }) {
   if (team != null) {
     return buildXlsx([
       expensesSheet(team, period, expenses, names),
       rentalsSheet(rentals, payments, names, today),
+      if (pending.isNotEmpty) pendingSheet(pending, names, today),
     ]);
   }
   // By ID, as two teams can have the same name.
@@ -58,7 +61,66 @@ Uint8List expensesWorkbook({
     ], names),
     for (final id in ids) expensesSheet(nameOf(id), period, byTeam[id]!, names),
     rentalsSheet(rentals, payments, names, today),
+    if (pending.isNotEmpty) pendingSheet(pending, names, today),
   ]);
+}
+
+const _pendingHeadings = [
+  'Team',
+  'Goods came',
+  'Days waiting',
+  'What was bought',
+  'Category',
+  'Quantity',
+  'Shop or supplier',
+  'Bill number',
+  'To pay',
+  'Entered by',
+  'Notes',
+];
+
+/// Goods got and not paid for yet, as of [today], the longest waiting first,
+/// with the total.
+XlsxSheet pendingSheet(
+  List<PendingExpense> pending,
+  ExpenseNames names,
+  Day today,
+) {
+  final sheet = XlsxSheet(
+    'Pending payments',
+    columnWidths: const {0: 22, 3: 32, 4: 18, 6: 22, 9: 18, 10: 45},
+  )..freezeRows = 1;
+  sheet.addRow(_headings(_pendingHeadings));
+  final first = sheet.nextRow;
+  final sorted = [...pending]..sort(PendingExpense.oldestFirst);
+  for (final p in sorted) {
+    sheet.addRow([
+      _text(names.teamOf(p.teamId, p.teamName)),
+      _text(sheetDate(p.date)),
+      XlsxCell(p.daysWaiting(today), style: XlsxStyle.count),
+      _text(p.item),
+      _text(names.categoryOf(p.categoryId, p.categoryName)),
+      _text(p.quantityText),
+      _text(p.supplier),
+      _text(p.billNo),
+      _money(p.amount),
+      _text(p.byName),
+      _text(_notes(p.note, p.notes)),
+    ]);
+  }
+  final last = sheet.nextRow - 1;
+  sheet.addRow([
+    _text('Total to pay', XlsxStyle.totalLabel),
+    for (var i = 1; i < 8; i++) _blank(),
+    XlsxCell(
+      PendingExpense.total(sorted),
+      style: XlsxStyle.totalMoney,
+      formula: 'SUM(${cellRef(8, first)}:${cellRef(8, last)})',
+    ),
+    _blank(),
+    _blank(),
+  ]);
+  return sheet;
 }
 
 /// Teams down, categories across, with totals both ways.
@@ -161,7 +223,12 @@ XlsxSheet expensesSheet(
       _text(e.quantityText),
       _text(e.supplier),
       _text(e.billNo),
-      _text(e.paidByFirm ? 'Firm' : e.paidByName),
+      _text(
+        [
+          e.paidByFirm ? 'Firm' : e.paidByName,
+          if (e.received case final r?) '(goods came ${sheetDate(r)})',
+        ].join(' '),
+      ),
       _text(e.method?.label),
       _money(e.amount),
       _text(e.hasBill ? 'Yes' : 'No bill'),

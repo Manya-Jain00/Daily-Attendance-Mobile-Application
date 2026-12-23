@@ -39,6 +39,7 @@ rules_version = '2';
 //   companies/{companyId}/wagePayments wages paid for a pay period: who, how
 //                                   much, when; never changed, only noted
 //   companies/{companyId}/expenses  what each team buys, and rent paid
+//   companies/{companyId}/pendingExpenses  goods got, to pay later
 //                                   (Phase 24); with expenseBills (photos),
 //                                   expenseCategories, rentals and
 //                                   supervisorMoney (money given to
@@ -1682,6 +1683,10 @@ service cloud.firestore {
         return /databases/$(database)/documents/companies/$(companyId)/expenseCategories/$(categoryId);
       }
 
+      function pendingPath(pendingId) {
+        return /databases/$(database)/documents/companies/$(companyId)/pendingExpenses/$(pendingId);
+      }
+
       function rentalPath(rentalId) {
         return /databases/$(database)/documents/companies/$(companyId)/rentals/$(rentalId);
       }
@@ -1742,14 +1747,36 @@ service cloud.firestore {
                     && data.rentalPeriod >= r.start);
         }
 
+        // Goods got earlier, now paid: saved under the pending entry's ID,
+        // which goes in the same write, with the day they came, who entered
+        // them then and their notes as they were. The category may be hidden
+        // since, and the amount paid may differ.
+        function wasPending(data) {
+          let p = get(pendingPath(expenseId)).data;
+          return !existsAfter(pendingPath(expenseId))
+            && !('rentalId' in data)
+            && !('rentalPeriod' in data)
+            && p.teamId == data.teamId
+            && p.item == data.item
+            && p.categoryId == data.categoryId
+            && p.date == data.received
+            && data.received <= data.date
+            && p.byPhone == data.receivedByPhone
+            && p.byName == data.receivedByName
+            && data.get('notes', null) == p.get('notes', null)
+            && data.get('lastNoteId', null) == p.get('lastNoteId', null);
+        }
+
         function validExpense(data) {
           return data.keys().hasOnly(['teamId', 'teamName', 'date', 'item',
                                       'categoryId', 'categoryName', 'amount',
                                       'paidByPhone', 'paidByName', 'quantity',
                                       'unit', 'supplier', 'billNo', 'method',
                                       'note', 'bill', 'rentalId',
-                                      'rentalPeriod', 'byPhone', 'byName',
-                                      'at'])
+                                      'rentalPeriod', 'received',
+                                      'receivedByPhone', 'receivedByName',
+                                      'notes', 'lastNoteId', 'byPhone',
+                                      'byName', 'at'])
             && data.teamId is string
             && validName(data.teamName)
             && validPastDate(data.date)
@@ -1768,11 +1795,17 @@ service cloud.firestore {
             && textOrNone(data, 'note', 200)
             && stampedNow(data)
             && validPayer(data)
-            && ('rentalId' in data
-                  ? validPayment(data)
-                  : !('rentalPeriod' in data)
-                    && teamExists(data.teamId)
-                    && pickable(data.categoryId));
+            && ('received' in data
+                  ? wasPending(data)
+                  : !('receivedByPhone' in data)
+                    && !('receivedByName' in data)
+                    && !('notes' in data)
+                    && !('lastNoteId' in data)
+                    && ('rentalId' in data
+                          ? validPayment(data)
+                          : !('rentalPeriod' in data)
+                            && teamExists(data.teamId)
+                            && pickable(data.categoryId)));
         }
 
         // bill: true exactly when the photo is saved in the same write.
@@ -1808,6 +1841,58 @@ service cloud.firestore {
           && (noteAdded(resource.data, request.resource.data)
               || billAdded(resource.data, request.resource.data));
         allow delete: if isDirectorOf(companyId);
+      }
+
+      // Goods a team got but hasn't paid for yet. Not an expense: in no total
+      // or balance until marked as paid, which saves the expense under the
+      // same ID and deletes this in one write. Otherwise never changed:
+      // notes are added, and only director access deletes a wrong one.
+      match /pendingExpenses/{pendingId} {
+        function validPending(data) {
+          return data.keys().hasOnly(['teamId', 'teamName', 'date', 'item',
+                                      'categoryId', 'categoryName', 'amount',
+                                      'quantity', 'unit', 'supplier',
+                                      'billNo', 'note', 'byPhone', 'byName',
+                                      'at'])
+            && data.teamId is string
+            && validName(data.teamName)
+            && validPastDate(data.date)
+            && validName(data.item)
+            && data.categoryId is string
+            && validName(data.categoryName)
+            && validAmount(data.amount)
+            && (!('quantity' in data)
+                || (data.quantity is number && data.quantity > 0
+                    && data.quantity <= 1000000))
+            && textOrNone(data, 'unit', 20)
+            && textOrNone(data, 'supplier', 100)
+            && textOrNone(data, 'billNo', 50)
+            && textOrNone(data, 'note', 200)
+            && stampedNow(data)
+            && teamExists(data.teamId)
+            && pickable(data.categoryId);
+        }
+
+        // Paid in this write: the expense made from it (the expense's own
+        // rules check the rest).
+        function paidNow() {
+          return !exists(expensePath(pendingId))
+            && existsAfter(expensePath(pendingId))
+            && getAfter(expensePath(pendingId)).data.get('received', '')
+                 == resource.data.date;
+        }
+
+        // resource is null for one just paid or deleted, which its page
+        // still watches.
+        allow read: if resource == null
+          ? isActiveMemberOf(companyId)
+          : (seesExpenses() || supervises(resource.data.teamId));
+        allow create: if addsExpensesFor(request.resource.data.teamId)
+          && validPending(request.resource.data);
+        allow update: if addsExpensesFor(resource.data.teamId)
+          && noteAdded(resource.data, request.resource.data);
+        allow delete: if isDirectorOf(companyId)
+          || (addsExpensesFor(resource.data.teamId) && paidNow());
       }
 
       // The bill's photo, kept apart so lists stay light. With the expense or
@@ -1994,7 +2079,7 @@ service cloud.firestore {
                                  'machineIssues', 'machineNames', 'chat',
                                  'chatPhotos', 'expenses', 'expenseBills',
                                  'expenseCategories', 'rentals',
-                                 'supervisorMoney'])
+                                 'supervisorMoney', 'pendingExpenses'])
           && isDirectorOf(companyId);
       }
     }

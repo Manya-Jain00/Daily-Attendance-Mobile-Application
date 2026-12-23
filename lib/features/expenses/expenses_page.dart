@@ -24,14 +24,21 @@ import '../machinery/machinery_page.dart'
     show BillRow, NotesList, confirmDelete, enteredText, whoText;
 import 'categories_page.dart';
 import 'expense_forms.dart';
+import 'pending_page.dart';
 import 'rentals_page.dart';
 import 'supervisor_money_page.dart';
 
-/// Opens [page] and says [saved] if it pops with true.
+/// Opens [page] and says [saved] if it pops with true, or what it pops
+/// with if that is a text.
 Future<void> openForm(BuildContext context, Widget page, String saved) async {
   final done = await Navigator.of(context)
-      .push<bool>(MaterialPageRoute(builder: (_) => page));
-  if (done == true && context.mounted) showMessage(context, saved);
+      .push<Object>(MaterialPageRoute(builder: (_) => page));
+  if (!context.mounted) return;
+  if (done is String) {
+    showMessage(context, done);
+  } else if (done == true) {
+    showMessage(context, saved);
+  }
 }
 
 /// Asks for a note and saves it with [save].
@@ -251,6 +258,7 @@ class _TeamCardsPageState extends State<_TeamCardsPage> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
           children: [
             MoneyCard(repository: _repo, share: widget.share),
+            PendingCard(repository: _repo),
             if (teams.isEmpty)
               const Padding(
                 padding: EdgeInsets.only(top: 24),
@@ -373,6 +381,7 @@ class _TeamExpensesPageState extends State<TeamExpensesPage> {
       names: names,
       today: Day.today(),
       team: widget.teamId == null ? null : title,
+      pending: await _repo.watchPending(teamId: widget.teamId).first,
     ),
   );
 
@@ -496,6 +505,7 @@ class _TeamExpensesPageState extends State<TeamExpensesPage> {
       children: [
         if (widget.isHome) MoneyCard(repository: _repo, share: widget.share),
         RentalsCard(repository: _repo, teamId: widget.teamId),
+        PendingCard(repository: _repo, teamId: widget.teamId),
         Card(
           margin: const EdgeInsets.only(top: 8),
           child: Padding(
@@ -594,6 +604,7 @@ class ExpenseCard extends StatelessWidget {
             names.category(e),
             if (e.rentalPeriod case final p?) 'rent from ${shortDate(p)}',
             'paid by ${e.paidByFirm ? 'the firm' : whoText(e.paidByPhone, e.paidByName, repository.myPhone)}',
+            if (e.received case final r?) 'goods came ${shortDate(r)}',
             if (!e.hasBill) noBill,
             if (e.notes.isNotEmpty) 'has a note',
           ].join(' · '),
@@ -727,7 +738,8 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
         ),
         const SizedBox(height: 12),
         Fact('Team', names.team(e)),
-        Fact('Date', e.date.longLabel),
+        Fact(e.wasPending ? 'Date paid' : 'Date', e.date.longLabel),
+        if (e.wasPending) Fact('Goods came', receivedText(e, _repo.myPhone)),
         Fact('Category', names.category(e)),
         if (e.isRent)
           Fact(

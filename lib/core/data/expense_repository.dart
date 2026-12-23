@@ -53,6 +53,31 @@ abstract class ExpenseRepository {
   /// Deletes an expense and its bill. Director access only.
   Future<void> deleteExpense(Expense expense);
 
+  // ---- Pending payments ----------------------------------------------------------
+
+  /// Goods got and not paid for yet, of [teamId] or of every team this
+  /// person sees, the longest waiting first.
+  Stream<List<PendingExpense>> watchPending({String? teamId});
+
+  /// One, or null once paid or deleted.
+  Stream<PendingExpense?> watchPendingOne(String id);
+
+  /// Saves [draft] (with no payer or method) as goods got, to pay later.
+  Future<void> addPending(ExpenseDraft draft);
+
+  /// Marks [pending] as paid: saves [paid] as an expense under the same ID,
+  /// with the day the goods came and its notes, and removes [pending], in one
+  /// write. Refused if it was already paid.
+  Future<void> payPending(
+    PendingExpense pending,
+    ExpenseDraft paid, {
+    Uint8List? bill,
+  });
+  Future<void> addPendingNote(String id, String text);
+
+  /// Deletes one entered by mistake. Director access only.
+  Future<void> deletePending(String id);
+
   // ---- Categories ------------------------------------------------------------
 
   /// Every category, by name, with hidden and deleted ones (past expenses

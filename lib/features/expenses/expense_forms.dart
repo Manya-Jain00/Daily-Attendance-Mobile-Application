@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/data/company_repository.dart';
 import '../../core/data/expense_repository.dart';
 import '../../core/models/added_note.dart';
+import '../../core/models/attendance_report.dart' show roundMoney;
 import '../../core/models/company.dart';
 import '../../core/models/day.dart';
 import '../../core/models/expense.dart';
@@ -331,13 +332,27 @@ class TeamField extends StatelessWidget {
   }
 }
 
-/// Adds an expense, one per bill. With [teamId] (opened from a team's page)
-/// the team is filled in. Pops with true once saved.
+/// Says what was saved as pending, popped by [AddExpensePage].
+const savedPending =
+    'Saved as pending. It counts as an expense once marked as paid.';
+
+/// Adds an expense, one per bill, or with **Pay later** goods got and not
+/// paid for yet ([PendingExpense]). With [teamId] (opened from a team's page)
+/// the team is filled in. Pops with true once an expense is saved, or with
+/// [savedPending].
 class AddExpensePage extends StatefulWidget {
-  const AddExpensePage({super.key, required this.repository, this.teamId});
+  const AddExpensePage({
+    super.key,
+    required this.repository,
+    this.teamId,
+    this.later = false,
+  });
 
   final ExpenseRepository repository;
   final String? teamId;
+
+  /// Pay later is picked to begin with.
+  final bool later;
 
   @override
   State<AddExpensePage> createState() => _AddExpensePageState();
@@ -362,6 +377,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
   ExpenseCategory? _category;
   PaymentMethod? _method;
   Uint8List? _bill;
+  late bool _later = widget.later;
   bool _busy = false;
 
   @override
@@ -384,9 +400,12 @@ class _AddExpensePageState extends State<AddExpensePage> {
     if (!_form.currentState!.validate()) return;
     final team = teams.where((t) => t.id == _teamId).firstOrNull;
     if (team == null) return;
-    final payer = Payer.of(_repo);
+    final later = _later;
+    final payer = later ? Payer.firm : Payer.of(_repo);
     final category = _category!;
     final quantity = double.tryParse(_quantity.text.trim());
+    final method = later ? null : _method;
+    final bill = later ? null : _bill;
     final draft = ExpenseDraft(
       teamId: team.id,
       teamName: team.name,
@@ -401,30 +420,45 @@ class _AddExpensePageState extends State<AddExpensePage> {
       unit: _unit.text,
       supplier: _supplier.text,
       billNo: _billNo.text,
-      method: _method,
+      method: method,
       note: _note.text,
     );
+    final what = [
+      draft.item.trim(),
+      if (quantity != null)
+        [numberText(quantity), _unit.text.trim()].join(' ').trim(),
+      category.name,
+    ].join(' · ');
     final sure = await confirmSave(
       context,
-      title: 'Save ${moneyText(draft.amount)} for ${team.name}?',
-      lines: [
-        [
-          draft.item.trim(),
-          if (quantity != null)
-            [numberText(quantity), _unit.text.trim()].join(' ').trim(),
-          category.name,
-        ].join(' · '),
-        '${_date.longLabel}, paid by ${payer.text(_repo.myPhone)}'
-            '${_method == null ? '' : ' (${_method!.label})'}.',
-        _bill == null
-            ? '$noBill photo (it can be added later).'
-            : "With the bill's photo.",
-      ],
+      title: later
+          ? 'Save ${moneyText(draft.amount)} to pay later, for ${team.name}?'
+          : 'Save ${moneyText(draft.amount)} for ${team.name}?',
+      lines: later
+          ? [
+              what,
+              'The goods came on ${_date.longLabel}${draft.supplier.trim().isEmpty ? '' : ', from ${draft.supplier.trim()}'}.',
+              "Pending: it isn't in the team's expenses or anyone's money "
+                  'until it is marked as paid.',
+            ]
+          : [
+              what,
+              '${_date.longLabel}, paid by ${payer.text(_repo.myPhone)}'
+                  '${method == null ? '' : ' (${method.label})'}.',
+              bill == null
+                  ? '$noBill photo (it can be added later).'
+                  : "With the bill's photo.",
+            ],
     );
     if (!sure || !mounted) return;
     setState(() => _busy = true);
     try {
-      await _repo.addExpense(draft, bill: _bill);
+      if (later) {
+        await _repo.addPending(draft);
+        if (mounted) Navigator.pop(context, savedPending);
+        return;
+      }
+      await _repo.addExpense(draft, bill: bill);
       if (mounted) Navigator.pop(context, true);
     } on DataFailure catch (e) {
       if (mounted) showMessage(context, e.message);
@@ -446,9 +480,33 @@ class _AddExpensePageState extends State<AddExpensePage> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              const Text(
-                'One entry for each bill. A bill shared by two teams is '
-                "entered once for each, with that team's share and a note.",
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(
+                    value: false,
+                    label: Text('Paid now'),
+                    icon: Icon(Icons.payments_outlined),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    label: Text('Pay later'),
+                    icon: Icon(Icons.schedule),
+                  ),
+                ],
+                selected: {_later},
+                onSelectionChanged: _busy
+                    ? null
+                    : (s) => setState(() => _later = s.first),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _later
+                    ? 'Goods got now and paid for later. It is kept as '
+                          "pending, in no total and no one's money, until it "
+                          'is marked as paid.'
+                    : 'One entry for each bill. A bill shared by two teams is '
+                          "entered once for each, with that team's share and "
+                          'a note.',
               ),
               const SizedBox(height: 12),
               TeamField(
@@ -458,7 +516,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
                 onChanged: (id) => setState(() => _teamId = id),
               ),
               DateTile(
-                label: 'Date',
+                label: _later ? 'Date the goods came' : 'Date',
                 day: _date,
                 first: Day(2000, 1, 1),
                 enabled: !_busy,
@@ -484,13 +542,18 @@ class _AddExpensePageState extends State<AddExpensePage> {
                 onChanged: (c) => setState(() => _category = c),
               ),
               const SizedBox(height: 8),
-              AmountField(controller: _amount, label: 'Total amount'),
-              const Divider(height: 40),
-              MethodField(
-                method: _method,
-                onChanged: (m) => setState(() => _method = m),
+              AmountField(
+                controller: _amount,
+                label: _later ? 'Amount to pay' : 'Total amount',
               ),
-              const SizedBox(height: 16),
+              const Divider(height: 40),
+              if (!_later) ...[
+                MethodField(
+                  method: _method,
+                  onChanged: (m) => setState(() => _method = m),
+                ),
+                const SizedBox(height: 16),
+              ],
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -549,17 +612,19 @@ class _AddExpensePageState extends State<AddExpensePage> {
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(labelText: 'Note (optional)'),
               ),
-              const SizedBox(height: 8),
-              BillPhotoField(
-                bill: _bill,
-                enabled: !_busy,
-                onChanged: (b) => setState(() => _bill = b),
-              ),
+              if (!_later) ...[
+                const SizedBox(height: 8),
+                BillPhotoField(
+                  bill: _bill,
+                  enabled: !_busy,
+                  onChanged: (b) => setState(() => _bill = b),
+                ),
+              ],
               const SizedBox(height: 16),
               FilledButton.icon(
                 onPressed: _busy ? null : () => _save(teams),
                 icon: busyIcon(_busy, Icons.check),
-                label: const Text('Save expense'),
+                label: Text(_later ? 'Save to pay later' : 'Save expense'),
               ),
             ],
           ),
@@ -567,4 +632,146 @@ class _AddExpensePageState extends State<AddExpensePage> {
       },
     ),
   );
+}
+
+/// Marks goods got earlier as paid: saves an expense dated the day it was
+/// paid, paid by whoever marks it ([Payer.of]). Pops with true once saved.
+class PayPendingPage extends StatefulWidget {
+  const PayPendingPage({
+    super.key,
+    required this.repository,
+    required this.pending,
+  });
+
+  final ExpenseRepository repository;
+  final PendingExpense pending;
+
+  @override
+  State<PayPendingPage> createState() => _PayPendingPageState();
+}
+
+class _PayPendingPageState extends State<PayPendingPage> {
+  ExpenseRepository get _repo => widget.repository;
+  PendingExpense get _p => widget.pending;
+  final _form = GlobalKey<FormState>();
+  late final _amount = TextEditingController(text: numberText(_p.amount));
+  late final _billNo = TextEditingController(text: _p.billNo);
+  Day _date = Day.today();
+  PaymentMethod? _method;
+  Uint8List? _bill;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _billNo.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    final payer = Payer.of(_repo);
+    final paid = _p.paid(
+      date: _date,
+      amount: double.parse(_amount.text.trim()),
+      paidByPhone: payer.phone,
+      paidByName: payer.name,
+      method: _method,
+      billNo: _billNo.text,
+    );
+    final sure = await confirmSave(
+      context,
+      title: 'Mark ${moneyText(paid.amount)} as paid?',
+      lines: [
+        [_p.item, if (_p.supplier.isNotEmpty) _p.supplier].join(' · '),
+        'Paid on ${_date.longLabel} by ${payer.text(_repo.myPhone)}'
+            '${_method == null ? '' : ' (${_method!.label})'}. The goods came '
+            'on ${_p.date.longLabel}.',
+        if (paid.amount != roundMoney(_p.amount))
+          'It was ${moneyText(_p.amount)} when the goods came.',
+        'It counts as an expense on the day it was paid.',
+        _bill == null
+            ? '$noBill photo (it can be added later).'
+            : "With the bill's photo.",
+      ],
+    );
+    if (!sure || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await _repo.payPending(_p, paid, bill: _bill);
+      if (mounted) Navigator.pop(context, true);
+    } on DataFailure catch (e) {
+      if (mounted) showMessage(context, e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final payer = Payer.of(_repo);
+    return Scaffold(
+      appBar: const BrandAppBar(title: 'Mark as paid'),
+      body: Form(
+        key: _form,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Text(_p.item, style: theme.textTheme.titleLarge),
+            Text(
+              [
+                if (_p.quantityText.isNotEmpty) _p.quantityText,
+                if (_p.supplier.isNotEmpty) _p.supplier,
+                'came on ${_p.date.longLabel}',
+              ].join(' · '),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              payer.phone.isEmpty
+                  ? 'Paid by the firm.'
+                  : 'Paid by you: it comes off the money with you.',
+            ),
+            const SizedBox(height: 8),
+            DateTile(
+              label: 'Date paid',
+              day: _date,
+              first: _p.date,
+              enabled: !_busy,
+              onChanged: (d) => setState(() => _date = d),
+            ),
+            AmountField(
+              controller: _amount,
+              label: 'Amount paid',
+              enabled: !_busy,
+            ),
+            const SizedBox(height: 16),
+            MethodField(
+              method: _method,
+              onChanged: (m) => setState(() => _method = m),
+            ),
+            const SizedBox(height: 8),
+            TextFormField(
+              controller: _billNo,
+              maxLength: Expense.maxBillNo,
+              decoration: const InputDecoration(
+                labelText: 'Bill number (optional)',
+              ),
+            ),
+            BillPhotoField(
+              bill: _bill,
+              enabled: !_busy,
+              onChanged: (b) => setState(() => _bill = b),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _busy ? null : _save,
+              icon: busyIcon(_busy, Icons.check),
+              label: const Text('Mark as paid'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

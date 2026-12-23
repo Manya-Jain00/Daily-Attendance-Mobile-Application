@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:daily_attendance/app.dart';
 import 'package:daily_attendance/core/models/access.dart';
+import 'package:daily_attendance/core/models/added_note.dart';
 import 'package:daily_attendance/core/models/app_user.dart';
 import 'package:daily_attendance/core/models/company.dart';
 import 'package:daily_attendance/core/models/day.dart';
@@ -300,6 +301,161 @@ void main() {
     });
   });
 
+  group('pending payments', () {
+    PendingExpense sand({String teamId = 'team-1', int days = 3}) =>
+        PendingExpense(
+          id: 'p1',
+          teamId: teamId,
+          teamName: 'Sector 122',
+          date: today.addDays(-days),
+          item: 'Sand',
+          categoryId: 'mat',
+          categoryName: 'Material',
+          amount: 9000,
+          supplier: 'Sharma',
+          byPhone: raviPhone,
+          byName: 'Ravi',
+          notes: [
+            AddedNote(
+              id: 'n0',
+              text: 'pay Friday',
+              byPhone: raviPhone,
+              byName: 'Ravi',
+              at: DateTime(2026, 12, 20),
+            ),
+          ],
+        );
+
+    testWidgets('pay later: pending, in no total and no money', (tester) async {
+      asSupervisor();
+      await open(tester);
+      expect(find.text('Nothing to pay'), findsOneWidget);
+      await tapText(tester, 'Add expense');
+      await tapText(tester, 'Pay later');
+      expect(find.text('Date the goods came'), findsOneWidget);
+      expect(find.text('Cash'), findsNothing);
+      expect(find.text('Add photo'), findsNothing);
+      await fill(tester, 'What was bought', 'Sand');
+      await fill(tester, 'Amount to pay', '9000');
+      await fill(tester, 'Shop or supplier (optional)', 'Sharma');
+      await choose(tester, 'Category', 'Material');
+      await tapText(tester, 'Save to pay later');
+      expect(
+        find.text('Save ₹9,000 to pay later, for Sector 122?'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('from Sharma'), findsOneWidget);
+      await tapText(tester, 'Save');
+
+      expect(repo.expenses, isEmpty);
+      final p = repo.pending.single;
+      expect(
+        (p.teamId, p.amount, p.date, p.byPhone),
+        ('team-1', 9000, today, raviPhone),
+      );
+      expect(find.textContaining('Saved as pending'), findsOneWidget);
+      expect(find.text('1 to pay · ₹9,000'), findsOneWidget);
+      expect(find.text('0 expenses'), findsOneWidget);
+      expect(find.text('₹0 with you'), findsNothing);
+    });
+
+    testWidgets('a supervisor marks it as paid: an expense from that day', (
+      tester,
+    ) async {
+      asSupervisor();
+      repo.pending.add(sand());
+      await open(tester);
+      await tapText(tester, 'Pending payments');
+      expect(find.textContaining('came 3 days ago'), findsOneWidget);
+      await tapText(tester, 'Sand');
+      expect(find.textContaining('pay Friday'), findsOneWidget);
+      await tapText(tester, 'Mark as paid');
+      await fill(tester, 'Amount paid', '8800');
+      await tapText(tester, 'Cash');
+      await tap(tester, find.widgetWithText(FilledButton, 'Mark as paid'));
+      expect(find.text('Mark ₹8,800 as paid?'), findsOneWidget);
+      expect(
+        find.textContaining('It was ₹9,000 when the goods came'),
+        findsOneWidget,
+      );
+      await tapText(tester, 'Save');
+
+      expect(repo.pending, isEmpty);
+      final e = repo.expenses.single;
+      expect(
+        (e.id, e.date, e.received, e.amount),
+        ('p1', today, today.addDays(-3), 8800),
+      );
+      expect(
+        (e.paidByPhone, e.method, e.supplier),
+        (raviPhone, PaymentMethod.cash, 'Sharma'),
+      );
+      expect(e.notes.single.text, 'pay Friday');
+      expect(find.textContaining('Marked as paid'), findsOneWidget);
+      expect(find.text('Nothing to pay'), findsOneWidget);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing to pay'), findsOneWidget);
+      expect(find.text('₹8,800 to be paid to you'), findsOneWidget);
+      expect(find.text('1 expense'), findsOneWidget);
+      await tapText(tester, 'Sand');
+      expect(find.text('Date paid'), findsOneWidget);
+      expect(
+        find.text('${today.addDays(-3).longLabel}, entered by you'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the accountant pays it for the firm', (tester) async {
+      repo.pending.add(sand(teamId: 'team-2'));
+      await open(tester);
+      expect(find.text('1 to pay · ₹9,000'), findsOneWidget);
+      await tapText(tester, 'Pending payments');
+      expect(find.textContaining('Noida site · Material'), findsOneWidget);
+      await tapText(tester, 'Sand');
+      await tapText(tester, 'Mark as paid');
+      expect(find.text('Paid by the firm.'), findsOneWidget);
+      await tap(tester, find.widgetWithText(FilledButton, 'Mark as paid'));
+      expect(find.text('Mark ₹9,000 as paid?'), findsOneWidget);
+      expect(find.textContaining('It was'), findsNothing);
+      await tapText(tester, 'Save');
+      final e = repo.expenses.single;
+      expect((e.teamId, e.paidByPhone, e.amount), ('team-2', '', 9000));
+    });
+
+    testWidgets('see only can’t pay; the director deletes one', (tester) async {
+      repo.pending.add(sand());
+      people.perms = Perm.seeOnly;
+      await open(tester);
+      await tapText(tester, 'Pending payments');
+      expect(find.text('Pay later'), findsNothing);
+      await tapText(tester, 'Sand');
+      expect(find.text('Mark as paid'), findsNothing);
+      expect(find.byTooltip('Delete this pending payment'), findsNothing);
+
+      asDirector();
+      people.perms = Perm.accountant;
+      await tester.pumpWidget(const SizedBox());
+      await open(tester);
+      await tapText(tester, 'Pending payments');
+      await tapText(tester, 'Sand');
+      await tap(tester, find.byTooltip('Delete this pending payment'));
+      await tapText(tester, 'Delete');
+      expect(repo.pending, isEmpty);
+      expect(repo.expenses, isEmpty);
+      expect(find.text('Pending payment deleted.'), findsOneWidget);
+    });
+
+    testWidgets('in the Excel file, on a sheet of its own', (tester) async {
+      asSupervisor();
+      repo.pending.add(sand());
+      await open(tester);
+      await tap(tester, find.byTooltip('Share as Excel'));
+      expect(shared.single, startsWith('Sector 122 expenses '));
+    });
+  });
+
   testWidgets('a team’s page: filter by category, and share', (tester) async {
     asSupervisor();
     repo.categories.add(const ExpenseCategory(id: 'food', name: 'Food'));
@@ -571,6 +727,21 @@ void main() {
   testWidgets('every page fits a small phone', (tester) async {
     asDirector();
     repo.rentals.add(rental());
+    repo.pending.add(
+      PendingExpense(
+        id: 'p1',
+        teamId: 'team-1',
+        teamName: 'Sector 122',
+        date: today.addDays(-40),
+        item: 'Sand',
+        categoryId: 'mat',
+        categoryName: 'Material',
+        amount: 1234567.89,
+        supplier: 'A supplier with a long name, Sector 63',
+        byPhone: raviPhone,
+        byName: 'Ravi',
+      ),
+    );
     repo.expenses.add(
       expense(
         'Cement and a very long description of what was bought for it',
@@ -587,6 +758,8 @@ void main() {
       ['Sector 122', 'Rentals', 'Mixer', 'End rental'],
       ['Sector 122', 'Rentals', 'Add rental'],
       ['Supervisor balance', 'Ravi', 'Give money'],
+      ['Pending payments', 'Sand', 'Mark as paid'],
+      ['Sector 122', 'Add expense', 'Pay later'],
     ]) {
       await tester.pumpWidget(const SizedBox());
       await open(tester, size: phone);

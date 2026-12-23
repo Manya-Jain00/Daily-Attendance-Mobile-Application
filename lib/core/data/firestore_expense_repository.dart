@@ -44,6 +44,8 @@ class FirestoreExpenseRepository implements ExpenseRepository {
       _collection('rentals');
   CollectionReference<Map<String, dynamic>> get _money =>
       _collection('supervisorMoney');
+  CollectionReference<Map<String, dynamic>> get _pending =>
+      _collection('pendingExpenses');
 
   @override
   String get myPhone => user.phone;
@@ -186,6 +188,69 @@ class FirestoreExpenseRepository implements ExpenseRepository {
               ..delete(_expenses.doc(expense.id)))
             .commit(),
   );
+
+  // ---- Pending payments ----------------------------------------------------------
+
+  @override
+  Stream<List<PendingExpense>> watchPending({String? teamId}) => _watch(
+    _forTeams(_pending, teamId),
+    PendingExpense.fromMap,
+    PendingExpense.oldestFirst,
+  );
+
+  @override
+  Stream<PendingExpense?> watchPendingOne(String id) => friendlyErrors(
+    _pending.doc(id).snapshots().map((d) {
+      final data = d.data();
+      return data == null
+          ? null
+          : PendingExpense.fromMap(d.id, plainData(data));
+    }),
+  );
+
+  @override
+  Future<void> addPending(ExpenseDraft draft) =>
+      guardFirestore(() => _pending.add({...draft.toMap(), ..._stamp()}));
+
+  /// Its notes are copied as saved (the rules check they are the same), so
+  /// it is read afresh first.
+  @override
+  Future<void> payPending(
+    PendingExpense pending,
+    ExpenseDraft paid, {
+    Uint8List? bill,
+  }) => guardFirestore(() async {
+    final now = await _pending
+        .doc(pending.id)
+        .get(const GetOptions(source: Source.server));
+    final data = now.data();
+    if (data == null) {
+      throw const DataFailure('This was already marked as paid, or deleted.');
+    }
+    final ref = _expenses.doc(pending.id);
+    final batch = _db.batch()
+      ..set(ref, {
+        ...paid.toMap(),
+        'received': data['date'] as Object,
+        'receivedByPhone': data['byPhone'] as Object,
+        'receivedByName': data['byName'] as Object,
+        if (data['notes'] case final Object notes) 'notes': notes,
+        if (data['lastNoteId'] case final Object id) 'lastNoteId': id,
+        if (bill != null) 'bill': true,
+        ..._stamp(),
+      })
+      ..delete(now.reference);
+    if (bill != null) batch.set(_bills.doc(ref.id), _billData(bill));
+    await batch.commit();
+  });
+
+  @override
+  Future<void> addPendingNote(String id, String text) =>
+      _addNote(_pending.doc(id), text);
+
+  @override
+  Future<void> deletePending(String id) =>
+      guardFirestore(() => _pending.doc(id).delete());
 
   // ---- Categories ------------------------------------------------------------
 

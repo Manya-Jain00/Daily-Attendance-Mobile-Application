@@ -69,6 +69,18 @@ const expense = (phone, extra = {}) => ({
   ...extra,
 });
 
+const pending = (phone, extra = {}) => ({
+  teamId: 't1',
+  teamName: 'Sector 122',
+  date: day(),
+  item: 'Sand',
+  categoryId: 'mat',
+  categoryName: 'Material',
+  amount: 9000,
+  ...by(phone),
+  ...extra,
+});
+
 const paidBy = (phone) => ({ paidByPhone: phone, paidByName: 'Payer' });
 
 const rental = (phone, extra = {}) => ({
@@ -187,6 +199,18 @@ beforeEach(async () => {
     batch.set(c1('supervisorMoney', 'm1')(db), { ...money(P.boss), ...old(P.boss) });
     batch.set(c1('supervisorMoney', 'm2')(db), {
       ...money(P.boss, { supervisorPhone: P.kiran }), ...old(P.boss),
+    });
+    // Goods got, to pay later: p1 with a note, p3 of Kiran's team, phid
+    // under a category hidden since.
+    batch.set(c1('pendingExpenses', 'p1')(db), {
+      ...pending(P.ravi, { date: day(-3) }), ...old(P.ravi),
+      notes: { n0: { text: 'pay Friday', ...old(P.ravi) } }, lastNoteId: 'n0',
+    });
+    batch.set(c1('pendingExpenses', 'p3')(db), {
+      ...pending(P.kiran, { teamId: 't3' }), ...old(P.kiran),
+    });
+    batch.set(c1('pendingExpenses', 'phid')(db), {
+      ...pending(P.ravi, { categoryId: 'hid' }), ...old(P.ravi),
     });
     await batch.commit();
   });
@@ -570,4 +594,150 @@ test('designations can be given the four rights', async () => {
   );
   await assertFails(save(['expenses.delete']));
   await assertFails(save(['expenses.add'], 'supervisor'));
+});
+
+describe('pending payments', () => {
+  // Read as the rules see it once seeded: notes keep their saved time.
+  const seeded = async (id) => {
+    let data;
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      data = (await getDoc(c1('pendingExpenses', id)(ctx.firestore()))).data();
+    });
+    return data;
+  };
+
+  // The expense it becomes, as the app saves it.
+  const paidFrom = (p, phone, extra = {}) => {
+    const data = {
+      teamId: p.teamId,
+      teamName: p.teamName,
+      date: day(),
+      item: p.item,
+      categoryId: p.categoryId,
+      categoryName: p.categoryName,
+      amount: 8800,
+      received: p.date,
+      receivedByPhone: p.byPhone,
+      receivedByName: p.byName,
+      ...(p.notes ? { notes: p.notes, lastNoteId: p.lastNoteId } : {}),
+      ...by(phone),
+    };
+    return { ...data, ...extra };
+  };
+
+  const pay = (phone, id, data, { remove = true } = {}) => {
+    const db = as(phone);
+    const batch = writeBatch(db).set(c1('expenses', id)(db), data);
+    if (remove) batch.delete(c1('pendingExpenses', id)(db));
+    return batch.commit();
+  };
+
+  test('added like expenses: supervisors for their own teams', async () => {
+    await assertSucceeds(add(P.ravi, 'pendingExpenses', pending(P.ravi)));
+    await assertFails(
+      add(P.ravi, 'pendingExpenses', pending(P.ravi, { teamId: 't3' })),
+    );
+    for (const phone of [P.acct, P.boss]) {
+      await assertSucceeds(
+        add(phone, 'pendingExpenses', pending(phone, { teamId: 't3' })),
+      );
+    }
+    for (const phone of [P.viewer, P.hr, P.off, P.boss2]) {
+      await assertFails(add(phone, 'pendingExpenses', pending(phone)));
+    }
+    await assertSucceeds(
+      add(P.ravi, 'pendingExpenses', pending(P.ravi, {
+        quantity: 3, unit: 'trolleys', supplier: 'Sharma', billNo: 'C-7',
+        note: 'challan only',
+      })),
+    );
+  });
+
+  test('a pending one must be valid, with no payer or method', async () => {
+    const bad = [
+      { amount: 0 }, { date: day(3) }, { item: '' }, { teamId: 'nope' },
+      { categoryId: 'hid' }, { categoryId: 'del' }, { method: 'cash' },
+      { ...paidBy(P.ravi) }, { bill: true }, { rentalId: 'r1' },
+      { received: day() }, { byPhone: P.boss }, { extra: 1 },
+    ];
+    for (const extra of bad) {
+      await assertFails(add(P.ravi, 'pendingExpenses', pending(P.ravi, extra)));
+    }
+  });
+
+  test('who reads them', async () => {
+    for (const phone of [P.boss, P.acct, P.viewer]) {
+      await assertSucceeds(getDocs(at(as(phone), 'pendingExpenses')));
+    }
+    for (const phone of [P.hr, P.off, P.boss2, P.ravi]) {
+      await assertFails(getDocs(at(as(phone), 'pendingExpenses')));
+    }
+    const ask = (phone, ...conditions) =>
+      getDocs(query(at(as(phone), 'pendingExpenses'), ...conditions));
+    await assertSucceeds(ask(P.ravi, where('teamId', 'in', ['t1', 't2'])));
+    await assertFails(ask(P.ravi, where('teamId', 'in', ['t1', 't3'])));
+    await assertSucceeds(getDoc(c1('pendingExpenses', 'p1')(as(P.ravi))));
+    await assertFails(getDoc(c1('pendingExpenses', 'p3')(as(P.ravi))));
+    await assertSucceeds(getDoc(c1('pendingExpenses', 'gone')(as(P.ravi))));
+  });
+
+  test('never changed; notes are only added', async () => {
+    const ref = c1('pendingExpenses', 'p1');
+    await assertFails(updateDoc(ref(as(P.ravi)), { amount: 1 }));
+    await assertFails(updateDoc(ref(as(P.boss)), { date: day() }));
+    await assertSucceeds(updateDoc(ref(as(P.ravi)), note(P.ravi, 'n1')));
+    await assertFails(updateDoc(ref(as(P.kiran)), note(P.kiran, 'n2')));
+  });
+
+  test('marked as paid: the expense under its ID, and it goes in one write', async () => {
+    const p = await seeded('p1');
+    // By the supervisor, off their balance, a few days after the goods came.
+    await assertSucceeds(pay(P.ravi, 'p1', paidFrom(p, P.ravi, {
+      ...paidBy(P.ravi), method: 'cash', billNo: 'B-1',
+    })));
+    // Only once.
+    await assertFails(pay(P.ravi, 'p1', paidFrom(p, P.ravi)));
+  });
+
+  test('the accountant pays for the firm, also under a category hidden since', async () => {
+    await assertSucceeds(pay(P.acct, 'phid', paidFrom(await seeded('phid'), P.acct)));
+    await assertSucceeds(pay(P.acct, 'p3', paidFrom(await seeded('p3'), P.acct)));
+  });
+
+  test('paying must match what was pending', async () => {
+    const p = await seeded('p1');
+    const bad = [
+      { item: 'Gravel' }, { teamId: 't2' }, { categoryId: 'hid' },
+      { received: day(-4) }, { date: day(-4) }, { receivedByName: 'Other' },
+      { receivedByPhone: P.kiran }, { notes: {} }, { lastNoteId: 'x' },
+      { rentalId: 'r1' }, { ...paidBy(P.kiran) },
+    ];
+    for (const extra of bad) {
+      await assertFails(pay(P.ravi, 'p1', paidFrom(p, P.ravi, extra)));
+    }
+    const noNotes = paidFrom(p, P.ravi);
+    delete noNotes.notes;
+    delete noNotes.lastNoteId;
+    await assertFails(pay(P.ravi, 'p1', noNotes));
+    // Not of a team that isn't theirs, nor kept pending as well.
+    await assertFails(pay(P.ravi, 'p3', paidFrom(await seeded('p3'), P.ravi)));
+    await assertFails(pay(P.ravi, 'p1', paidFrom(p, P.ravi), { remove: false }));
+    // Under another ID, or with no pending one.
+    await assertFails(pay(P.ravi, 'p9', paidFrom(p, P.ravi)));
+  });
+
+  test('the received fields are only for one that was pending', async () => {
+    for (const extra of [
+      { received: day() }, { receivedByName: 'Ravi' }, { notes: {} },
+    ]) {
+      await assertFails(add(P.ravi, 'expenses', expense(P.ravi, extra)));
+    }
+  });
+
+  test('only director access deletes one, except by paying it', async () => {
+    for (const phone of [P.ravi, P.acct, P.viewer, P.boss2]) {
+      await assertFails(deleteDoc(c1('pendingExpenses', 'p1')(as(phone))));
+    }
+    await assertSucceeds(deleteDoc(c1('pendingExpenses', 'p1')(as(P.boss))));
+  });
 });

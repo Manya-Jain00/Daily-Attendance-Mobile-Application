@@ -861,7 +861,7 @@ Asked for 2026-12-21; **built 2026-12-21 and live in the browser version the sam
 - Supervisors add expenses for their own teams; the Accountant set and director access for any team
 - A bill photo is optional. Expenses without one show "No bill"
 - The Accountant set and director access record money given to supervisors
-- Goods bought from shops on credit are left out completely
+- Goods bought from shops on credit are left out completely (changed 2026-12-23: they can now be saved as **pending payments**, below)
 - Supervisors add rentals for their own teams and record payments; only the Accountant set and director access end one or change its rent
 - A deposit is only noted on the rental, not counted as an expense
 - No alert for unpaid rent; it shows in the app
@@ -984,6 +984,27 @@ Custom access gets four new rights, for all teams and supervisors: **Team expens
 
 **Later, if wanted:** approval by the director, splitting one bill between teams, and wages and expenses together as a team's total cost.
 
+**Additions after the release** (2026-12-23). They build on team expenses rather than adding a new part of the app, so they are kept here rather than as phases of their own.
+
+#### Added 2026-12-23: pending payments (goods got, paid later)
+Asked for 2026-12-23; built 2026-12-23. A supervisor sometimes takes goods from a shop and pays later. Every expense counted as paid on its date, so either it came off their money before they had paid, or nothing showed what was owed until then.
+
+**Decided 2026-12-23:** a pending purchase counts **only once it is paid**, on the day it was paid.
+
+- [x] **Paid now / Pay later** at the top of Add expense (Paid now to begin with). Pay later asks the date the goods came, what was bought, category, amount to pay, and optionally quantity, shop or supplier, bill number and a note. No payment method or bill photo yet: they are asked when it is paid
+- [x] A pending purchase is **in no total, category, Excel expense sheet or supervisor's balance** until it is paid
+- [x] **Pending payments** card on the main Team expenses page (all teams) and on each team's page: "Nothing to pay" or "2 to pay · ₹12,400". It opens the list, the longest waiting first, with the team (under All teams), category, supplier and "came 3 days ago", the total to pay, and a **Pay later** button to add one
+- [x] **Mark as paid** on a pending purchase (supervisors of that team, the Accountant set and director access): date paid (not before the goods came, not in the future), amount paid (filled in, and can be changed if the final bill differs), payment method, bill number and bill photo. It is shown before saving. It then becomes an ordinary expense on the **day it was paid**, paid by **whoever marks it**, as for any expense: a supervisor's comes off their balance, the accountant's or director's is paid by the firm. It leaves the pending list
+- [x] The expense shows **Date paid** and **Goods came** (the date and who entered it then), and "goods came 20 Dec" in the list. Notes added while pending go with it
+- [x] **No changes** while pending, as for expenses: notes are added, and only director access deletes one entered by mistake
+- [x] Excel: a **Pending payments** sheet (when anything is pending) with each one, the days waiting and the total to pay. On the expense sheets, Paid by says "(goods came …)" for one paid later
+- [x] Data: `companies/{id}/pendingExpenses`, the same fields as an expense without payer, method or bill. Marking as paid saves the expense **under the same ID**, with `received`, `receivedByPhone`, `receivedByName` and the notes, and deletes the pending one **in the same write**, so it can't be paid twice or stay pending once paid
+- [x] Security rules: read and add like expenses (supervisors only their own teams); only notes are added; the paid expense must match the pending one (team, item, category, the day the goods came and who entered them, the notes), paid on or after that day, and the pending one must go in the same write; only director access deletes otherwise. Added to the exceptions in the last rule and to the list deleted with the company. Rules tests (9 new, all 208 pass) and app tests (5 new, all 390 pass, 2026-12-23)
+- [ ] Check on the emulator and in the browser version
+- [ ] Rules deployed (`firebase deploy --only firestore:rules`). Apps without it aren't affected: they never read or write `pendingExpenses`
+- [ ] Browser version published
+- [ ] Release: in the next APK
+
 ### Phase 25: Lock a pay period and mark workers paid
 Asked for 2026-12-21; **built 2026-12-21; the rules and the reminder are live, the app isn't released yet**. Two things for each pay period (the 1st–15th, and the 16th–end of the month):
 - **Mark as paid:** the app works out Balance to pay, but doesn't record that it was paid. It will keep the amount, date and method for each worker
@@ -1098,7 +1119,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 21   ← machinery chat (built)
                                         → 22   ← reports for one team (built)
                                         → 23   ← one worker's Excel file (built)
-                                        → 24   ← team expenses and rentals (live in the browser version; APK 1.3.0 built)
+                                        → 24   ← team expenses and rentals (live in the browser version; APK 1.3.0 built; pending payments added 2026-12-23)
                                         → 25   ← lock a pay period and mark workers paid (live in the browser version; APK 1.3.0 built)
 ```
 

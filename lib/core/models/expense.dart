@@ -27,7 +27,8 @@ enum PaymentMethod {
 /// [notes], and director access deletes a wrong one so it can be entered
 /// again. Separate from advances: it never changes Dihadi or pay.
 ///
-/// A rental's payment is an ordinary expense too, with [rentalId].
+/// A rental's payment is an ordinary expense too, with [rentalId], and so is
+/// a [PendingExpense] once it is paid, with [received].
 class Expense {
   const Expense({
     required this.id,
@@ -49,6 +50,9 @@ class Expense {
     this.hasBill = false,
     this.rentalId = '',
     this.rentalPeriod,
+    this.received,
+    this.receivedByPhone = '',
+    this.receivedByName = '',
     required this.byPhone,
     required this.byName,
     this.at,
@@ -100,6 +104,14 @@ class Expense {
   final Day? rentalPeriod;
 
   bool get isRent => rentalId.isNotEmpty;
+
+  /// Bought to pay later: the day the goods came, and who entered it then
+  /// ([PendingExpense]). It still counts on [date], the day it was paid.
+  final Day? received;
+  final String receivedByPhone;
+  final String receivedByName;
+
+  bool get wasPending => received != null;
 
   final String byPhone;
   final String byName;
@@ -155,6 +167,9 @@ class Expense {
       hasBill: data['bill'] == true,
       rentalId: _string(data['rentalId']),
       rentalPeriod: _day(data['rentalPeriod']),
+      received: _day(data['received']),
+      receivedByPhone: _string(data['receivedByPhone']),
+      receivedByName: _string(data['receivedByName']),
       byPhone: byPhone,
       byName: _string(data['byName']),
       at: at is DateTime ? at : null,
@@ -245,6 +260,140 @@ class ExpenseDraft {
   };
 }
 
+// ---- Pending payments ----------------------------------------------------------
+
+/// Goods a team got but hasn't paid for yet, to be paid later, kept in
+/// `companies/{id}/pendingExpenses`. It isn't an expense: it is in no total
+/// and no supervisor's balance until it is marked as paid. Then it becomes an
+/// ordinary [Expense] under the same ID, dated the day it was paid and paid
+/// by whoever marks it, and this entry goes in the same write. Never changed
+/// otherwise: notes are added (they go with it), and director access deletes
+/// a wrong one.
+class PendingExpense {
+  const PendingExpense({
+    required this.id,
+    required this.teamId,
+    required this.teamName,
+    required this.date,
+    required this.item,
+    required this.categoryId,
+    required this.categoryName,
+    required this.amount,
+    this.quantity,
+    this.unit = '',
+    this.supplier = '',
+    this.billNo = '',
+    this.note = '',
+    required this.byPhone,
+    required this.byName,
+    this.at,
+    this.notes = const [],
+  });
+
+  final String id;
+  final String teamId;
+  final String teamName;
+
+  /// The day the goods came.
+  final Day date;
+  final String item;
+  final String categoryId;
+  final String categoryName;
+
+  /// ₹ to pay, as known then. The amount paid can differ.
+  final double amount;
+  final double? quantity;
+  final String unit;
+  final String supplier;
+  final String billNo;
+  final String note;
+  final String byPhone;
+  final String byName;
+  final DateTime? at;
+
+  /// Oldest first.
+  final List<AddedNote> notes;
+
+  String get quantityText => quantity == null
+      ? ''
+      : [numberText(quantity!), if (unit.isNotEmpty) unit].join(' ');
+
+  /// Days since the goods came: 0 the same day.
+  int daysWaiting(Day today) => today.daysSince(date);
+
+  static PendingExpense? fromMap(String id, Map<String, dynamic> data) {
+    final date = _day(data['date']);
+    final amount = data['amount'];
+    final teamId = data['teamId'];
+    final byPhone = data['byPhone'];
+    if (date == null ||
+        amount is! num ||
+        teamId is! String ||
+        byPhone is! String) {
+      return null;
+    }
+    final quantity = data['quantity'];
+    final at = data['at'];
+    return PendingExpense(
+      id: id,
+      teamId: teamId,
+      teamName: _string(data['teamName'], teamId),
+      date: date,
+      item: _string(data['item']),
+      categoryId: _string(data['categoryId']),
+      categoryName: _string(data['categoryName']),
+      amount: amount.toDouble(),
+      quantity: quantity is num ? quantity.toDouble() : null,
+      unit: _string(data['unit']),
+      supplier: _string(data['supplier']),
+      billNo: _string(data['billNo']),
+      note: _string(data['note']),
+      byPhone: byPhone,
+      byName: _string(data['byName']),
+      at: at is DateTime ? at : null,
+      notes: AddedNote.listFrom(data['notes']),
+    );
+  }
+
+  /// The longest waiting first.
+  static int oldestFirst(PendingExpense a, PendingExpense b) {
+    final byDate = a.date.compareTo(b.date);
+    return byDate != 0 ? byDate : _oldestAt(a.at, b.at);
+  }
+
+  static double total(Iterable<PendingExpense> pending) =>
+      roundMoney(pending.fold(0.0, (s, p) => s + p.amount));
+
+  /// The expense it becomes, paid on [date] by [paidByPhone] (empty for the
+  /// firm). The rest is as it was, except what is given here.
+  ExpenseDraft paid({
+    required Day date,
+    required double amount,
+    String paidByPhone = '',
+    String paidByName = '',
+    PaymentMethod? method,
+    required String billNo,
+  }) => ExpenseDraft(
+    teamId: teamId,
+    teamName: teamName,
+    date: date,
+    item: item,
+    categoryId: categoryId,
+    categoryName: categoryName,
+    amount: amount,
+    paidByPhone: paidByPhone,
+    paidByName: paidByName,
+    quantity: quantity,
+    unit: unit,
+    supplier: supplier,
+    billNo: billNo,
+    method: method,
+    note: note,
+  );
+}
+
+int _oldestAt(DateTime? a, DateTime? b) => oldestFirst(a, b);
+
 // ---- Categories ------------------------------------------------------------
 
 /// What expenses are grouped by, one list for the whole firm
@@ -312,7 +461,8 @@ class ExpenseNames {
   /// Team ID to its current name. A deleted team isn't in it.
   final Map<String, String> teams;
 
-  String category(Expense e) => _categories[e.categoryId] ?? e.categoryName;
+  String category(Expense e) => categoryOf(e.categoryId, e.categoryName);
+  String categoryOf(String id, String saved) => _categories[id] ?? saved;
   String team(Expense e) => teamOf(e.teamId, e.teamName);
   String teamOf(String id, String saved) => teams[id] ?? saved;
 }

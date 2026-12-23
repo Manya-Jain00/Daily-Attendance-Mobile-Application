@@ -442,6 +442,7 @@ class FirestoreCompanyRepository implements CompanyRepository {
     'expenseCategories',
     'rentals',
     'supervisorMoney',
+    'pendingExpenses',
   ];
 
   @override
