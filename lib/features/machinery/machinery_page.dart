@@ -815,6 +815,9 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
             key: ValueKey(p.billId),
             purchase: p,
             kindId: k.id,
+            machineName: k.name,
+            boughtAfter: k.bought - p.quantity,
+            inStore: stock.inStore,
             repository: _repo,
           ),
         heading('History'),
@@ -829,12 +832,16 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
 }
 
 /// One purchase: how many, when, the price, the supplier, who entered it
-/// and its bill (added here when it has none).
+/// and its bill (added here when it has none). Director access deletes one
+/// added with Buy more by mistake (Phase 27).
 class _PurchaseCard extends StatefulWidget {
   const _PurchaseCard({
     super.key,
     required this.purchase,
     required this.kindId,
+    required this.machineName,
+    required this.boughtAfter,
+    required this.inStore,
     required this.repository,
   });
 
@@ -843,7 +850,22 @@ class _PurchaseCard extends StatefulWidget {
   /// The kind it is shown under; when it was saved on another entry
   /// (joined into it), that entry's ID is shown.
   final String kindId;
+  final String machineName;
+
+  /// How many the kind counts once this purchase is deleted.
+  final int boughtAfter;
+
+  /// How many of the kind are in the store now.
+  final int inStore;
   final EmployeeRepository repository;
+
+  /// Director access, for a Buy more purchase saved on the kind's own
+  /// entry: the first purchase is the entry itself, and the rules refuse
+  /// one saved on an entry joined into it.
+  bool get canDelete =>
+      repository.isDirector &&
+      !purchase.isFirst &&
+      purchase.machineId == kindId;
 
   @override
   State<_PurchaseCard> createState() => _PurchaseCardState();
@@ -868,6 +890,53 @@ class _PurchaseCardState extends State<_PurchaseCard> {
     }
   }
 
+  Future<void> _delete() async {
+    final p = widget.purchase;
+    final what = '${p.quantity} bought on ${p.date.longLabel}';
+    if (widget.inStore < p.quantity) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text("Can't delete this purchase yet"),
+          content: Text(
+            '$what, but only ${widget.inStore} '
+            '${widget.inStore == 1 ? 'is' : 'are'} in the store: the others '
+            'are out, lost or broken. Record ${p.quantity - widget.inStore} '
+            'more as returned to the store first, or check whether the '
+            'issue entries are right.',
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final hasBill = await _bill.catchError((Object _) => null) != null;
+    if (!mounted) return;
+    final sure = await confirmDelete(
+      context,
+      title: 'Delete this purchase?',
+      message:
+          '$what, ${moneyText(p.totalPrice)}'
+          '${p.supplier.isEmpty ? '' : ' (${p.supplier})'}'
+          '${hasBill ? ', with its bill' : ''}. '
+          'For a purchase entered by mistake. ${widget.machineName} '
+          '(${widget.kindId}) will count ${widget.boughtAfter} bought. '
+          "This can't be undone.",
+    );
+    if (!sure || !mounted) return;
+    try {
+      await _repo.deleteMachinePurchase(p);
+      if (mounted) showMessage(context, 'Purchase deleted.');
+    } on DataFailure catch (e) {
+      if (mounted) showMessage(context, e.message);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -880,9 +949,22 @@ class _PurchaseCardState extends State<_PurchaseCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '${p.quantity} bought · ${p.date.longLabel}',
-              style: theme.textTheme.titleSmall,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${p.quantity} bought · ${p.date.longLabel}',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                if (widget.canDelete)
+                  IconButton(
+                    tooltip: 'Delete this purchase',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.delete_outline),
+                    onPressed: _delete,
+                  ),
+              ],
             ),
             Text(
               [

@@ -269,6 +269,12 @@ abstract class EmployeeRepository {
     Uint8List? bill,
   });
 
+  /// Deletes a purchase added with Buy more by mistake, with its bill
+  /// (Phase 27, director access only): its machine counts that many fewer.
+  /// Not the first purchase (that is deleting the entry), nor one saved on
+  /// an entry joined into another.
+  Future<void> deleteMachinePurchase(MachinePurchase purchase);
+
   /// Joins machine entry [machineId] into [intoId] (Phase 19, director
   /// access only): its purchases, issue entries and notes are counted
   /// there from now on. Can't be undone.

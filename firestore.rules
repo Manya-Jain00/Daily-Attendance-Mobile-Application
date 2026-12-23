@@ -1325,6 +1325,26 @@ service cloud.firestore {
             && after.bought == before.get('bought', before.quantity) + p.quantity;
         }
 
+        // Deleting a purchase added by mistake (Phase 27, director access):
+        // one Buy more purchase removed (lastRemovedPurchaseId names it), the
+        // others exactly as they were, and bought goes down by its quantity.
+        // The first purchase is the entry itself (deleting it is deleting
+        // the entry). Not on an entry joined into another: its machines are
+        // counted there.
+        function purchaseRemoved(before, after) {
+          let id = after.lastRemovedPurchaseId;
+          let removed = after.get('purchases', {})
+                          .diff(before.get('purchases', {}));
+          return after.diff(before).affectedKeys()
+                   .hasOnly(['purchases', 'lastRemovedPurchaseId', 'bought'])
+            && !('joinedInto' in before)
+            && id is string
+            && removed.removedKeys() == [id].toSet()
+            && removed.addedKeys().size() == 0
+            && removed.changedKeys().size() == 0
+            && after.bought == before.bought - before.purchases[id].quantity;
+        }
+
         // Joining (Phase 19, director access): this entry takes in
         // lastJoinedId, with the entries joined into that one, and counts
         // its machines; that entry says, in the same write, that it was
@@ -1364,7 +1384,8 @@ service cloud.firestore {
                               || purchaseAdded(resource.data, request.resource.data)))
           || (isDirectorOf(companyId)
               && (joinTakenIn(resource.data, request.resource.data)
-                  || joinedAway(resource.data, request.resource.data)));
+                  || joinedAway(resource.data, request.resource.data)
+                  || purchaseRemoved(resource.data, request.resource.data)));
         allow delete: if isDirectorOf(companyId);
       }
 

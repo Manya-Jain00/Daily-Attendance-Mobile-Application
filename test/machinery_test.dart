@@ -847,6 +847,84 @@ void main() {
 
     // ---- Phase 19: totals across purchases ------------------------------
 
+    group('deleting a purchase added by mistake', () {
+      // 50 jacks bought on 1 Oct, then the same purchase entered again.
+      Machine jacks({int bought = 100}) =>
+          machine('M-0008', name: 'Jack', quantity: 50, price: 85550).copyWith(
+            purchases: [
+              MachinePurchase(
+                id: 'p1',
+                machineId: 'M-0008',
+                quantity: 50,
+                date: Day(2026, 12, 22),
+                totalPrice: 85550,
+                supplier: 'Balaji Scaffolding',
+                byPhone: '+919800000009',
+                byName: 'Meena',
+              ),
+            ],
+            bought: bought,
+          );
+
+      testWidgets('director access deletes it; the count goes back', (
+        tester,
+      ) async {
+        repo
+          ..isAccountant = false
+          ..isDirector = true;
+        repo.machines.add(jacks());
+        repo.machineBills['M-0008~p1'] = png;
+        repo.machineIssues.add(issue('i1', machineId: 'M-0008', quantity: 50));
+        await openPage(tester);
+        await tap(tester, find.text('Jack · M-0008'));
+        expect(find.text('100 in 2 purchases'), findsOneWidget);
+        // Only the later purchase: the first one is the entry itself.
+        expect(find.byTooltip('Delete this purchase'), findsOneWidget);
+        await tap(tester, find.byTooltip('Delete this purchase'));
+        expect(find.text('Delete this purchase?'), findsOneWidget);
+        expect(
+          find.textContaining('Jack (M-0008) will count 50 bought'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Scaffolding), with its bill.'),
+          findsOneWidget,
+        );
+        await tap(tester, find.widgetWithText(FilledButton, 'Delete'));
+        expect(find.text('Purchase deleted.'), findsOneWidget);
+        final m = repo.machines.single;
+        expect(m.purchases, isEmpty);
+        expect(m.bought, 50);
+        expect(repo.machineBills.containsKey('M-0008~p1'), isFalse);
+        expect(repo.machineIssues, hasLength(1));
+        expect(find.text('Purchase'), findsOneWidget);
+        expect(find.byTooltip('Delete this purchase'), findsNothing);
+      });
+
+      testWidgets('not while too few are in the store', (tester) async {
+        repo
+          ..isAccountant = false
+          ..isDirector = true;
+        repo.machines.add(jacks());
+        repo.machineIssues.add(issue('i1', machineId: 'M-0008', quantity: 60));
+        await openPage(tester);
+        await tap(tester, find.text('Jack · M-0008'));
+        await tap(tester, find.byTooltip('Delete this purchase'));
+        expect(find.text("Can't delete this purchase yet"), findsOneWidget);
+        expect(find.textContaining('only 40 are in the store'), findsOneWidget);
+        await tap(tester, find.text('OK'));
+        expect(repo.machines.single.bought, 100);
+      });
+
+      testWidgets('only director access sees the button', (tester) async {
+        repo.machines.add(jacks());
+        await openPage(tester);
+        await tap(tester, find.text('Jack · M-0008'));
+        expect(find.text('100 in 2 purchases'), findsOneWidget);
+        expect(find.byTooltip('Delete this purchase'), findsNothing);
+      });
+    });
+
     testWidgets('Buy more adds a purchase under the same ID: 7 + 5 = 12', (
       tester,
     ) async {

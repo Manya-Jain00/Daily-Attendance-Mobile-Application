@@ -3287,6 +3287,51 @@ describe('machinery register (Phase 13)', () => {
     await assertFails(addIssue(ph.acct, { quantity: 20 }));
   });
 
+  // ---- Phase 27: deleting a purchase added by mistake ---------------------
+
+  /** Removes purchase `id` from M-0001, as the app writes it. */
+  const removePurchase = (phone, { id = 'p2', bought = 12, extra = {} } = {}) =>
+    updateDoc(c1('machines', 'M-0001')(as(phone)), {
+      [`purchases.${id}`]: deleteField(),
+      lastRemovedPurchaseId: id,
+      bought,
+      ...extra,
+    });
+
+  test('director access deletes a Buy more purchase; bought goes down by it', async () => {
+    await assertSucceeds(buyMore(ph.acct, { bill: bill(ph.acct) }));
+    await assertSucceeds(buyMore(ph.acct, { id: 'p2', bought: 19 }));
+    await assertFails(removePurchase(ph.acct));
+    await assertFails(removePurchase(ph.viewer));
+    await assertFails(removePurchase(ph.sup));
+    await assertFails(removePurchase(P.ceo2));
+    // bought must go down by exactly its quantity.
+    await assertFails(removePurchase(P.ceo1, { bought: 11 }));
+    await assertFails(removePurchase(P.ceo1, { bought: 19 }));
+    // A purchase that isn't there, or naming another than the one removed.
+    await assertFails(removePurchase(P.ceo1, { id: 'nope', bought: 19 }));
+    await assertFails(
+      updateDoc(c1('machines', 'M-0001')(as(P.ceo1)), {
+        'purchases.p2': deleteField(),
+        lastRemovedPurchaseId: 'p1',
+        bought: 12,
+      }),
+    );
+    // Nothing else changes with it.
+    await assertFails(removePurchase(P.ceo1, { extra: { name: 'Jack' } }));
+    await assertFails(removePurchase(P.ceo1, { extra: { 'purchases.p1.quantity': 5 } }));
+    await assertSucceeds(removePurchase(ph.partner));
+    await assertSucceeds(removePurchase(P.ceo1, { id: 'p1', bought: 5 }));
+    await assertSucceeds(deleteDoc(c1('machineBills', 'M-0001~p1')(as(P.ceo1))));
+    // The first purchase is the entry itself: no bought below it, and Buy
+    // more still works afterwards, counting from it.
+    await assertFails(
+      updateDoc(c1('machines', 'M-0001')(as(P.ceo1)), { quantity: deleteField(), bought: 0 }),
+    );
+    await assertSucceeds(buyMore(ph.acct, { id: 'p3', bought: 12 }));
+    await assertSucceeds(addIssue(ph.acct, { quantity: 12 }));
+  });
+
   test("a later purchase's bill: with it or later, for a real purchase only", async () => {
     await assertFails(buyMore(ph.acct, { bill: bill(ph.acct, 900 * 1024) }));
     await assertSucceeds(buyMore(ph.acct, { bill: bill(ph.acct) }));

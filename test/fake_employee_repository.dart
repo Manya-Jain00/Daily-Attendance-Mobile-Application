@@ -682,6 +682,22 @@ class FakeEmployeeRepository implements EmployeeRepository {
   }
 
   @override
+  Future<void> deleteMachinePurchase(MachinePurchase purchase) async {
+    _failIfAsked();
+    final i = machines.indexWhere((m) => m.id == purchase.machineId);
+    final m = machines[i];
+    machines[i] = m.copyWith(
+      purchases: [
+        for (final p in m.purchases)
+          if (p.id != purchase.id) p,
+      ],
+      bought: m.bought - purchase.quantity,
+    );
+    machineBills.remove(purchase.billId);
+    _changed();
+  }
+
+  @override
   Future<void> deleteMachine(MachineKind kind) async {
     final ids = kind.ids.toSet();
     machines.removeWhere((m) => ids.contains(m.id));

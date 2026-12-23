@@ -797,6 +797,31 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
     }),
   );
 
+  /// The purchase leaves the `purchases` map, `lastRemovedPurchaseId`
+  /// names it and `bought` goes down by its quantity, in a transaction so a
+  /// Buy more at the same moment still counts. Its bill goes in the same
+  /// write.
+  @override
+  Future<void> deleteMachinePurchase(MachinePurchase purchase) =>
+      guardFirestore(
+        () => transact(_db, (tx) async {
+          final ref = _machines.doc(purchase.machineId);
+          final data = (await tx.get(ref)).data();
+          final purchases = data?['purchases'];
+          if (purchase.isFirst ||
+              purchases is! Map ||
+              !purchases.containsKey(purchase.id)) {
+            throw const DataFailure('That purchase was already deleted.');
+          }
+          tx.update(ref, {
+            'purchases.${purchase.id}': FieldValue.delete(),
+            'lastRemovedPurchaseId': purchase.id,
+            'bought': _boughtOf(data) - purchase.quantity,
+          });
+          tx.delete(_machineBills.doc(purchase.billId));
+        }),
+      );
+
   /// Both entries in one transaction: [intoId] lists [machineId] (and the
   /// entries joined into it) and counts its machines; [machineId] says
   /// where it went. The rules check each side against the other.
