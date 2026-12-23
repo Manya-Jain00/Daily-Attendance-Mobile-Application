@@ -1048,7 +1048,8 @@ Asked for 2026-12-22; built 2026-12-22. Machines are issued to a supervisor (Pha
 - [x] Check on the emulator (2026-12-22, current code, local Firebase emulators with a made-up company, as the director): 3 machines, 2 supervisors, 3 teams and an entry with no team. The chips (All · Noida site · Office · Sector 122 · No team) each kept only their entries, with "5 machines out" or "Nothing out here now" (Office, all returned). By team showed Sector 122 (3 drills and 2 mixers, with Ravi, 5 out), Noida site (3 out) and No team (1 out), and tapping Noida site opened its entries. Then issued 2 mixers to Suresh for Office in the app: Office appeared in By team with 2 out, and the chip picked stayed when going to the Machines tab and back
 - [x] Check in the browser version (2026-12-22, current code in Chrome at phone width, local Firebase emulators, the same made-up company, as the director): the same chips and By team cards as on the emulator. Then recorded Noida site's last 3 drills as returned: its chip said "Nothing out here now" and it left By team, leaving Sector 122 (5 out) and No team (1 out). Not checked: Safari on an iPhone
 - [x] Found on the way and fixed (2026-12-22): in the **Returned to store / Lost / Broken** dialog, the "How many" box's label ran into the last line of the text above it (most visible in the browser version). A small gap now separates them, as in the Add a note dialog. Checked on the emulator (a return saved as before) and in the browser version (Returned and Broken)
-- [ ] Release: in the next APK and browser version
+- [x] Browser version published 2026-12-23 with Phase 27 (below)
+- [ ] Release: in the next APK
 
 ### Phase 27: Delete a purchase added by mistake
 Asked for 2026-12-22; built 2026-12-22. At the firm, 50 jacks bought on 1 October (M-0008) were entered again with **Buy more** on 22 December, so M-0008 counted 100. A purchase couldn't be changed or removed (Phase 19), and deleting the machine would remove everything, issue entries included.
@@ -1058,8 +1059,9 @@ Asked for 2026-12-22; built 2026-12-22. At the firm, 50 jacks bought on 1 Octobe
 - [x] **The store can't go below zero:** if fewer are in the store than the purchase's quantity, it says so ("only 40 are in the store … Record 10 more as returned to the store first") and deletes nothing
 - [x] Security rules (director access only; exactly one Buy more purchase removed, named in `lastRemovedPurchaseId`; `bought` goes down by exactly its quantity; nothing else changes; not on an entry joined away), rules tests (all 199 pass) and app tests (3 new, all 383 pass, 2026-12-22)
 - [x] Check on the emulator and in the browser version (2026-12-22, local Firebase emulators with the new rules, a made-up Jack entry like M-0008: 50 + 50, 50 out): deleted the 22 Dec purchase, Jack counted 50, 0 in store, 50 out, and its issue entry stayed. In the browser, with 10 more out it refused first ("only 40 are in the store"); after recording those 10 as returned it deleted and counted 50
-- [ ] **Deploy the rules first** (`firebase deploy --only firestore:rules`): the old rules refuse the delete. Apps without Phase 27 aren't affected by the new rules
-- [ ] Release: in the next APK and browser version
+- [x] **Rules deployed** 2026-12-23 (`firebase deploy --only firestore:rules`), from commit `81c8fb2`. Apps without Phase 27 aren't affected by the new rules
+- [x] **Browser version published** 2026-12-23 (`flutter build web --release`, `firebase deploy --only hosting`), from commit `81c8fb2`, still numbered 1.3.0, with Phases 26 and 27. The live site was checked to have both
+- [ ] Release: in the next APK
 - [ ] At the firm: the Director deletes the 22 Dec purchase of M-0008 (Balaji Scaffolding, ₹85,550). It needs at least 50 jacks in the store at that moment
 
 ### Milestones
@@ -1082,8 +1084,8 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 23   ← one worker's Excel file (built)
                                         → 24   ← team expenses and rentals (live in the browser version; APK 1.3.0 built)
                                         → 25   ← lock a pay period and mark workers paid (live in the browser version; APK 1.3.0 built)
-                                        → 26   ← machinery issued, team-wise (built)
-                                        → 27   ← delete a purchase added by mistake (built)
+                                        → 26   ← machinery issued, team-wise (live in the browser version)
+                                        → 27   ← delete a purchase added by mistake (live in the browser version)
 ```
 
 ---
