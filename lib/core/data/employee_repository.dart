@@ -270,9 +270,9 @@ abstract class EmployeeRepository {
   });
 
   /// Deletes a purchase added with Buy more by mistake, with its bill
-  /// (Phase 27, director access only): its machine counts that many fewer.
-  /// Not the first purchase (that is deleting the entry), nor one saved on
-  /// an entry joined into another.
+  /// (Phase 13, added 2026-12-22; director access only): its machine counts
+  /// that many fewer. Not the first purchase (that is deleting the entry),
+  /// nor one saved on an entry joined into another.
   Future<void> deleteMachinePurchase(MachinePurchase purchase);
 
   /// Joins machine entry [machineId] into [intoId] (Phase 19, director

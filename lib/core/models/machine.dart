@@ -337,8 +337,8 @@ class MachineKind {
     return null;
   }
 
-  /// Whether the Machines tab's search (Phase 28) finds this kind for
-  /// [query]: part of its name ("drill"), its ID ("M-0012", "m-12",
+  /// Whether the Machines tab's search (Phase 13, added 2026-12-23) finds
+  /// this kind for [query]: part of its name ("drill"), its ID ("M-0012", "m-12",
   /// "m12") or just its number ("12" or "0012" for M-0012, not M-0112).
   /// The IDs of entries joined into it count too: "M-0007" finds M-0003
   /// once M-0007 was joined into it. An empty query finds all.
@@ -608,7 +608,8 @@ class MachineIssue {
     return [...named, if (names.containsKey('')) (id: '', name: '')];
   }
 
-  /// What [issues] still have out, for each team or site noted (Phase 26):
+  /// What [issues] still have out, for each team or site noted (Phase 13, added
+  /// 2026-12-22):
   /// how many of each kind of machine and with which supervisors. A machine
   /// joined into another is counted under it ([machines]). Most out first;
   /// entries with no team noted last. Teams with nothing out are left out.
@@ -661,7 +662,7 @@ class MachineIssue {
 }
 
 /// What is still out for one team or site noted on issue entries (Phase
-/// 26), from [MachineIssue.outByTeam].
+/// 13, added 2026-12-22), from [MachineIssue.outByTeam].
 class TeamMachines {
   TeamMachines({required this.teamId, required this.teamName});
 

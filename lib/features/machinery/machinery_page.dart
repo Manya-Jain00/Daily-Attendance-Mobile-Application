@@ -208,7 +208,7 @@ class _RegisterPageState extends State<_RegisterPage> {
   }
 }
 
-/// Every kind of machine; the search box (Phase 28) finds one by name or
+/// Every kind of machine; the search box (added 2026-12-23) finds one by name or
 /// ID, and the In store button keeps only those with some in the store,
 /// not issued to anyone. Both can be used together.
 class _MachineList extends StatefulWidget {
@@ -348,7 +348,7 @@ class _MachineListState extends State<_MachineList>
 
 /// Every issue entry, newest first; those with machines still out on top.
 /// Team chips keep only one team's or site's entries; **By team** shows
-/// what is still out with each team (Phase 26).
+/// what is still out with each team (added 2026-12-22).
 class _IssueList extends StatefulWidget {
   const _IssueList({
     required this.repository,
@@ -866,7 +866,7 @@ class _MachineDetailPageState extends State<MachineDetailPage> {
 
 /// One purchase: how many, when, the price, the supplier, who entered it
 /// and its bill (added here when it has none). Director access deletes one
-/// added with Buy more by mistake (Phase 27).
+/// added with Buy more by mistake (added 2026-12-22).
 class _PurchaseCard extends StatefulWidget {
   const _PurchaseCard({
     super.key,

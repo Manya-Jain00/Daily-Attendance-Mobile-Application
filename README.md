@@ -569,6 +569,49 @@ How it works today: a supervisor buys a machine and tells the accountant; when a
 - [x] **No return date:** issues have no expected return date and no overdue warning (director, 2026-12-05)
 - Not included: machines broken while in the store (only those out with a supervisor can be marked lost or broken); a store keeper's own designation (the rights are ready for one)
 
+**Additions after the release** (2026-12-22 and 23). They build on the register rather than adding a new part of the app, so they are kept here rather than as phases of their own.
+
+#### Added 2026-12-22: machinery issued, team-wise
+Asked for 2026-12-22; built 2026-12-22. Machines are issued to a supervisor (Phase 18), and the team or site is noted only for information, so until now the Issued tab was one list of every entry, with no way to see what is at each site.
+
+- [x] **Team chips on the Issued tab:** All · each team or site noted on an entry (A to Z, by its name on its latest entry) · **No team** (entries issued with no team noted). A chip keeps only that team's entries, still "Out with supervisors" first, with "3 machines out" above them. The chip stays picked when going to the Machines tab and back
+- [x] **By team** (a switch at the top of the Issued tab, next to **Entries**): one card for each team with machines still out, most first, No team last. Each card shows how many of each machine are out ("3 × Drill machine · M-0001"), the supervisors who have them, and the total ("5 out"). Tapping a card opens that team's entries. Teams with nothing out aren't listed; with nothing out anywhere it says "Nothing out with any team now"
+- [x] A machine joined into another (Phase 19) is counted under the one it was joined into
+- [x] Nothing new is saved and the security rules don't change: it only arranges the entries already there. The supervisor's own page is unchanged
+- [x] App tests (2 new, all 380 pass, 2026-12-22)
+- [x] Check on the emulator (2026-12-22, current code, local Firebase emulators with a made-up company, as the director): 3 machines, 2 supervisors, 3 teams and an entry with no team. The chips (All · Noida site · Office · Sector 122 · No team) each kept only their entries, with "5 machines out" or "Nothing out here now" (Office, all returned). By team showed Sector 122 (3 drills and 2 mixers, with Ravi, 5 out), Noida site (3 out) and No team (1 out), and tapping Noida site opened its entries. Then issued 2 mixers to Suresh for Office in the app: Office appeared in By team with 2 out, and the chip picked stayed when going to the Machines tab and back
+- [x] Check in the browser version (2026-12-22, current code in Chrome at phone width, local Firebase emulators, the same made-up company, as the director): the same chips and By team cards as on the emulator. Then recorded Noida site's last 3 drills as returned: its chip said "Nothing out here now" and it left By team, leaving Sector 122 (5 out) and No team (1 out). Not checked: Safari on an iPhone
+- [x] Found on the way and fixed (2026-12-22): in the **Returned to store / Lost / Broken** dialog, the "How many" box's label ran into the last line of the text above it (most visible in the browser version). A small gap now separates them, as in the Add a note dialog. Checked on the emulator (a return saved as before) and in the browser version (Returned and Broken)
+- [x] Browser version published 2026-12-23, with the purchase delete (below)
+- [ ] Release: in the next APK
+
+#### Added 2026-12-22: delete a purchase added by mistake
+Asked for 2026-12-22; built 2026-12-22. At the firm, 50 jacks bought on 1 October (M-0008) were entered again with **Buy more** on 22 December, so M-0008 counted 100. A purchase couldn't be changed or removed (Phase 19), and deleting the machine would remove everything, issue entries included.
+
+- [x] **Delete this purchase** (a bin on the purchase's card, **director access only**): asks first ("50 bought on Tue, 22 Dec 2026, ₹85,550 (Balaji Scaffolding). For a purchase entered by mistake. Jack (M-0008) will count 50 bought. This can't be undone."), then removes that purchase and its bill. The machine's other purchases, its issue entries and its notes stay; the totals go down
+- [x] **Only a purchase added with Buy more.** The first purchase is the machine entry itself: removing it is deleting the machine, as now. Not on a purchase from an entry joined into another (shown "Entered as M-0007"), which is counted there
+- [x] **The store can't go below zero:** if fewer are in the store than the purchase's quantity, it says so ("only 40 are in the store … Record 10 more as returned to the store first") and deletes nothing
+- [x] Security rules (director access only; exactly one Buy more purchase removed, named in `lastRemovedPurchaseId`; `bought` goes down by exactly its quantity; nothing else changes; not on an entry joined away), rules tests (all 199 pass) and app tests (3 new, all 383 pass, 2026-12-22)
+- [x] Check on the emulator and in the browser version (2026-12-22, local Firebase emulators with the new rules, a made-up Jack entry like M-0008: 50 + 50, 50 out): deleted the 22 Dec purchase, Jack counted 50, 0 in store, 50 out, and its issue entry stayed. In the browser, with 10 more out it refused first ("only 40 are in the store"); after recording those 10 as returned it deleted and counted 50
+- [x] **Rules deployed** 2026-12-23 (`firebase deploy --only firestore:rules`), from commit `81c8fb2`. Apps without it aren't affected by the new rules
+- [x] **Browser version published** 2026-12-23 (`flutter build web --release`, `firebase deploy --only hosting`), from commit `81c8fb2`, still numbered 1.3.0, with Phases 26 and 27. The live site was checked to have both
+- [ ] Release: in the next APK
+- [ ] At the firm: the Director deletes the 22 Dec purchase of M-0008 (Balaji Scaffolding, ₹85,550). It needs at least 50 jacks in the store at that moment
+
+#### Added 2026-12-23: search the Machines tab
+Asked for 2026-12-23; built 2026-12-23. The Machines tab listed every kind of machine with only the In store button to narrow it, which gets slow once the register has dozens.
+
+- [x] **A search box** at the top of the Machines tab ("Search by name or ID"): the list narrows as you type. It finds part of a name ("drill" finds "Drill machine"), an ID ("M-0012", "m-12", "m12") or just the number ("12" or "0012" finds M-0012, not M-0112)
+- [x] A machine joined into another is found by its old ID too: "M-0007" finds M-0003 once M-0007 was joined into it
+- [x] **Works with In store:** both together keep machines that match and have some in the store. With nothing found it says so: 'No machine matches "saw".' (or "No machine in the store matches …")
+- [x] The search stays when going to the Issued tab and back; the X clears it
+- [x] Tapping a machine, a tab or the In store button closes the keyboard, so it doesn't come back over the list on the way back from a machine (found on the emulator)
+- [x] Nothing new is saved and the security rules don't change
+- [x] App tests (2 new, all 385 pass, 2026-12-23)
+- [x] Check on the emulator and in the browser version (2026-12-23, local Firebase emulators, a made-up company with Drill machine M-0001 (M-0005 joined into it), Mixer M-0002, Ladder M-0003, Jack M-0004 and "Mixer 12 inch" M-0012): "12" and "m-12" found only M-0012; "M-0005" found M-0001; "m4" found the jacks; "7" and "saw" said nothing matches; "mixer" with In store showed both mixers and "5 machines in the store"; the search stayed after opening a machine and after switching tabs; the X showed all five again
+- [x] **Browser version published** 2026-12-23 (`flutter build web --release`, `firebase deploy --only hosting`), from commit `e1dac73`, still numbered 1.3.0. The live site was checked to have the search
+- [ ] Release: in the next APK
+
 ### Phase 14: Browser version (for iPhone users)
 Planned 2026-12-08, **live 2026-12-12** at **https://daily-attendance-b1b1e.web.app**. One person in the firm uses an iPhone. An iPhone app would need a Mac and an Apple Developer account ($99 a year), and no-code builders like AppCreator24 make Android apps only and can't take this app's code. So the same Flutter code is built as a **web app** instead: the iPhone user opens the link in Safari and adds it to the home screen, so it opens like an app. Firebase Hosting is free at this size, and the Android APK stays as it is.
 
@@ -1037,47 +1080,6 @@ Custom access gets one new right, **Wage payments: Record, and add notes to them
 - [ ] On 1 January 2027, 10 AM: check on a real phone with director access that the reminder to lock 16–31 December arrives, and that tapping it opens that period
 - [x] Browser version published again as 1.3.0, 2026-12-22, from commit `b950b34`, with the description of Custom access fixed that day
 
-### Phase 26: Machinery issued, team-wise
-Asked for 2026-12-22; built 2026-12-22. Machines are issued to a supervisor (Phase 18), and the team or site is noted only for information, so until now the Issued tab was one list of every entry, with no way to see what is at each site.
-
-- [x] **Team chips on the Issued tab:** All · each team or site noted on an entry (A to Z, by its name on its latest entry) · **No team** (entries issued with no team noted). A chip keeps only that team's entries, still "Out with supervisors" first, with "3 machines out" above them. The chip stays picked when going to the Machines tab and back
-- [x] **By team** (a switch at the top of the Issued tab, next to **Entries**): one card for each team with machines still out, most first, No team last. Each card shows how many of each machine are out ("3 × Drill machine · M-0001"), the supervisors who have them, and the total ("5 out"). Tapping a card opens that team's entries. Teams with nothing out aren't listed; with nothing out anywhere it says "Nothing out with any team now"
-- [x] A machine joined into another (Phase 19) is counted under the one it was joined into
-- [x] Nothing new is saved and the security rules don't change: it only arranges the entries already there. The supervisor's own page is unchanged
-- [x] App tests (2 new, all 380 pass, 2026-12-22)
-- [x] Check on the emulator (2026-12-22, current code, local Firebase emulators with a made-up company, as the director): 3 machines, 2 supervisors, 3 teams and an entry with no team. The chips (All · Noida site · Office · Sector 122 · No team) each kept only their entries, with "5 machines out" or "Nothing out here now" (Office, all returned). By team showed Sector 122 (3 drills and 2 mixers, with Ravi, 5 out), Noida site (3 out) and No team (1 out), and tapping Noida site opened its entries. Then issued 2 mixers to Suresh for Office in the app: Office appeared in By team with 2 out, and the chip picked stayed when going to the Machines tab and back
-- [x] Check in the browser version (2026-12-22, current code in Chrome at phone width, local Firebase emulators, the same made-up company, as the director): the same chips and By team cards as on the emulator. Then recorded Noida site's last 3 drills as returned: its chip said "Nothing out here now" and it left By team, leaving Sector 122 (5 out) and No team (1 out). Not checked: Safari on an iPhone
-- [x] Found on the way and fixed (2026-12-22): in the **Returned to store / Lost / Broken** dialog, the "How many" box's label ran into the last line of the text above it (most visible in the browser version). A small gap now separates them, as in the Add a note dialog. Checked on the emulator (a return saved as before) and in the browser version (Returned and Broken)
-- [x] Browser version published 2026-12-23 with Phase 27 (below)
-- [ ] Release: in the next APK
-
-### Phase 27: Delete a purchase added by mistake
-Asked for 2026-12-22; built 2026-12-22. At the firm, 50 jacks bought on 1 October (M-0008) were entered again with **Buy more** on 22 December, so M-0008 counted 100. A purchase couldn't be changed or removed (Phase 19), and deleting the machine would remove everything, issue entries included.
-
-- [x] **Delete this purchase** (a bin on the purchase's card, **director access only**): asks first ("50 bought on Tue, 22 Dec 2026, ₹85,550 (Balaji Scaffolding). For a purchase entered by mistake. Jack (M-0008) will count 50 bought. This can't be undone."), then removes that purchase and its bill. The machine's other purchases, its issue entries and its notes stay; the totals go down
-- [x] **Only a purchase added with Buy more.** The first purchase is the machine entry itself: removing it is deleting the machine, as now. Not on a purchase from an entry joined into another (shown "Entered as M-0007"), which is counted there
-- [x] **The store can't go below zero:** if fewer are in the store than the purchase's quantity, it says so ("only 40 are in the store … Record 10 more as returned to the store first") and deletes nothing
-- [x] Security rules (director access only; exactly one Buy more purchase removed, named in `lastRemovedPurchaseId`; `bought` goes down by exactly its quantity; nothing else changes; not on an entry joined away), rules tests (all 199 pass) and app tests (3 new, all 383 pass, 2026-12-22)
-- [x] Check on the emulator and in the browser version (2026-12-22, local Firebase emulators with the new rules, a made-up Jack entry like M-0008: 50 + 50, 50 out): deleted the 22 Dec purchase, Jack counted 50, 0 in store, 50 out, and its issue entry stayed. In the browser, with 10 more out it refused first ("only 40 are in the store"); after recording those 10 as returned it deleted and counted 50
-- [x] **Rules deployed** 2026-12-23 (`firebase deploy --only firestore:rules`), from commit `81c8fb2`. Apps without Phase 27 aren't affected by the new rules
-- [x] **Browser version published** 2026-12-23 (`flutter build web --release`, `firebase deploy --only hosting`), from commit `81c8fb2`, still numbered 1.3.0, with Phases 26 and 27. The live site was checked to have both
-- [ ] Release: in the next APK
-- [ ] At the firm: the Director deletes the 22 Dec purchase of M-0008 (Balaji Scaffolding, ₹85,550). It needs at least 50 jacks in the store at that moment
-
-### Phase 28: Search the Machines tab
-Asked for 2026-12-23; built 2026-12-23. The Machines tab listed every kind of machine with only the In store button to narrow it, which gets slow once the register has dozens.
-
-- [x] **A search box** at the top of the Machines tab ("Search by name or ID"): the list narrows as you type. It finds part of a name ("drill" finds "Drill machine"), an ID ("M-0012", "m-12", "m12") or just the number ("12" or "0012" finds M-0012, not M-0112)
-- [x] A machine joined into another is found by its old ID too: "M-0007" finds M-0003 once M-0007 was joined into it
-- [x] **Works with In store:** both together keep machines that match and have some in the store. With nothing found it says so: 'No machine matches "saw".' (or "No machine in the store matches …")
-- [x] The search stays when going to the Issued tab and back; the X clears it
-- [x] Tapping a machine, a tab or the In store button closes the keyboard, so it doesn't come back over the list on the way back from a machine (found on the emulator)
-- [x] Nothing new is saved and the security rules don't change
-- [x] App tests (2 new, all 385 pass, 2026-12-23)
-- [x] Check on the emulator and in the browser version (2026-12-23, local Firebase emulators, a made-up company with Drill machine M-0001 (M-0005 joined into it), Mixer M-0002, Ladder M-0003, Jack M-0004 and "Mixer 12 inch" M-0012): "12" and "m-12" found only M-0012; "M-0005" found M-0001; "m4" found the jacks; "7" and "saw" said nothing matches; "mixer" with In store showed both mixers and "5 machines in the store"; the search stayed after opening a machine and after switching tabs; the X showed all five again
-- [x] **Browser version published** 2026-12-23 (`flutter build web --release`, `firebase deploy --only hosting`), from commit `e1dac73`, still numbered 1.3.0. The live site was checked to have the search
-- [ ] Release: in the next APK
-
 ### Milestones
 ```
 Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
@@ -1085,7 +1087,7 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                               → 8   ← live in the firm
                                    → 9   ← director's changes after the demo
                                         → 10 → 11 → 12   ← expanded scope (built and checked)
-                                        → 13   ← machinery register (built)
+                                        → 13   ← machinery register (built; team-wise view, purchase delete and search added 2026-12-22/23, live in the browser version)
                                         → 14   ← browser version for iPhone users (live)
                                         → 15   ← supervisor visits to several teams (built)
                                         → 16   ← borrowing a worker for some hours (built)
@@ -1098,9 +1100,6 @@ Phase 0 → 1 → 2 → 3 → 4 → 5   ← usable app (paper register replaced)
                                         → 23   ← one worker's Excel file (built)
                                         → 24   ← team expenses and rentals (live in the browser version; APK 1.3.0 built)
                                         → 25   ← lock a pay period and mark workers paid (live in the browser version; APK 1.3.0 built)
-                                        → 26   ← machinery issued, team-wise (live in the browser version)
-                                        → 27   ← delete a purchase added by mistake (live in the browser version)
-                                        → 28   ← search the Machines tab (live in the browser version)
 ```
 
 ---

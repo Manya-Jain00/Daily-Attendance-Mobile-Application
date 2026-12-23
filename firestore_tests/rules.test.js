@@ -3287,7 +3287,7 @@ describe('machinery register (Phase 13)', () => {
     await assertFails(addIssue(ph.acct, { quantity: 20 }));
   });
 
-  // ---- Phase 27: deleting a purchase added by mistake ---------------------
+  // ---- Phase 13, added 2026-12-22: deleting a purchase added by mistake --
 
   /** Removes purchase `id` from M-0001, as the app writes it. */
   const removePurchase = (phone, { id = 'p2', bought = 12, extra = {} } = {}) =>

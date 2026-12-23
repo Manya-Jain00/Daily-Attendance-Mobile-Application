@@ -1325,7 +1325,8 @@ service cloud.firestore {
             && after.bought == before.get('bought', before.quantity) + p.quantity;
         }
 
-        // Deleting a purchase added by mistake (Phase 27, director access):
+        // Deleting a purchase added by mistake (Phase 13, added 2026-12-22,
+        // director access):
         // one Buy more purchase removed (lastRemovedPurchaseId names it), the
         // others exactly as they were, and bought goes down by its quantity.
         // The first purchase is the entry itself (deleting it is deleting
