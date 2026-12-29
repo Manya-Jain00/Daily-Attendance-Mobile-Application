@@ -1121,6 +1121,10 @@ class FakeEmployeeRepository implements EmployeeRepository {
   );
 
   @override
+  Future<List<SupervisorDay>> loadSupervisorDays(Day from, Day to) =>
+      watchSupervisorDays(from, to).first;
+
+  @override
   Stream<List<AppUser>> watchSupervisors() =>
       _watch(() => [...supervisors]..sort((a, b) => a.name.compareTo(b.name)));
 

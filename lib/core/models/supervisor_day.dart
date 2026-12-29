@@ -8,7 +8,8 @@ import 'geo.dart';
 /// `companies/{companyId}/supervisorDays/{phone}_{yyyy-MM-dd}`.
 ///
 /// Record keeping only: supervisors are paid differently, so this has no
-/// Dihadi or pay and stays out of the workers' Reports and Excel file. The
+/// Dihadi or pay and stays out of the workers' Reports and Excel file (the
+/// hours have an Excel file of their own). The
 /// supervisor marks it for today only; director access corrects any day.
 class SupervisorDay {
   const SupervisorDay({
@@ -56,6 +57,14 @@ class SupervisorDay {
 
   /// Time at sites: every closed visit's minutes added up.
   int get visitMinutes => visits.fold(0, (sum, v) => sum + (v.minutes ?? 0));
+
+  /// The day's hours: the time at sites, or in to out on a day without
+  /// visits. Null when not known (Absent, or no out time yet).
+  int? get minutesWorked {
+    if (!entry.status.worked) return null;
+    if (visits.isEmpty) return supervisorMinutes(entry);
+    return visitMinutes == 0 ? null : visitMinutes;
+  }
 
   Place? placeOf(String? id) => id == null ? null : places[id];
 

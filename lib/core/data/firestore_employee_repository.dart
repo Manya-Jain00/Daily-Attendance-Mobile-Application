@@ -1304,19 +1304,33 @@ class FirestoreEmployeeRepository implements EmployeeRepository {
   @override
   Stream<List<SupervisorDay>> watchSupervisorDays(Day from, Day to) =>
       friendlyErrors(
-        _supervisorDays
-            .where('date', isGreaterThanOrEqualTo: from.key)
-            .where('date', isLessThanOrEqualTo: to.key)
-            .snapshots()
-            .map(
-              (q) =>
-                  q.docs
-                      .map((d) => SupervisorDay.fromMap(plainData(d.data())))
-                      .nonNulls
-                      .toList()
-                    ..sort(SupervisorDay.newestFirst),
-            ),
+        _supervisorDaysIn(from, to).snapshots().map(_supervisorDaysOf),
       );
+
+  @override
+  Future<List<SupervisorDay>> loadSupervisorDays(Day from, Day to) =>
+      guardFirestore(
+        () async => _supervisorDaysOf(
+          await _supervisorDaysIn(
+            from,
+            to,
+          ).get(const GetOptions(source: Source.server)),
+        ),
+      );
+
+  Query<Map<String, dynamic>> _supervisorDaysIn(Day from, Day to) =>
+      _supervisorDays
+          .where('date', isGreaterThanOrEqualTo: from.key)
+          .where('date', isLessThanOrEqualTo: to.key);
+
+  static List<SupervisorDay> _supervisorDaysOf(
+    QuerySnapshot<Map<String, dynamic>> q,
+  ) =>
+      q.docs
+          .map((d) => SupervisorDay.fromMap(plainData(d.data())))
+          .nonNulls
+          .toList()
+        ..sort(SupervisorDay.newestFirst);
 
   /// Two equality filters, so no extra index is needed. The rules let
   /// director and Custom access list their own company's profiles.

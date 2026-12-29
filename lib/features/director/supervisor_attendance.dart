@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/data/company_repository.dart';
 import '../../core/data/employee_repository.dart';
+import '../../core/export/supervisor_hours_workbook.dart';
 import '../../core/models/app_user.dart';
 import '../../core/models/attendance.dart';
+import '../../core/models/attendance_report.dart';
 import '../../core/models/company.dart';
 import '../../core/models/day.dart';
 import '../../core/models/supervisor_day.dart';
@@ -11,8 +13,10 @@ import '../../core/theme/app_colors.dart';
 import '../../shared/widgets/brand_app_bar.dart';
 import '../../shared/widgets/load_state.dart';
 import '../../shared/widgets/role_names_scope.dart';
+import '../expenses/expenses_page.dart' show shareExcel;
 import '../supervisor/attendance_page.dart'
     show PlaceLine, StampLine, statusColor;
+import 'reports_page.dart' show ShareFile, shareWithPhone;
 
 /// One supervisor on one day: who they are (if still in the company) and
 /// what they marked (if anything).
@@ -81,6 +85,7 @@ class SupervisorsSection extends StatelessWidget {
     required this.settings,
     required this.onOpen,
     this.onCorrect,
+    this.onShareHours,
   });
 
   final List<SupervisorRow> rows;
@@ -91,6 +96,9 @@ class SupervisorsSection extends StatelessWidget {
   /// Director access: correct (or fill in) a supervisor's day.
   final ValueChanged<SupervisorRow>? onCorrect;
 
+  /// Shares everyone's hours as an Excel file; gets the button's context.
+  final ValueChanged<BuildContext>? onShareHours;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -100,11 +108,26 @@ class SupervisorsSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 8),
-        Text(
-          rows.isEmpty
-              ? names.supervisor.titles
-              : '${names.supervisor.titles} · $marked of ${rows.length} marked',
-          style: theme.textTheme.titleMedium,
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                rows.isEmpty
+                    ? names.supervisor.titles
+                    : '${names.supervisor.titles} · '
+                          '$marked of ${rows.length} marked',
+                style: theme.textTheme.titleMedium,
+              ),
+            ),
+            if (onShareHours case final share?)
+              Builder(
+                builder: (context) => IconButton(
+                  tooltip: 'Share hours as Excel',
+                  icon: const Icon(Icons.ios_share),
+                  onPressed: () => share(context),
+                ),
+              ),
+          ],
         ),
         const SizedBox(height: 4),
         if (rows.isEmpty)
@@ -764,6 +787,58 @@ class _VisitsDialogState extends State<_VisitsDialog> {
   }
 }
 
+/// Asks for the dates, then shares every supervisor's hours in them as an
+/// Excel file. [context] is the button's.
+Future<void> shareSupervisorHours(
+  BuildContext context,
+  EmployeeRepository repository,
+  List<AppUser> supervisors, {
+  ShareFile share = shareWithPhone,
+}) async {
+  final title = namesOf(context).supervisor.title;
+  final today = DateTime.now();
+  final picked = await showDateRangePicker(
+    context: context,
+    initialDateRange: DateTimeRange(
+      start: DateTime(today.year, today.month),
+      end: DateTime(today.year, today.month, today.day),
+    ),
+    firstDate: DateTime(2020),
+    lastDate: today,
+    helpText: 'Share hours from … to',
+    saveText: 'Share',
+  );
+  if (picked == null || !context.mounted) return;
+  final period = ReportPeriod(Day.of(picked.start), Day.of(picked.end));
+  if (period.days > SupervisorHistoryPage.maxDays) {
+    showMessage(
+      context,
+      'Pick at most ${SupervisorHistoryPage.maxDays} days at a time.',
+    );
+    return;
+  }
+  await shareExcel(
+    context,
+    share,
+    name: '$title hours, ${period.label}',
+    make: () async {
+      final days = await repository.loadSupervisorDays(period.from, period.to);
+      final byPhone = <String, List<SupervisorDay>>{};
+      for (final d in days) {
+        (byPhone[d.phone] ??= []).add(d);
+      }
+      // One day each, so everyone with an entry is listed once.
+      final rows = SupervisorRow.of(supervisors, [
+        for (final own in byPhone.values) own.first,
+      ]);
+      return supervisorHoursWorkbook(period, [
+        for (final r in rows)
+          (name: r.name, days: byPhone[r.phone] ?? const []),
+      ]);
+    },
+  );
+}
+
 /// One supervisor's own attendance over any dates (Phase 11).
 class SupervisorHistoryPage extends StatefulWidget {
   const SupervisorHistoryPage({
@@ -772,11 +847,13 @@ class SupervisorHistoryPage extends StatefulWidget {
     required this.phone,
     required this.name,
     this.supervisor,
+    this.share = shareWithPhone,
   });
 
   final EmployeeRepository repository;
   final String phone;
   final String name;
+  final ShareFile share;
 
   /// Their profile, while they're still in the company.
   final AppUser? supervisor;
@@ -829,6 +906,28 @@ class _SupervisorHistoryPageState extends State<SupervisorHistoryPage> {
     }
   }
 
+  /// Their hours on the dates shown, as an Excel file.
+  Future<void> _shareHours(BuildContext context) {
+    final period = ReportPeriod(_from, _to);
+    return shareExcel(
+      context,
+      widget.share,
+      name: 'Hours of ${widget.name}, ${period.label}',
+      make: () async {
+        final days = await _repo.loadSupervisorDays(period.from, period.to);
+        return supervisorHoursWorkbook(period, [
+          (
+            name: widget.name,
+            days: [
+              for (final d in days)
+                if (d.phone == widget.phone) d,
+            ],
+          ),
+        ]);
+      },
+    );
+  }
+
   String get _rangeLabel {
     if (_from == _to) return _from.longLabel;
     final from = _from.year == _to.year ? _from.label : _from.longLabel;
@@ -840,7 +939,18 @@ class _SupervisorHistoryPageState extends State<SupervisorHistoryPage> {
     final theme = Theme.of(context);
     final today = Day.today();
     return Scaffold(
-      appBar: BrandAppBar(title: widget.name),
+      appBar: BrandAppBar(
+        title: widget.name,
+        actions: [
+          Builder(
+            builder: (context) => IconButton(
+              tooltip: 'Share hours as Excel',
+              icon: const Icon(Icons.ios_share),
+              onPressed: () => _shareHours(context),
+            ),
+          ),
+        ],
+      ),
       body: StreamBuilder<List<Team>>(
         stream: _teams,
         builder: (context, teamsSnap) => StreamBuilder<CompanySettings>(

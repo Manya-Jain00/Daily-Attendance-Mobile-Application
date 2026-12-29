@@ -121,7 +121,7 @@ const xlsxMimeType =
 /// print landscape, one page wide.
 Uint8List buildXlsx(List<XlsxSheet> sheets) {
   assert(sheets.isNotEmpty);
-  final names = _uniqueNames([for (final s in sheets) s.name]);
+  final names = uniqueSheetNames([for (final s in sheets) s.name]);
 
   final archive = Archive()
     ..add(ArchiveFile.string('[Content_Types].xml', _contentTypes(sheets)))
@@ -266,8 +266,9 @@ String _number(num value) {
   return value.toStringAsFixed(10).replaceFirst(RegExp(r'0+$'), '');
 }
 
+/// The tab names sheets called [wanted] get, for formulas between sheets.
 /// Excel allows 31 characters, none of `[]:*?/\`, and each name once.
-List<String> _uniqueNames(List<String> wanted) {
+List<String> uniqueSheetNames(List<String> wanted) {
   final used = <String>{};
   return [
     for (final name in wanted)

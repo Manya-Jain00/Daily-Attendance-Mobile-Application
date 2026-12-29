@@ -409,6 +409,10 @@ abstract class EmployeeRepository {
   /// anyone else.
   Stream<List<SupervisorDay>> watchSupervisorDays(Day from, Day to);
 
+  /// The same, once and straight from the server, for a file: a stream can
+  /// start with only the days this phone already has. Fails when offline.
+  Future<List<SupervisorDay>> loadSupervisorDays(Day from, Day to);
+
   /// The company's supervisors (active and inactive), sorted by name, to
   /// show who hasn't marked themselves yet. Not for supervisors.
   Stream<List<AppUser>> watchSupervisors();

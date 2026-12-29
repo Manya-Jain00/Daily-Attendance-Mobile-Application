@@ -176,6 +176,13 @@ class _DashboardPageState extends State<DashboardPage> {
             teams: teams,
             settings: settings,
             onOpen: _openSupervisor,
+            onShareHours: supervisorsSnap.data!.isEmpty
+                ? null
+                : (context) => shareSupervisorHours(
+                    context,
+                    _repo,
+                    supervisorsSnap.data!,
+                  ),
             onCorrect: _repo.isDirector
                 ? (row) => correctSupervisorDay(
                     context,
