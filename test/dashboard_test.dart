@@ -164,6 +164,17 @@ void main() {
       expect(find.text('Chitra'), findsOneWidget);
     });
 
+    testWidgets('a date typed in the calendar is DD/MM/YYYY', (tester) async {
+      await start(tester);
+      await tap(tester, find.byIcon(Icons.calendar_month_outlined));
+      await tap(tester, find.byIcon(Icons.edit_outlined).last);
+      expect(find.text('dd/mm/yyyy'), findsOneWidget);
+      final year = today.year - 1;
+      await tester.enterText(find.byType(TextField).last, '05/12/$year');
+      await tap(tester, find.text('OK'));
+      expect(find.textContaining('5 Dec'), findsWidgets);
+    });
+
     testWidgets('a pending team shows how many are left', (tester) async {
       repo.sheets.add(
         AttendanceSheet(

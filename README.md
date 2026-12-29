@@ -436,6 +436,9 @@ The director set up a company with one number, then had to start again with anot
 - [x] **Log out is in My profile** (asked for by the director and built 2026-12-21), not an icon in the top bar, for everyone. It asks "Log out?" first, since logging in again needs an SMS code. App tests: 1 changed, all 281 pass. Checked on the emulator 2026-12-21 with the Test Firm's director login: Cancel stays on My profile, Log out goes to the login screen. In the browser version since 2026-12-21; Android still needs a new APK (not in 1.2.0)
 - [x] **In store button in the machinery register** (2026-12-21), at the top of the Machines tab: shows only machines with some in the store, not issued to anyone, with how many of each and the total. Tap again for all machines. For everyone who sees the register (not supervisors, who see only what is issued to them). No rules change. App tests: 2 new, all 302 pass. In the browser version since 2026-12-21 (from commit `c1c3e46`); Android still needs a new APK (not in 1.2.0)
 - [ ] Check on the emulator: tap In store in the machinery register; machines that are all issued disappear
+- [x] **Dates typed in the calendars are DD/MM/YYYY** (2026-12-29). They were MM/DD/YYYY, the US style, so 05/12 typed for 5 December was read as 12 May. The app is now set to English (India), whatever the phone's own region. Dates on screen (15 Nov 2026) and in the Excel files (16-10-2026) were already day first. No rules change. App tests: 1 new, all pass
+- [ ] Check on the emulator: open a calendar, tap the pencil and type a date
+- [ ] Release it: a new APK, and republish the browser version
 
 **Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
 

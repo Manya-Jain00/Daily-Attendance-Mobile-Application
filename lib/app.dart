@@ -48,6 +48,11 @@ class _DailyAttendanceAppState extends State<DailyAttendanceApp> {
             title: AppConstants.appName,
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light,
+            // Dates typed in the calendars are DD/MM/YYYY, whatever the phone's
+            // own language and region.
+            locale: const Locale('en', 'IN'),
+            supportedLocales: const [Locale('en', 'IN')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
             routerConfig: _router,
             builder: (context, child) => RoleNamesHost(child: child!),
           ),
