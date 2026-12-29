@@ -19,7 +19,7 @@ flutter run
 
 ### Testing on this computer (no live data)
 
-Until Phases 10–13 are all finished, nothing new is deployed and no new APK is shipped (the app isn't in use yet, 2026-12-05). Each phase is tested on the Android emulator against the **Firebase emulators**, so the live project is never touched:
+The firm uses the app every day, so the live data is real. Each change is tested on the Android emulator against the **Firebase emulators**, so the live project is never touched:
 
 ```
 firebase emulators:start --project daily-attendance-b1b1e --import=./emulator-data --export-on-exit=./emulator-data
@@ -433,8 +433,8 @@ The director set up a company with one number, then had to start again with anot
 - [ ] Check on the emulator: 9 AM – 1:30 PM shows 4 h 30 m; 1 PM – 6 PM shows 4 h
 - [x] **Two supervisors on one team** (found 2026-12-11; solved differently in Phase 20: the first to save a team's day owns it). Their **own** attendance never clashes, since each has their own entry. The **workers' sheet** does: a team has one sheet a day, and Save writes the whole sheet as it was on that phone when they started changing it. If A opens the sheet, B saves, then A saves, A's copy replaces B's for **every** worker, even ones A didn't touch, without a warning (each entry still shows who marked it). Fix: save only the workers that phone changed; if the other supervisor saved the same worker since, ask which to keep ("Ravi marked Ramesh Absent at 9:40. Keep his, or use yours?"). The rules stay as they are
 - [x] **Stuck on the splash screen** (found 2026-12-12, fixed 2026-12-13): someone logged in whose profile got no answer from the server (no connection, or a connection that hangs) waited on the splash screen for good. Now, after 20 seconds, "Can't open your account" says to check the internet connection, with **Try again** and **Back to login**; if the profile arrives later, the app opens by itself. A profile that can't be read (an error) also gets Try again. App tests: 1 new, all 276 pass
-- [x] **Log out is in My profile** (asked for by the director and built 2026-12-21), not an icon in the top bar, for everyone. It asks "Log out?" first, since logging in again needs an SMS code. App tests: 1 changed, all 281 pass. Checked on the emulator 2026-12-21 with the Test Firm's director login: Cancel stays on My profile, Log out goes to the login screen. In the browser version since 2026-12-21; Android still needs a new APK (not in 1.2.0)
-- [x] **In store button in the machinery register** (2026-12-21), at the top of the Machines tab: shows only machines with some in the store, not issued to anyone, with how many of each and the total. Tap again for all machines. For everyone who sees the register (not supervisors, who see only what is issued to them). No rules change. App tests: 2 new, all 302 pass. In the browser version since 2026-12-21 (from commit `c1c3e46`); Android still needs a new APK (not in 1.2.0)
+- [x] **Log out is in My profile** (asked for by the director and built 2026-12-21), not an icon in the top bar, for everyone. It asks "Log out?" first, since logging in again needs an SMS code. App tests: 1 changed, all 281 pass. Checked on the emulator 2026-12-21 with the Test Firm's director login: Cancel stays on My profile, Log out goes to the login screen. In the browser version since 2026-12-21; on Android it's in the 1.3.0 APK, build 10 (built 2026-12-29, not shared yet)
+- [x] **In store button in the machinery register** (2026-12-21), at the top of the Machines tab: shows only machines with some in the store, not issued to anyone, with how many of each and the total. Tap again for all machines. For everyone who sees the register (not supervisors, who see only what is issued to them). No rules change. App tests: 2 new, all 302 pass. In the browser version since 2026-12-21 (from commit `c1c3e46`); on Android it's in the 1.3.0 APK, build 10 (built 2026-12-29, not shared yet)
 - [ ] Check on the emulator: tap In store in the machinery register; machines that are all issued disappear
 - [x] **Dates typed in the calendars are DD/MM/YYYY** (2026-12-29). They were MM/DD/YYYY, the US style, so 05/12 typed for 5 December was read as 12 May. The app is now set to English (India), whatever the phone's own region. Dates on screen (15 Nov 2026) and in the Excel files (16-10-2026) were already day first. No rules change. App tests: 1 new, all pass
 - [ ] Check on the emulator: open a calendar, tap the pencil and type a date
@@ -844,7 +844,7 @@ Asked for by the director 2026-12-20; built 2026-12-20. Reports always covered e
 - [x] Check on the emulator (2026-12-21, Test Firm): Ramesh, from Site A, marked in Site B for the whole of 14 and 15 Dec, with a ₹500 advance on 21 Dec. Site B: Dihadi 2.375, ₹1,425, and a note that the advance comes off in Site A. Site A: 0.625, ₹375, less ₹500 = -₹125, with no rows for 14 and 15 Dec in its Excel file. All teams and the full attendance copy: ₹1,800 less ₹500 = ₹1,300
 - [x] App test for the advance note in the other team's Excel file: 1 new, all 300 pass (2026-12-21, after Phase 23's tests)
 - [x] Browser version republished twice on 2026-12-21 (still numbered 1.2.0). First: one team's report, No team, advances in the full attendance copy, and Log out in My profile (Phase 9). Then, from commit `94e66db`: the advance note in the other team's Excel file, and one worker's Excel file (Phase 23). All 300 app tests pass on that commit
-- [ ] Release it on Android: a new APK
+- [ ] Release: in the 1.3.0 APK, build 10 (built 2026-12-29, not shared yet)
 
 **Known effect:** the teams' reports add up to the All teams report, except that attendance from a team that has since been deleted is only in All teams.
 
@@ -858,10 +858,10 @@ Asked for by the director and built 2026-12-21. A worker's history (Dashboard, t
 - [x] App tests: 12 new, all 299 pass. No rules change. A file made by the app opened in Excel with the right totals (2026-12-21)
 - [x] Check on the emulator (2026-12-21, Test Firm, 1 to 21 December): Ramesh, with days in Site A and Site B, one of them split, and an advance. His file had both tables side by side, and its totals matched Reports: Dihadi 3, ₹1,800, advance ₹500, balance ₹1,300
 - [x] In the browser version since 2026-12-21
-- [ ] Release it on Android with Phase 22: a new APK
+- [ ] Release: in the 1.3.0 APK, build 10 (built 2026-12-29, not shared yet)
 
 ### Phase 24: Team expenses and rentals
-Asked for 2026-12-21; **built 2026-12-21 and live in the browser version the same day; Android phones need a new APK**. A daily record of what each team buys, with the bill, kept in a section of its own like the machinery register (Phase 13). It is separate from advances (Phase 12) and never changes Dihadi, pay or Balance to pay. Rentals (things hired for a team and paid for by the day, week or month) were asked for the same day and are part of it.
+Asked for 2026-12-21; **built 2026-12-21 and live in the browser version the same day; Android phones get it with the 1.3.0 APK, build 10 (built 2026-12-29, not shared yet)**. A daily record of what each team buys, with the bill, kept in a section of its own like the machinery register (Phase 13). It is separate from advances (Phase 12) and never changes Dihadi, pay or Balance to pay. Rentals (things hired for a team and paid for by the day, week or month) were asked for the same day and are part of it.
 
 **Decided 2026-12-21** (no questions left open):
 - Supervisors add expenses for their own teams; the Accountant set and director access for any team
@@ -941,7 +941,7 @@ Supervisors get money from the director to spend. Sometimes they pay from their 
 | Pays for a repair | −₹2,000 | ₹800 to pay the supervisor |
 | Director pays them back | +₹800 | ₹0, settled |
 
-- [x] **Who paid is not asked** (changed 2026-12-21; it was a Who paid? box on Add expense and on a rental's Record payment): an expense counts as paid by whoever enters it. A supervisor's entry comes off their balance; one by the Accountant set or director access is paid by the firm and changes no balance. So supervisors enter what they spent themselves. Entries saved before this keep who paid. In the browser version since 2026-12-21; Android still needs a new APK. Nobody has to say whether it was the firm's money or their own: the balance works it out
+- [x] **Who paid is not asked** (changed 2026-12-21; it was a Who paid? box on Add expense and on a rental's Record payment): an expense counts as paid by whoever enters it. A supervisor's entry comes off their balance; one by the Accountant set or director access is paid by the firm and changes no balance. So supervisors enter what they spent themselves. Entries saved before this keep who paid. In the browser version since 2026-12-21; on Android it's in the 1.3.0 APK, build 10 (built 2026-12-29, not shared yet). Nobody has to say whether it was the firm's money or their own: the balance works it out
 - [x] **Give money:** supervisor, date, amount and a note. Paying a supervisor back is the same entry
 - [x] **Money returned:** unused money a supervisor hands back, which comes off their balance
 - [x] **Opening balance:** once for each supervisor who needs it, either money with them or money to be paid to them
@@ -983,7 +983,7 @@ Custom access gets four new rights, for all teams and supervisors: **Team expens
 - [x] Check on the emulator (2026-12-22, the code of commit `0ddbd47` and later, with Who paid no longer asked; local Firebase emulators with a made-up company), as a supervisor with one team, a supervisor with two, the accountant and the director: expenses with a bill from the gallery and from the camera, categories (added, a repeated name, renamed, hidden, deleted), a rental with part months, part payment, paying too much, a changed rent and its end, supervisors' money (given, returned, opening balance), what each may delete, and the Excel files
 - [ ] Try it on the live site and an Android phone, as a supervisor with one team, a supervisor with several, the accountant and the director: add an expense with a bill photo, add a rental and record its rent, give a supervisor money, and share the Excel files
 - [x] Published 2026-12-21: the rules, then the two indexes (they took a few minutes to build), then the browser version (from commit `36030fd`)
-- [ ] Release it on Android with Phases 22 and 23: a new APK
+- [ ] Release: in the 1.3.0 APK, build 10 (built 2026-12-29, not shared yet)
 - [ ] After the release: the director ticks the Team expenses rights for the firm's Accountant in Settings → Personnel (they aren't added by themselves)
 
 **Storage:** at 150–300 KB a bill, 15 bills a day come to 1 GB in about 8–15 months. The free 1 GB is shared with all other data; past it, about ₹15 a GB a month.
