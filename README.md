@@ -438,7 +438,8 @@ The director set up a company with one number, then had to start again with anot
 - [ ] Check on the emulator: tap In store in the machinery register; machines that are all issued disappear
 - [x] **Dates typed in the calendars are DD/MM/YYYY** (2026-12-29). They were MM/DD/YYYY, the US style, so 05/12 typed for 5 December was read as 12 May. The app is now set to English (India), whatever the phone's own region. Dates on screen (15 Nov 2026) and in the Excel files (16-10-2026) were already day first. No rules change. App tests: 1 new, all pass
 - [ ] Check on the emulator: open a calendar, tap the pencil and type a date
-- [ ] Release it: a new APK, and republish the browser version
+- [x] Browser version published 2026-12-29, from commit `faec360` (1.3.0, build 10). The live site was checked to be that build
+- [ ] Release: in the 1.3.0 APK, build 10 (built 2026-12-29, not shared yet)
 
 **Done when:** the director's requested changes are working on the phone. Small fixes and tweaks are added to this list. The director's larger new scope (2026-12-05) is in Phase 10 onwards.
 
@@ -588,7 +589,7 @@ Asked for 2026-12-22; built 2026-12-22. Machines are issued to a supervisor (Pha
 - [x] Check in the browser version (2026-12-22, current code in Chrome at phone width, local Firebase emulators, the same made-up company, as the director): the same chips and By team cards as on the emulator. Then recorded Noida site's last 3 drills as returned: its chip said "Nothing out here now" and it left By team, leaving Sector 122 (5 out) and No team (1 out). Not checked: Safari on an iPhone
 - [x] Found on the way and fixed (2026-12-22): in the **Returned to store / Lost / Broken** dialog, the "How many" box's label ran into the last line of the text above it (most visible in the browser version). A small gap now separates them, as in the Add a note dialog. Checked on the emulator (a return saved as before) and in the browser version (Returned and Broken)
 - [x] Browser version published 2026-12-23, with the purchase delete (below)
-- [ ] Release: in the 1.3.0 APK, build 9 (built 2026-12-29, not shared yet)
+- [ ] Release: in the 1.3.0 APK, build 10 (built 2026-12-29, not shared yet)
 
 #### Added 2026-12-22: delete a purchase added by mistake
 Asked for 2026-12-22; built 2026-12-22. At the firm, 50 jacks bought on 1 October (M-0008) were entered again with **Buy more** on 22 December, so M-0008 counted 100. A purchase couldn't be changed or removed (Phase 19), and deleting the machine would remove everything, issue entries included.
@@ -600,7 +601,7 @@ Asked for 2026-12-22; built 2026-12-22. At the firm, 50 jacks bought on 1 Octobe
 - [x] Check on the emulator and in the browser version (2026-12-22, local Firebase emulators with the new rules, a made-up Jack entry like M-0008: 50 + 50, 50 out): deleted the 22 Dec purchase, Jack counted 50, 0 in store, 50 out, and its issue entry stayed. In the browser, with 10 more out it refused first ("only 40 are in the store"); after recording those 10 as returned it deleted and counted 50
 - [x] **Rules deployed** 2026-12-23 (`firebase deploy --only firestore:rules`), from commit `81c8fb2`. Apps without it aren't affected by the new rules
 - [x] **Browser version published** 2026-12-23 (`flutter build web --release`, `firebase deploy --only hosting`), from commit `81c8fb2`, still numbered 1.3.0, with Phases 26 and 27. The live site was checked to have both
-- [ ] Release: in the 1.3.0 APK, build 9 (built 2026-12-29, not shared yet)
+- [ ] Release: in the 1.3.0 APK, build 10 (built 2026-12-29, not shared yet)
 - [ ] At the firm: the Director deletes the 22 Dec purchase of M-0008 (Balaji Scaffolding, ₹85,550). It needs at least 50 jacks in the store at that moment
 
 #### Added 2026-12-23: search the Machines tab
@@ -615,7 +616,7 @@ Asked for 2026-12-23; built 2026-12-23. The Machines tab listed every kind of ma
 - [x] App tests (2 new, all 385 pass, 2026-12-23)
 - [x] Check on the emulator and in the browser version (2026-12-23, local Firebase emulators, a made-up company with Drill machine M-0001 (M-0005 joined into it), Mixer M-0002, Ladder M-0003, Jack M-0004 and "Mixer 12 inch" M-0012): "12" and "m-12" found only M-0012; "M-0005" found M-0001; "m4" found the jacks; "7" and "saw" said nothing matches; "mixer" with In store showed both mixers and "5 machines in the store"; the search stayed after opening a machine and after switching tabs; the X showed all five again
 - [x] **Browser version published** 2026-12-23 (`flutter build web --release`, `firebase deploy --only hosting`), from commit `e1dac73`, still numbered 1.3.0. The live site was checked to have the search
-- [ ] Release: in the 1.3.0 APK, build 9 (built 2026-12-29, not shared yet)
+- [ ] Release: in the 1.3.0 APK, build 10 (built 2026-12-29, not shared yet)
 
 ### Phase 14: Browser version (for iPhone users)
 Planned 2026-12-08, **live 2026-12-12** at **https://daily-attendance-b1b1e.web.app**. One person in the firm uses an iPhone. An iPhone app would need a Mac and an Apple Developer account ($99 a year), and no-code builders like AppCreator24 make Android apps only and can't take this app's code. So the same Flutter code is built as a **web app** instead: the iPhone user opens the link in Safari and adds it to the home screen, so it opens like an app. Firebase Hosting is free at this size, and the Android APK stays as it is.
@@ -1009,7 +1010,7 @@ Asked for 2026-12-23; built 2026-12-23. A supervisor sometimes takes goods from 
 - [x] Check in the browser version (2026-12-29, local Firebase emulators, a made-up company, as a supervisor): Sand, ₹9,000, saved with Pay later, changed no total and no money; the Excel file's Pending payments sheet had it. Marked as paid at ₹8,800 in cash, it became an expense and came off the supervisor's money (₹20,000 to ₹11,200)
 - [x] Rules deployed 2026-12-29 (`firebase deploy --only firestore:rules`). Apps without it aren't affected: they never read or write `pendingExpenses`
 - [x] Browser version published 2026-12-29, from commit `c8bbb20` (1.3.0, build 9), with supervisors' hours in Excel (Phase 11). The live site was checked to be that build
-- [ ] Release: in the 1.3.0 APK, build 9 (built 2026-12-29, not shared yet)
+- [ ] Release: in the 1.3.0 APK, build 10 (built 2026-12-29, not shared yet)
 
 ### Phase 25: Lock a pay period and mark workers paid
 Asked for 2026-12-21; **built 2026-12-21; the rules and the reminder are live, the app isn't released yet**. Two things for each pay period (the 1st–15th, and the 16th–end of the month):
@@ -1103,7 +1104,8 @@ Custom access gets one new right, **Wage payments: Record, and add notes to them
 - [x] Browser version published 2026-12-21, still numbered 1.2.0, together with Who paid no longer being asked (Phase 24). All 378 app tests pass on that code
 - [x] Version **1.3.0** (build 8), 2026-12-22: release APK built with Phases 22–25 and everything in the browser version, plus the description of Custom access. Signed with the app's key (installed over 1.2.0 on the emulator). Checked there against the live project as Test Firm's supervisor, looking only: login, Today, Reports with Paid and Left to pay, and Team expenses opened. All rules, indexes and Cloud Functions were already deployed
 - [x] Version 1.3.0 built again as **build 9**, 2026-12-29, from commit `c8bbb20`, as build 8 was never shared: it adds the machinery additions (Phase 13), pending payments (Phase 24) and supervisors' hours in Excel (Phase 11). Signed with the app's key; installed over 1.2.0 on the emulator, and it opened to the login screen
-- [ ] Share 1.3.0 (build 9) and install it, **before 1 January 2027, 10 AM**: the first reminder goes out then, also to phones still on 1.2.0, which have no Pay periods page. Install it on **every phone** before the first lock: 1.2.0 can't save to a locked period, but it doesn't explain why and still shows pay at today's rate
+- [x] Version 1.3.0 built again as **build 10**, 2026-12-29, from commit `faec360`, before build 9 was shared: it adds DD/MM/YYYY in the calendars (Phase 9). Signed with the app's key; installed over build 9 on the emulator, and it opened to the login screen
+- [ ] Share 1.3.0 (build 10) and install it, **before 1 January 2027, 10 AM**: the first reminder goes out then, also to phones still on 1.2.0, which have no Pay periods page. Install it on **every phone** before the first lock: 1.2.0 can't save to a locked period, but it doesn't explain why and still shows pay at today's rate
 - [ ] After the release: the director ticks **Wage payments** for the firm's Accountant in Settings → Personnel (it isn't added by itself)
 - [ ] On 1 January 2027, 10 AM: check on a real phone with director access that the reminder to lock 16–31 December arrives, and that tapping it opens that period
 - [x] Browser version published again as 1.3.0, 2026-12-22, from commit `b950b34`, with the description of Custom access fixed that day
