@@ -59,3 +59,9 @@ ui-debug.log
 # Firebase emulator test data (firebase emulators:start --import/--export-on-exit)
 /emulator-data/
 *-debug.log
+
+# The firm's own files (labour details); this repo is public
+/Rough/
+
+# Firebase CLI's upload cache
+.firebase/
